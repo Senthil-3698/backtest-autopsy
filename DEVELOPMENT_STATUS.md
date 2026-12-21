@@ -33,7 +33,8 @@ _Last updated: 2026-12-21 · Merged to `main`_
   a labelled synthetic 10-stock sample.
 - **Delisting returns**: optional `delisting_return` column on a symbol's last bar, validated and
   applied to positions still open (portfolio and single-symbol audits); the universe-history check
-  is clean only when every dropped symbol has one.
+  is clean only when every dropped symbol has one. A hypothetical stress test (−30%, −55%, −100%)
+  covers dropped symbols without one.
 - **Parameter-aware grids**: variant names such as `fast=10|slow=50` unlock parameter stability,
   neighbour retention and a heatmap for uploaded grids; walk-forward re-selection now runs on every
   uploaded grid. Unparseable names are reported as not assessed with the reason.
@@ -44,7 +45,7 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 90 passed |
+| `pytest quantitative_engine/tests` | 91 passed |
 | `pytest backend/tests` (SQLite) | 28 passed |
 | `pytest backend/tests` (PostgreSQL 16) | 28 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |

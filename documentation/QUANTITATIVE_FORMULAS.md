@@ -98,6 +98,8 @@ union of holding intervals / total span (`exposure_fraction`).
   (`buy_and_hold`). Share of capital = (sleeve end − C/N) / C.
 - Delisting: P&L = direction × q × P_last × r for a position open at the last bar, booked on the
   next calendar date (`delisting_pnl`, `with_delisting` for single-symbol audits).
+- Delisting stress: re-run with r = −30%, −55%, −100% for dropped symbols with no supplied value
+  and an open position (`delisting_stress`); hypothetical, labelled as such.
 
 ## Simulator — `strategies/simulator.py`
 

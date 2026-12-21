@@ -332,7 +332,7 @@ def check_survivorship(flag: bool | None, n_symbols: int) -> Finding:
               "Survivorship bias commonly adds 1–4% a year to equity backtests.", "Based on the user's declaration; not independently verified.")
 
 
-def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_delisted: bool | None) -> Finding:
+def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_delisted: bool | None, stress: dict[str, Any] | None = None) -> Finding:
     """Evidence about the universe from the data itself: do any symbols stop trading early?
 
     A universe drawn from instruments that exist today shows every symbol trading to the end of
@@ -347,8 +347,15 @@ def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_deli
           "declared_includes_delisted": declared_includes_delisted}
     missing = [x for x in early if x.get("delisting_return") is None]
     ev["early_without_delisting_return"] = [x["symbol"] for x in missing]
+    material = False
+    if stress and stress.get("available"):
+        base = stress["scenarios"][0]["total_return"]
+        s30 = next(r for r in stress["scenarios"] if r["assumed_return"] == -0.30)["total_return"]
+        ev["total_return_as_supplied"], ev["total_return_minus_30pct_delisting"] = base, s30
+        # material: a -30% delisting assumption flips the sign or removes more than 10% of the gain
+        material = (base > 0 >= s30) or (base > 0 and (base - s30) / base > 0.10)
     if early:
-        sev = S.LOW if missing else S.NONE_DETECTED
+        sev = (S.MODERATE if material else S.LOW) if missing else S.NONE_DETECTED
         t = (f"{len(early)} of {n} symbols stop trading before the end of the sample ({', '.join(x['symbol'] for x in early[:8])}"
              f"{'…' if len(early) > 8 else ''}); {len(late)} start after it begins. "
              + (f"{len(missing)} of them have no delisting return in the file; their sleeves are frozen at the last close." if missing
@@ -356,6 +363,9 @@ def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_deli
         p = ("Some instruments disappear part-way through, which is what a universe including delisted members looks like. "
              + ("Their final delisting move (often a large loss) is not in the data, so results may still be slightly flattered." if missing
                 else "Their final delisting moves are included, so the usual survivorship flattering is accounted for within this file."))
+        if material:
+            t += (f" Assuming a -30% delisting return for positions open at those symbols' last bars, total return falls from "
+                  f"{ev['total_return_as_supplied']:.1%} to {ev['total_return_minus_30pct_delisting']:.1%}.")
     else:
         sev = S.LOW if declared_includes_delisted else S.MODERATE
         t = f"All {n} symbols trade until the end of the sample ({len(late)} start late)."

@@ -443,6 +443,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     if panel is not None:
         result["portfolio"] = {"n_symbols": len(panel.symbols), "allocation": "equal capital per symbol at the start; sleeves are not rebalanced and do not share cash",
                                "calendar_bars": len(panel.calendar), "sleeves": sleeves, "excluded_symbols": panel.excluded,
+                               "delisting_stress": portfolio.delisting_stress(panel, target, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy, perf["years"], cfg.risk_free_rate),
                                "end_of_data_valuation": ("A sleeve whose data ends early is frozen at its last close with no exit cost. "
                                                          + ("Supplied delisting returns are applied to positions still open at a symbol's last bar." if panel.delisting
                                                             else "No delisting returns were supplied, so none are applied."))}
@@ -570,7 +571,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         bias.check_walk_forward(wf),
         bias.check_pbo(pbo, result["overfitting"]["pbo_reason"] or ""),
         bias.check_param_stability(ps),
-    ] + ([bias.check_universe_history(sleeves, cfg.universe_includes_delisted)] if panel is not None else [])
+    ] + ([bias.check_universe_history(sleeves, cfg.universe_includes_delisted, result["portfolio"]["delisting_stress"])] if panel is not None else [])
     ch = _charts(returns, sim.equity, cfg, ppy, bench)
     ch["benchmark_label"] = "Buy & hold" if benchmark is None else "Benchmark"
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in scen if r["extra_bps_per_side"] is not None]

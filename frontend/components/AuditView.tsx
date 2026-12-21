@@ -137,6 +137,14 @@ function PortfolioCard({ p }: { p: NonNullable<R["portfolio"]> }) {
           [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : "", x.delisting_return != null ? `delisting ${pct(x.delisting_return, 0)}${x.delisting_pnl ? `, P&L ${money(x.delisting_pnl)}` : ", no open position"}` : ""].filter(Boolean).join(", ") || "full"])} />
       <Note><span className="mt-2 block">Share of capital = sleeve net P&L divided by total starting capital, so the column sums to the portfolio&apos;s net return. {early > 0 && `${early} symbol(s) end early. `}{p.end_of_data_valuation}</span></Note>
       {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([k, v]) => `${k} (${v})`).join("; ")}.</span></Note>}
+      {p.delisting_stress?.available && (
+        <div className="mt-4">
+          <div className="text-[13px] font-semibold">Delisting stress test (hypothetical)</div>
+          <Note><span className="mb-2 block">{p.delisting_stress.affected_symbols?.length} symbol(s) stop trading with a position open and no delisting return in your file ({p.delisting_stress.affected_symbols?.join(", ")}). {p.delisting_stress.note}</span></Note>
+          <Table head={["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]} align={["l", "l", "r", "r", "r", "r"]}
+            rows={(p.delisting_stress.scenarios ?? []).map((s) => [s.assumed_return == null ? "none (as supplied)" : pct(s.assumed_return, 0), s.source, pct(s.total_return), pct(s.cagr), num(s.sharpe), pct(s.max_drawdown)])} />
+        </div>
+      )}
     </Card>
   );
 }

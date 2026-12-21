@@ -49,7 +49,8 @@ equal-capital portfolio. The result then carries `portfolio` (`n_symbols`, `allo
 Sharpe, max drawdown, `ends_early`, `starts_late`, and `excluded_symbols`), plus
 `strategy.symbols`, `strategy.open_positions_at_end` and a `universe_history` finding. An optional
 `delisting_return` mapping (value on each symbol's last bar) adds `delisting_return` and
-`delisting_pnl` to each sleeve. A
+`delisting_pnl` to each sleeve. `portfolio.delisting_stress` holds the hypothetical −30% / −55% /
+−100% scenarios when dropped symbols lack a supplied value. A
 parameter grid is limited to 8,000 sleeve simulations; a larger one fails the analysis with that reason.
 
 ## Trial grids (optimisation results)

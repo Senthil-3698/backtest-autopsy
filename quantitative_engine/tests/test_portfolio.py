@@ -196,3 +196,28 @@ def test_universe_history_clean_only_when_every_dropped_symbol_has_a_delisting_r
     assert bias.check_universe_history(sl, None).severity == Severity.NONE_DETECTED
     sl[0]["delisting_return"] = None
     assert bias.check_universe_history(sl, None).severity == Severity.LOW
+
+
+def test_delisting_stress_hand_check_and_severity():
+    days = pd.bdate_range("2021-01-04", periods=30)
+    a = _bars(np.full(30, 100.0), days, "A")  # flat: sleeve A stays at 500
+    b = _bars(50 * 1.01 ** np.arange(20), days[:20], "B")  # rises, then stops trading with a long open
+    panel = portfolio.split_panel(pd.concat([a, b]))
+    long = {s: np.ones(len(panel.bars[s])) for s in panel.symbols}
+    st = portfolio.delisting_stress(panel, long, ZERO, 1000.0, 1.0, 252.0, years=30 / 252)
+    assert st["available"] and st["affected_symbols"] == ["B"]
+    pb = 50 * 1.01 ** np.arange(20)
+    vb = 500.0 / pb[1] * pb[19]  # fully invested long, no costs
+    tr = {r["assumed_return"]: r["total_return"] for r in st["scenarios"]}
+    assert tr[None] == pytest.approx((500 + vb) / 1000 - 1)
+    assert tr[-0.30] == pytest.approx((500 + 0.7 * vb) / 1000 - 1)
+    assert tr[-1.0] == pytest.approx(-0.5)
+    sleeves = portfolio.simulate_portfolio(panel, long, ZERO, 1000.0, 1.0, 252.0).sleeves
+    f = bias.check_universe_history(sleeves, None, st)
+    # base gain ~ +8.7%; at -30% the portfolio loses money -> material -> Moderate
+    assert tr[None] > 0 >= tr[-0.30] and f.severity == Severity.MODERATE and "falls from" in f.technical
+    # a supplied delisting return removes the symbol from the stress
+    b2 = b.assign(delisting_return=np.nan)
+    b2.loc[b2.index[-1], "delisting_return"] = -0.1
+    p2 = portfolio.split_panel(pd.concat([a.assign(delisting_return=np.nan), b2]))
+    assert not portfolio.delisting_stress(p2, long, ZERO, 1000.0, 1.0, 252.0, years=30 / 252)["available"]

@@ -265,10 +265,17 @@ symbol are excluded and counted, and the portfolio construction is stated as an 
 - Cost stress, break-even, the parameter grid, walk-forward, PBO, DSR and the one-bar delay test
   re-simulate every sleeve. A grid is limited to 8,000 sleeve simulations (combinations × symbols).
 
+**Delisting stress test** (`portfolio.delisting_stress`, hypothetical and labelled so): for symbols
+that end early with a position open and no supplied delisting return, the portfolio is re-run
+assuming −30% (Shumway 1997, NYSE/AMEX performance-related delistings), −55% (Shumway & Warther
+1999, Nasdaq) and −100%. The table shows total return, CAGR, Sharpe and maximum drawdown for each
+assumption next to the as-supplied result. These are published averages, never data from the file.
+
 **Universe history check** (`universe_history`): a symbol "ends early" (or "starts late") when at
 least max(5, 1% of calendar bars) fall after its last bar (before its first). If any symbol ends
-early: Low when at least one of them has no delisting return, and "no issue detected within
-tested scope" when every one has one. If none ends early: Moderate, or Low when the user declared delisted members
+early: Low when at least one of them has no delisting return (Moderate if, under the −30% stress,
+total return turns non-positive or loses more than 10% of the as-supplied gain), and "no issue
+detected within tested scope" when every one has one. If none ends early: Moderate, or Low when the user declared delisted members
 were included (the declaration is then not visible in the data). Even the clean label only covers
 what the file shows: it cannot prove the universe was chosen without hindsight.
 
@@ -278,6 +285,8 @@ what the file shows: it cannot prove the universe was chosen without hindsight.
 - Bailey, D. & López de Prado, M. (2014). The Deflated Sharpe Ratio. *Journal of Portfolio Management*.
 - Bailey, Borwein, López de Prado & Zhu (2014). The Probability of Backtest Overfitting. *Journal of Computational Finance*.
 - López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley.
+- Shumway, T. (1997). The Delisting Bias in CRSP Data. *Journal of Finance*.
+- Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data and Its Implications for the Size Effect. *Journal of Finance*.
 - Politis, D. & Romano, J. (1994). The Stationary Bootstrap. *JASA*.
 - Bailey, Borwein, López de Prado & Zhu (2017). The Probability of Backtest Overfitting (published version).
 - Politis, D. & White, H. (2004), with Patton, Politis & White (2009) correction. Automatic block-length selection.

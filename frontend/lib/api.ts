@@ -84,6 +84,7 @@ export interface AuditResult {
   strategy?: { name: string; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[]; symbols?: string[]; open_positions_at_end?: number };
   portfolio?: {
     n_symbols: number; allocation: string; calendar_bars: number; end_of_data_valuation: string; excluded_symbols: Record<string, string>;
+    delisting_stress?: { available: boolean; reason?: string; affected_symbols?: string[]; note?: string; scenarios?: { assumed_return: number | null; source: string; total_return: Num; cagr: Num; sharpe: Num; max_drawdown: Num }[] };
     sleeves: { symbol: string; first_bar: string; last_bar: string; bars: number; ends_early: boolean; starts_late: boolean; n_trades: number; net_pnl: number; contribution: number; total_return: Num; sharpe: Num; max_drawdown: Num; exposure: number; open_at_end: boolean; delisting_return?: number | null; delisting_pnl?: number }[];
   };
   risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string };

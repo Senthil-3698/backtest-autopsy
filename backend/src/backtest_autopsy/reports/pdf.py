@@ -276,6 +276,13 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
                                  ", ".join(w for w, f in (("starts late", x["starts_late"]), ("ends early", x["ends_early"]),
                                                              (f"delisting {pct(x.get('delisting_return'), 0)}", x.get("delisting_return") is not None)) if f) or "full"] for x in pf["sleeves"]],
                              [20 * mm, 21 * mm, 21 * mm, 13 * mm, 14 * mm, 22 * mm, 15 * mm, 17 * mm, 27 * mm]))
+            ds = pf.get("delisting_stress") or {}
+            if ds.get("available"):
+                st.append(Paragraph(f"Delisting stress test (hypothetical) for {_esc(', '.join(ds['affected_symbols']))}: {_esc(ds['note'])}", BODY))
+                st.append(_table([["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]]
+                                 + [["none (as supplied)" if r["assumed_return"] is None else pct(r["assumed_return"], 0), r["source"], pct(r["total_return"]), pct(r["cagr"]),
+                                     num(r["sharpe"]), pct(r["max_drawdown"])] for r in ds["scenarios"]],
+                                 [28 * mm, 62 * mm, 22 * mm, 20 * mm, 16 * mm, 22 * mm]))
             if pf.get("excluded_symbols"):
                 st.append(Paragraph("Excluded symbols: " + _esc("; ".join(f"{k} ({v})" for k, v in pf["excluded_symbols"].items())), BODY))
     else:

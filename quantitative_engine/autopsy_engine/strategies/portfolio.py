@@ -182,3 +182,37 @@ def buy_and_hold(panel: Panel, initial_capital: float) -> pd.Series:
         c = panel.bars[sym]["close"]
         total += sleeve_on_calendar(cap * c / c.iloc[0], panel.calendar, cap)
     return pd.Series(total, index=panel.calendar, name="buy_and_hold")
+
+
+# Hypothetical delisting returns for symbols that stop early with none supplied. The values are
+# published averages for performance-related delistings, used only as a disclosed stress test.
+DELISTING_STRESS: tuple[tuple[float, str], ...] = (
+    (-0.30, "Shumway (1997), NYSE/AMEX performance-related delistings"),
+    (-0.55, "Shumway & Warther (1999), Nasdaq performance-related delistings"),
+    (-1.00, "total loss (worst case)"),
+)
+
+
+def delisting_stress(panel: Panel, targets: dict[str, np.ndarray], costs: CostConfig, initial_capital: float, position_fraction: float,
+                     periods_per_year: float, years: float | None, risk_free_rate: float = 0.0) -> dict[str, Any]:
+    """Re-run the portfolio assuming each DELISTING_STRESS return for every symbol that ends early,
+    has no supplied delisting return and holds a position at its last bar. Hypothetical by design."""
+    affected = []
+    base = simulate_portfolio(panel, targets, costs, initial_capital, position_fraction, periods_per_year)
+    for x in base.sleeves:
+        if x["ends_early"] and x["delisting_return"] is None and x["open_at_end"]:
+            affected.append(x["symbol"])
+    if not affected:
+        return {"available": False, "reason": "No symbol ends early with an open position and no supplied delisting return."}
+
+    def row(sim: SimulationResult, r: float | None, src: str) -> dict[str, Any]:
+        a = sim.returns.to_numpy()
+        return {"assumed_return": r, "source": src, "total_return": ts.total_return(a), "cagr": ts.cagr(a, years) if years else None,
+                "sharpe": ts.sharpe_ratio(a, periods_per_year, risk_free_rate), "max_drawdown": ts.max_drawdown(a)}
+
+    rows = [row(base.sim, None, "as supplied (no delisting return for these symbols)")]
+    for r, src in DELISTING_STRESS:
+        p2 = dataclasses.replace(panel, delisting={**panel.delisting, **{s: r for s in affected}})
+        rows.append(row(simulate_portfolio(p2, targets, costs, initial_capital, position_fraction, periods_per_year).sim, r, src))
+    return {"available": True, "affected_symbols": affected, "scenarios": rows,
+            "note": "Published average delisting returns applied to positions open when these symbols stop trading. Not data from your file."}
