@@ -59,7 +59,8 @@ def random_walk(seed: int = 11, n: int = 2500) -> pd.DataFrame:
 def multi_asset_universe(seed: int = 31, n: int = 2000, n_symbols: int = 10) -> pd.DataFrame:
     """Long-format OHLCV panel of synthetic stocks (symbol SYN-01 ...) sharing a market factor with
     stock-specific drift regimes. Two symbols stop trading part-way through after a decline,
-    the way delisted members would appear in a survivorship-free universe file."""
+    the way delisted members would appear in a survivorship-free universe file, and carry a
+    (synthetic) delisting return on their last bar, as CRSP-style files do."""
     rng = np.random.default_rng(seed)
     idx = _bdays(n)
     market = rng.normal(0.0002, 0.006, n)
@@ -78,6 +79,9 @@ def multi_asset_universe(seed: int = 31, n: int = 2000, n_symbols: int = 10) -> 
             r[end - 150:end] -= 0.003  # decline into the last bar
         f = ohlcv_from_returns(r[:end], rng, start_price=float(rng.uniform(20, 150)), idx=idx[:end])
         f.insert(1, "symbol", f"SYN-{k + 1:02d}")
+        f["delisting_return"] = np.nan
+        if end < n:
+            f.loc[f.index[-1], "delisting_return"] = -0.35 if k == 3 else -0.30  # synthetic final delisting move
         frames.append(f)
     return pd.concat(frames, ignore_index=True)
 
@@ -159,8 +163,8 @@ SAMPLES: dict[str, Sample] = {
     ),
     "multi-asset-universe": Sample(
         "multi-asset-universe", "Synthetic: multi-asset trend portfolio",
-        "Donchian breakout on 10 synthetic stocks as an equal-capital portfolio; two stocks stop trading part-way through, as delisted members would. 5 bps commission + 5 bps slippage per side, with a parameter grid.",
-        "Per-symbol contributions, survivorship evidence from the data, and the usual robustness checks on the portfolio.",
+        "Donchian breakout on 10 synthetic stocks as an equal-capital portfolio; two stocks stop trading part-way through with a delisting return, as delisted members would. 5 bps commission + 5 bps slippage per side, with a parameter grid.",
+        "Delisting returns are applied (the strategy was short both dropped stocks, so they add profit); profit depends on a few large moves, which the audit flags.",
         "ohlcv", "synthetic_multi_asset_universe_ohlcv.csv", multi_asset_universe,
         {"costs": {"commission_bps": 5, "slippage_bps": 5}, "prices_adjusted": True, "universe_includes_delisted": True,
          "strategy": {"name": "donchian", "params": {"entry": 55, "exit": 20}, "allow_short": True,

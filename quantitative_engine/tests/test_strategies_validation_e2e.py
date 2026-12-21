@@ -125,7 +125,7 @@ EXPECTED = {
     "high-turnover": "High Integrity Concerns",
     "severe-drawdown": "High Integrity Concerns",
     "regime-dependent": "Insufficient Evidence",
-    "multi-asset-universe": "Conditional Evidence",
+    "multi-asset-universe": "High Integrity Concerns",  # tail risk + trade concentration (delisting jumps)
 }
 
 
@@ -145,7 +145,8 @@ def test_sample_audits_tell_their_story(sid):
     if sid == "regime-dependent":
         assert sev["regime_dependence"] == "high"
     if sid == "multi-asset-universe":
-        assert out["portfolio"]["n_symbols"] == 10 and sev["universe_history"] == "low"
+        assert out["portfolio"]["n_symbols"] == 10 and sev["universe_history"] == "none_detected"  # every dropped stock has a delisting return
+        assert sev["trade_concentration"] == "high" and sev["tail_risk"] == "high"
         assert sorted(x["symbol"] for x in out["portfolio"]["sleeves"] if x["ends_early"]) == ["SYN-04", "SYN-08"]
     if sid == "robust-trend":
         assert sev["walk_forward"] == "none_detected" and sev["look_ahead"] == "none_detected"

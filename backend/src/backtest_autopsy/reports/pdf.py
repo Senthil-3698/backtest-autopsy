@@ -273,7 +273,8 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
             st.append(Paragraph(f"Portfolio of {pf['n_symbols']} symbols: {_esc(pf['allocation'])}. Share of capital = sleeve net P&amp;L / total starting capital. {_esc(pf['end_of_data_valuation'])}", BODY))
             st.append(_table([["Symbol", "First bar", "Last bar", "Bars", "Trades", "Share of capital", "Sharpe", "Max DD", "History"]]
                              + [[x["symbol"], x["first_bar"][:10], x["last_bar"][:10], x["bars"], x["n_trades"], pct(x["contribution"]), num(x["sharpe"]), pct(x["max_drawdown"]),
-                                 ", ".join(w for w, f in (("starts late", x["starts_late"]), ("ends early", x["ends_early"])) if f) or "full"] for x in pf["sleeves"]],
+                                 ", ".join(w for w, f in (("starts late", x["starts_late"]), ("ends early", x["ends_early"]),
+                                                             (f"delisting {pct(x.get('delisting_return'), 0)}", x.get("delisting_return") is not None)) if f) or "full"] for x in pf["sleeves"]],
                              [20 * mm, 21 * mm, 21 * mm, 13 * mm, 14 * mm, 22 * mm, 15 * mm, 17 * mm, 27 * mm]))
             if pf.get("excluded_symbols"):
                 st.append(Paragraph("Excluded symbols: " + _esc("; ".join(f"{k} ({v})" for k, v in pf["excluded_symbols"].items())), BODY))

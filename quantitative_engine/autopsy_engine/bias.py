@@ -337,19 +337,25 @@ def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_deli
 
     A universe drawn from instruments that exist today shows every symbol trading to the end of
     the sample. Symbols that stop early are consistent with delisted or replaced members being
-    included, but their final (delisting) return is not in the data, so the result is at best Low.
+    included. The result is Low when any of them lacks a delisting return, and "no issue detected"
+    only when every early-ending symbol has one.
     """
     n = len(sleeves)
     early = [x for x in sleeves if x.get("ends_early")]
     late = [x for x in sleeves if x.get("starts_late")]
     ev = {"n_symbols": n, "ends_early": [x["symbol"] for x in early], "starts_late": [x["symbol"] for x in late],
           "declared_includes_delisted": declared_includes_delisted}
+    missing = [x for x in early if x.get("delisting_return") is None]
+    ev["early_without_delisting_return"] = [x["symbol"] for x in missing]
     if early:
-        sev = S.LOW
+        sev = S.LOW if missing else S.NONE_DETECTED
         t = (f"{len(early)} of {n} symbols stop trading before the end of the sample ({', '.join(x['symbol'] for x in early[:8])}"
-             f"{'…' if len(early) > 8 else ''}); {len(late)} start after it begins. Their sleeves are frozen at the last close.")
+             f"{'…' if len(early) > 8 else ''}); {len(late)} start after it begins. "
+             + (f"{len(missing)} of them have no delisting return in the file; their sleeves are frozen at the last close." if missing
+                else "Every one has a delisting return, applied to any position still open."))
         p = ("Some instruments disappear part-way through, which is what a universe including delisted members looks like. "
-             "Their final delisting move (often a large loss) is not in the data, so results may still be slightly flattered.")
+             + ("Their final delisting move (often a large loss) is not in the data, so results may still be slightly flattered." if missing
+                else "Their final delisting moves are included, so the usual survivorship flattering is accounted for within this file."))
     else:
         sev = S.LOW if declared_includes_delisted else S.MODERATE
         t = f"All {n} symbols trade until the end of the sample ({len(late)} start late)."
@@ -358,7 +364,7 @@ def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_deli
                 "It can also be legitimate (for example a fixed set of ETFs or futures), which the data alone cannot tell apart."))
     return _f("universe_history", "Universe history (survivorship evidence)", "Survivorship", D.BIAS_EXPOSURE, sev, t, p, ev,
               "Survivor-only universes typically overstate equity strategy returns by 1–4% a year.",
-              "Derived from where each symbol's price history starts and ends; delisting returns and index membership dates are not available.")
+              "Derived from where each symbol's price history starts and ends and any supplied delisting returns; index membership dates are not available.")
 
 
 def check_corporate_actions(flag: bool | None, has_adj: bool, extreme_moves: int, kind: str) -> Finding:

@@ -274,6 +274,16 @@ def validate_ohlcv(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd
         blocking = f in ("open", "high", "low", "close")
         _flag(rep, v.isna(), f, "missing_value" if blocking else "missing_optional", f"{f} missing or not numeric", blocking, bad if blocking else warn_rows)
         out[f] = v
+    if mapping.get("delisting_return"):
+        raw_d = df[mapping["delisting_return"]].reset_index(drop=True).astype(str).str.strip()
+        pct_d = raw_d.str.endswith("%")
+        d = _num(raw_d.str.rstrip("%"))
+        d = d.where(~pct_d, d / 100.0)
+        bad_d = d.notna() & (d < -1)
+        _flag(rep, bad_d, "delisting_return", "invalid_delisting_return", "delisting return below -100% (value ignored)", False, warn_rows)
+        out["delisting_return"] = d.where(~bad_d)
+        if pct_d.any():
+            rep.assumptions.append("Delisting returns with a % sign were divided by 100.")
     multi = False
     if mapping.get("symbol"):
         sym = df[mapping["symbol"]].reset_index(drop=True)
@@ -312,6 +322,19 @@ def validate_ohlcv(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd
     out["source_row"] = np.arange(1, n + 1)
     keys = ["symbol", "timestamp"] if multi else ["timestamp"]
     clean = out[~bad].sort_values(keys).set_index("timestamp")
+    # A delisting return belongs on a symbol's last usable bar; anywhere else it is reported and ignored.
+    if "delisting_return" in clean:
+        if multi:
+            last = clean.groupby("symbol", sort=False).cumcount(ascending=False) == 0
+        else:
+            last = pd.Series(np.arange(len(clean)) == len(clean) - 1, index=clean.index)
+        stray = clean["delisting_return"].notna() & ~last
+        for row in clean.loc[stray, "source_row"].to_numpy():
+            rep.add(Issue(int(row), "delisting_return", "delisting_return_not_last_bar", "delisting return is not on the symbol's last usable bar (value ignored)", False))
+        warn_rows.loc[clean.loc[stray, "source_row"].to_numpy() - 1] = True
+        clean.loc[stray.to_numpy(), "delisting_return"] = np.nan
+        n_d = int(clean["delisting_return"].notna().sum())
+        rep.assumptions.append(f"{n_d} delisting return(s) applied to positions still open at a symbol's last bar." if n_d else "Delisting-return column mapped but no value is on a symbol's last bar.")
     # Extreme moves (possible unadjusted splits or bad ticks), measured within each symbol
     groups = clean.groupby("symbol", sort=False) if multi else [("", clean)]
     for _, g in groups:

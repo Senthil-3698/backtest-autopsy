@@ -20,7 +20,7 @@ const KIND_HELP: Record<Kind, string> = {
 const FIELD_LABEL: Record<string, string> = {
   trade_id: "Trade ID", symbol: "Symbol", entry_time: "Entry time", exit_time: "Exit time", entry_price: "Entry price", exit_price: "Exit price", quantity: "Quantity",
   direction: "Direction / side", gross_pnl: "Gross P&L", net_pnl: "Net P&L", commission: "Commission", slippage: "Slippage", strategy: "Strategy name",
-  timestamp: "Date / time", open: "Open", high: "High", low: "Low", close: "Close", adj_close: "Adjusted close", volume: "Volume", return: "Return", benchmark: "Benchmark return",
+  timestamp: "Date / time", open: "Open", high: "High", low: "Low", close: "Close", adj_close: "Adjusted close", delisting_return: "Delisting return (last bar)", volume: "Volume", return: "Return", benchmark: "Benchmark return",
 };
 
 function Step({ n, title, active, done, children }: { n: number; title: string; active: boolean; done: boolean; children: React.ReactNode }) {

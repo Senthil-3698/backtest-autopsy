@@ -23,7 +23,7 @@ node tests/e2e/smoke.mjs                             # BASE_URL overrides http:/
 
 ## Last verified results (2026-12-21)
 
-Engine 86 passed · API 28 passed on SQLite and 28 passed on PostgreSQL 16 · typecheck and build pass ·
+Engine 90 passed · API 28 passed on SQLite and 28 passed on PostgreSQL 16 · typecheck and build pass ·
 E2E passes against local servers and against the Docker compose stack · pip-audit and npm audit
 clean.
 

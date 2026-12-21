@@ -134,7 +134,7 @@ function PortfolioCard({ p }: { p: NonNullable<R["portfolio"]> }) {
     <Card title="Portfolio sleeves" subtitle={`${p.n_symbols} symbols · ${p.allocation}`} className="lg:col-span-2">
       <Table head={["Symbol", "First bar", "Last bar", "Bars", "Trades", "Net P&L", "Share of capital", "Sharpe", "Max DD", "History"]} align={["l", "l", "l", "r", "r", "r", "r", "r", "r", "l"]}
         rows={p.sleeves.map((x) => [x.symbol, x.first_bar.slice(0, 10), x.last_bar.slice(0, 10), int(x.bars), int(x.n_trades), money(x.net_pnl), pct(x.contribution, 2), num(x.sharpe), pct(x.max_drawdown),
-          [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : ""].filter(Boolean).join(", ") || "full"])} />
+          [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : "", x.delisting_return != null ? `delisting ${pct(x.delisting_return, 0)}${x.delisting_pnl ? `, P&L ${money(x.delisting_pnl)}` : ", no open position"}` : ""].filter(Boolean).join(", ") || "full"])} />
       <Note><span className="mt-2 block">Share of capital = sleeve net P&L divided by total starting capital, so the column sums to the portfolio&apos;s net return. {early > 0 && `${early} symbol(s) end early. `}{p.end_of_data_valuation}</span></Note>
       {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([k, v]) => `${k} (${v})`).join("; ")}.</span></Note>}
     </Card>

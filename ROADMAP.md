@@ -27,7 +27,8 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Variant-grid upload (trial matrix from external backtesters) for trade and return audits.
 - [ ] Label-based ML workflow using the existing purged k-fold and CPCV splitters.
 - [x] Multi-asset portfolio audits (up to 50 symbols, equal-capital sleeves) with survivorship evidence from where each history ends.
-- [ ] Survivorship checks against a user-supplied delisting list with delisting returns.
+- [x] Delisting returns (optional column on the last bar) applied to open positions; survivorship check uses them.
+- [ ] Point-in-time index membership files for survivorship checks.
 - [x] Audit comparison view (2 to 4 audits side by side).
 - [x] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
 - [ ] Shared queue (Redis/RQ) for multi-instance scaling.

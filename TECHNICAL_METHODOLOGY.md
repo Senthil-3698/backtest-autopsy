@@ -247,8 +247,15 @@ symbol are excluded and counted, and the portfolio construction is stated as an 
   sleeve's equity at its last bar at or before d; before its first bar it is C/N in cash.
   Portfolio equity E_d = Σ sleeve values, and portfolio returns are E_d / E_{d−1} − 1.
 - After a symbol's last bar its sleeve is frozen at the last mark. A position open at that point
-  is valued at the last close with no exit cost and no delisting return; this can flatter results
-  when the true final move was a large loss, and every portfolio report says so.
+  is valued at the last close with no exit cost.
+- **Delisting returns.** An optional `delisting_return` column (CRSP DLRET style; synonyms `dlret`,
+  `delist_return`) gives the return from the last close to the delisting value, on the symbol's
+  last usable bar. Values elsewhere, or below −100%, are reported in the data-quality report and
+  ignored; a `%` sign is divided by 100. For a position of q units open at the last close P, the
+  sleeve value changes by direction × q × P × r on the next calendar date (a short gains when
+  r < 0); with no later date (or a single-symbol audit) it is booked on the final bar. Without a
+  supplied value no delisting return is applied, which flatters results when the true final move
+  was a large loss, and every portfolio report says which case applies.
 - Exposure = mean over bars of (sleeves holding a position / N). Turnover = total traded notional
   / 2 / mean portfolio equity / years. Costs, fills and trades are the sums over sleeves.
 - Share of capital for a sleeve = (final sleeve value − C/N) / C, so the shares sum to the
@@ -260,10 +267,10 @@ symbol are excluded and counted, and the portfolio construction is stated as an 
 
 **Universe history check** (`universe_history`): a symbol "ends early" (or "starts late") when at
 least max(5, 1% of calendar bars) fall after its last bar (before its first). If any symbol ends
-early: Low, because that is consistent with delisted members being included but their delisting
-return is missing. If none ends early: Moderate, or Low when the user declared delisted members
-were included (the declaration is then not visible in the data). The check never reports "no
-issue detected", since the file cannot prove the universe was chosen without hindsight.
+early: Low when at least one of them has no delisting return, and "no issue detected within
+tested scope" when every one has one. If none ends early: Moderate, or Low when the user declared delisted members
+were included (the declaration is then not visible in the data). Even the clean label only covers
+what the file shows: it cannot prove the universe was chosen without hindsight.
 
 ## References
 

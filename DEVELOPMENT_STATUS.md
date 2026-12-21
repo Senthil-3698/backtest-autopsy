@@ -31,6 +31,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
   as an equal-capital portfolio of independent sleeves, with per-symbol contributions, an
   equal-capital buy-and-hold benchmark, survivorship evidence from where each history ends, and
   a labelled synthetic 10-stock sample.
+- **Delisting returns**: optional `delisting_return` column on a symbol's last bar, validated and
+  applied to positions still open (portfolio and single-symbol audits); the universe-history check
+  is clean only when every dropped symbol has one.
 - **Parameter-aware grids**: variant names such as `fast=10|slow=50` unlock parameter stability,
   neighbour retention and a heatmap for uploaded grids; walk-forward re-selection now runs on every
   uploaded grid. Unparseable names are reported as not assessed with the reason.
@@ -41,7 +44,7 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 86 passed |
+| `pytest quantitative_engine/tests` | 90 passed |
 | `pytest backend/tests` (SQLite) | 28 passed |
 | `pytest backend/tests` (PostgreSQL 16) | 28 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |
@@ -68,8 +71,8 @@ severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
 - Rate limiter and job queue are in-process; one API instance only.
 - No user accounts; losing the owner cookie loses access to that data.
 - Uploads default to local disk (ephemeral on most free hosts) unless `BA_STORAGE_BACKEND=s3`.
-- Portfolio audits use equal-capital sleeves only: no rebalancing, no cross-sectional ranking
-  strategies, no delisting returns (sleeves of symbols that stop early are frozen at the last close).
+- Portfolio audits use equal-capital sleeves only: no rebalancing and no cross-sectional ranking
+  strategies. Delisting returns are applied only when the file supplies them.
 - Severity thresholds are documented judgement calls calibrated on synthetic data only.
 - CPCV and purged k-fold splitters exist in the engine but are not yet wired into a workflow
   (no label-based ML workflow yet).

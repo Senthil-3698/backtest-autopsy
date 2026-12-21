@@ -65,7 +65,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | Public demo runs with BA_DEMO_MODE (samples only, uploads 403) on Render free + Vercel Hobby | No visitor data on a shared free server; free Postgres expires in 30 days so nothing durable lives there |
 | 2026-12-21 | Parameter values for uploaded grids come only from `name=value` variant names, all-or-nothing; centre = named variant, else correlation ≥ 0.99 match, else disclosed best in-sample | Never guess parameters from partially readable names; neighbour retention needs an explicit centre |
 | 2026-12-21 | Portfolio audits = equal-capital independent sleeves on a union calendar, frozen at the last mark when a symbol ends | Simplest construction that keeps each signal causal per symbol and every number traceable; cross-sectional strategies would need a new signal API |
-| 2026-12-21 | Universe-history check is at best Low | Data can show members dropping out but never proves the universe was chosen without hindsight, and delisting returns are absent |
+| 2026-12-21 | Universe-history check is Low unless every dropped symbol has a supplied delisting return | Without the final delisting move results are flattered; even the clean label covers only what the file shows |
+| 2026-12-21 | Delisting returns come from an optional column on the symbol's last bar (CRSP DLRET style), not a separate upload | No new dataset type or storage; values elsewhere are reported and ignored |
 | 2026-12-21 | Heatmap cells beyond two varying parameters are medians, with `n` and a stated aggregation | A cell must never silently show one arbitrary combination |
 | 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
 
@@ -79,7 +80,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
   Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
   Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids.
-  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

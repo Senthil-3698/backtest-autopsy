@@ -47,7 +47,9 @@ An OHLCV dataset with a mapped `symbol` column holding 2 to 50 symbols is audite
 equal-capital portfolio. The result then carries `portfolio` (`n_symbols`, `allocation`,
 `calendar_bars`, `sleeves[]` with per-symbol first/last bar, trades, net P&L, `contribution`,
 Sharpe, max drawdown, `ends_early`, `starts_late`, and `excluded_symbols`), plus
-`strategy.symbols`, `strategy.open_positions_at_end` and a `universe_history` finding. A
+`strategy.symbols`, `strategy.open_positions_at_end` and a `universe_history` finding. An optional
+`delisting_return` mapping (value on each symbol's last bar) adds `delisting_return` and
+`delisting_pnl` to each sleeve. A
 parameter grid is limited to 8,000 sleeve simulations; a larger one fails the analysis with that reason.
 
 ## Trial grids (optimisation results)

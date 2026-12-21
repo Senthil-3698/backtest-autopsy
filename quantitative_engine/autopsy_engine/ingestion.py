@@ -43,6 +43,7 @@ OHLCV_FIELDS: dict[str, list[str]] = {
     "adj_close": ["adjclose", "adjustedclose", "adjcloseprice", "closeadj"],
     "volume": ["volume", "vol", "v", "qty"],
     "symbol": ["symbol", "ticker", "instrument", "asset"],
+    "delisting_return": ["delistingreturn", "dlret", "delistreturn", "delistret", "delistingret"],
 }
 
 RETURNS_FIELDS: dict[str, list[str]] = {

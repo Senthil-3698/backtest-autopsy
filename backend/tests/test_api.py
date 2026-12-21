@@ -350,6 +350,8 @@ def test_multi_symbol_ohlcv_portfolio_audit(client):
     assert res["status"] == "completed", res.get("error")
     pf = res["result"]["portfolio"]
     assert pf["n_symbols"] == 4 and [x["symbol"] for x in pf["sleeves"] if x["ends_early"]] == ["SYN-04"]
+    assert up.json()["preview"]["mapping"]["delisting_return"] == "delisting_return"
+    assert {x["symbol"]: x["delisting_return"] for x in pf["sleeves"]}["SYN-04"] == -0.35
     assert "universe_history" in {f["check_id"] for f in res["result"]["findings"]}
     pdf = client.get(f"/api/v1/analyses/{res['id']}/report.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"

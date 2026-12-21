@@ -96,6 +96,8 @@ union of holding intervals / total span (`exposure_fraction`).
   are cash before their first bar and frozen at their last mark after their last bar
   (`simulate_portfolio`, `sleeve_on_calendar`). Equal-capital buy-and-hold benchmark
   (`buy_and_hold`). Share of capital = (sleeve end − C/N) / C.
+- Delisting: P&L = direction × q × P_last × r for a position open at the last bar, booked on the
+  next calendar date (`delisting_pnl`, `with_delisting` for single-symbol audits).
 
 ## Simulator — `strategies/simulator.py`
 

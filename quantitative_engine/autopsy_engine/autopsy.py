@@ -397,6 +397,8 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         return _finish(result, findings)
     ppy, desc, irregular = _ppy(index, cfg)
 
+    single_dl = float(bars["delisting_return"].iloc[-1]) if panel is None and "delisting_return" in bars and pd.notna(bars["delisting_return"].iloc[-1]) else None
+
     def make_targets(p: dict[str, float]) -> Any:
         if panel is None:
             return generate_targets(sc.name, bars, p, sc.allow_short)
@@ -407,7 +409,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         cc = cc if cc is not None else cfg.costs
         lag = (lambda a: np.concatenate(([0.0], a[:-1]))) if delay else (lambda a: a)
         if panel is None:
-            return simulate(bars, lag(tg), cc, cfg.initial_capital, sc.position_fraction, ppy)
+            return portfolio.with_delisting(simulate(bars, lag(tg), cc, cfg.initial_capital, sc.position_fraction, ppy), float(bars["close"].iloc[-1]), single_dl)
         return portfolio.simulate_portfolio(panel, {k: lag(v) for k, v in tg.items()}, cc, cfg.initial_capital, sc.position_fraction, ppy).sim
 
     target = make_targets(params)
@@ -441,7 +443,9 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     if panel is not None:
         result["portfolio"] = {"n_symbols": len(panel.symbols), "allocation": "equal capital per symbol at the start; sleeves are not rebalanced and do not share cash",
                                "calendar_bars": len(panel.calendar), "sleeves": sleeves, "excluded_symbols": panel.excluded,
-                               "end_of_data_valuation": "A sleeve whose data ends early is frozen at its last close, with no exit cost and no delisting return."}
+                               "end_of_data_valuation": ("A sleeve whose data ends early is frozen at its last close with no exit cost. "
+                                                         + ("Supplied delisting returns are applied to positions still open at a symbol's last bar." if panel.delisting
+                                                            else "No delisting returns were supplied, so none are applied."))}
 
     # cost stress by full re-simulation
     scen = []

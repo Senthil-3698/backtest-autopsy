@@ -10,12 +10,15 @@ Construction (documented in TECHNICAL_METHODOLOGY.md, section 12):
 - The portfolio calendar is the union of all symbols' timestamps. Before a symbol's first bar its
   sleeve is cash; on calendar dates the symbol did not trade, the sleeve keeps its last mark;
   after the symbol's last bar the sleeve value is frozen at the last mark. A position still open
-  when a symbol's data ends is therefore valued at its last close with no exit cost and no
-  delisting return. This is disclosed in every portfolio report.
+  when a symbol's data ends is valued at its last close with no exit cost. If the file supplies a
+  delisting return r for that symbol (on its last bar), the open position's value changes by r on
+  the next calendar date (signed by direction: a short gains when r < 0); otherwise no delisting
+  return is applied, which is disclosed in every portfolio report.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,6 +38,7 @@ class Panel:
     bars: dict[str, pd.DataFrame]
     calendar: pd.DatetimeIndex
     excluded: dict[str, str] = field(default_factory=dict)
+    delisting: dict[str, float] = field(default_factory=dict)  # symbol -> delisting return on its last bar
 
 
 def split_panel(bars: pd.DataFrame) -> Panel:
@@ -51,12 +55,35 @@ def split_panel(bars: pd.DataFrame) -> Panel:
         raise ValueError("a portfolio audit needs at least two symbols with "
                          f"{MIN_SLEEVE_BARS} or more usable bars each")
     cal = pd.DatetimeIndex(sorted(set().union(*(g.index for g in out.values()))))
-    return Panel(sorted(out), out, cal, excluded)
+    dl = {s: float(g["delisting_return"].iloc[-1]) for s, g in out.items()
+          if "delisting_return" in g and pd.notna(g["delisting_return"].iloc[-1])}
+    return Panel(sorted(out), out, cal, excluded, dl)
+
+
+def delisting_pnl(sim: SimulationResult, last_close: float, r: float | None) -> float:
+    """Value change of the position open at the last bar when the instrument delists with return r."""
+    op = sim.open_position
+    if r is None or not op:
+        return 0.0
+    sign = 1.0 if op["direction"] == "long" else -1.0
+    return sign * float(op["quantity"]) * float(last_close) * float(r)
+
+
+def with_delisting(sim: SimulationResult, last_close: float, r: float | None) -> SimulationResult:
+    """Single-instrument case: book the delisting P&L on the final bar (there is no later date)."""
+    adj = delisting_pnl(sim, last_close, r)
+    if adj == 0.0:
+        return sim
+    eq = sim.equity.copy()
+    eq.iloc[-1] = max(eq.iloc[-1] + adj, 0.0)
+    rets = eq.pct_change().iloc[1:]
+    note = f"Delisting return {r:.1%} applied to the position open at the last bar: {adj:+,.2f} on the final bar."
+    return dataclasses.replace(sim, equity=eq, returns=rets.where(np.isfinite(rets), -1.0), notes=sim.notes + [note])
 
 
 def sleeve_on_calendar(equity: pd.Series, calendar: pd.DatetimeIndex, capital: float) -> np.ndarray:
     """Sleeve value on the portfolio calendar: cash before the first bar, last mark otherwise."""
-    return np.asarray(equity.reindex(calendar).ffill().fillna(capital), dtype=float)
+    return np.array(equity.reindex(calendar).ffill().fillna(capital), dtype=float)
 
 
 def _tail_gap(n_after: int, n_cal: int) -> bool:
@@ -85,7 +112,16 @@ def simulate_portfolio(panel: Panel, targets: dict[str, np.ndarray], costs: Cost
     for sym in panel.symbols:
         b = panel.bars[sym]
         s = simulate(b, targets[sym], costs, cap, position_fraction, periods_per_year)
-        total += sleeve_on_calendar(s.equity, cal, cap)
+        r_dl = panel.delisting.get(sym)
+        dl_pnl = delisting_pnl(s, float(b["close"].iloc[-1]), r_dl)
+        value = sleeve_on_calendar(s.equity, cal, cap)
+        if dl_pnl:
+            after = cal > b.index[-1]
+            if after.any():
+                value[after] = max(value[after][0] + dl_pnl, 0.0)
+            else:
+                value[-1] = max(value[-1] + dl_pnl, 0.0)
+        total += value
         held += (s.position.reindex(cal).ffill().fillna(0.0).to_numpy() != 0.0) & (cal <= b.index[-1])
         if len(s.trades):
             t = s.trades.copy()
@@ -105,8 +141,8 @@ def simulate_portfolio(panel: Panel, targets: dict[str, np.ndarray], costs: Cost
         sleeves.append({
             "symbol": sym, "first_bar": str(b.index[0]), "last_bar": str(b.index[-1]), "bars": int(len(b)),
             "ends_early": _tail_gap(n_after, len(cal)), "starts_late": _tail_gap(n_before, len(cal)),
-            "bars_after_end": n_after, "n_trades": int(len(s.trades)), "net_pnl": float(s.equity.iloc[-1] - cap),
-            "contribution": float((s.equity.iloc[-1] - cap) / initial_capital), "total_return": ts.total_return(a),
+            "bars_after_end": n_after, "n_trades": int(len(s.trades)), "net_pnl": float(value[-1] - cap),
+            "contribution": float((value[-1] - cap) / initial_capital), "delisting_return": r_dl, "delisting_pnl": dl_pnl, "total_return": ts.total_return(a),
             "sharpe": ts.sharpe_ratio(a, periods_per_year), "max_drawdown": ts.max_drawdown(a),
             "exposure": s.exposure, "open_at_end": s.open_position is not None,
         })
@@ -121,8 +157,12 @@ def simulate_portfolio(panel: Panel, targets: dict[str, np.ndarray], costs: Cost
                      "these are marked to market and excluded from closed-trade statistics.")
     early = [x["symbol"] for x in sleeves if x["ends_early"]]
     if early:
-        notes.append(f"{len(early)} symbol(s) stop trading before the end of the sample ({', '.join(early[:10])}); their sleeves are frozen at the last close, "
-                     "with no exit cost and no delisting return.")
+        no_dl = [x for x in early if x not in panel.delisting]
+        notes.append(f"{len(early)} symbol(s) stop trading before the end of the sample ({', '.join(early[:10])}); their sleeves are frozen at the last close with no exit cost"
+                     + (f"; {len(no_dl)} have no delisting return in the file." if no_dl else "; a delisting return is supplied for each."))
+    if panel.delisting:
+        booked = [x for x in sleeves if x["delisting_pnl"]]
+        notes.append(f"Delisting returns supplied for {len(panel.delisting)} symbol(s); {len(booked)} affected a position still open at the last bar.")
     if panel.excluded:
         notes.append(f"{len(panel.excluded)} symbol(s) excluded for too little history: " + "; ".join(f"{k}: {v}" for k, v in list(panel.excluded.items())[:10]) + ".")
     agg = SimulationResult(

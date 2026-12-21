@@ -138,3 +138,61 @@ def test_single_symbol_audit_has_no_portfolio_block():
     out = run_pipeline(one.to_csv(index=False).encode(), "ohlcv", None, {"strategy": {"name": "sma_crossover", "params": {"fast": 10, "slow": 50}}})
     assert "portfolio" not in out and "universe_history" not in {f["check_id"] for f in out["findings"]}
     json.dumps(out)
+
+
+# ---------------------------------------------------------------- delisting returns
+
+
+def test_delisting_return_hits_the_open_long_position_after_the_last_bar():
+    days = pd.bdate_range("2021-01-04", periods=30)
+    a = _bars(100 + np.arange(30), days, "A")
+    b = _bars(50 * 1.01 ** np.arange(20), days[5:25], "B").assign(delisting_return=np.nan)
+    b.loc[b.index[-1], "delisting_return"] = -0.5
+    panel = portfolio.split_panel(pd.concat([a.assign(delisting_return=np.nan), b]))
+    assert panel.delisting == {"B": -0.5}
+    long = {s: np.ones(len(panel.bars[s])) for s in panel.symbols}
+    ps = portfolio.simulate_portfolio(panel, long, ZERO, 1000.0, 1.0, 252.0)
+    pb = 50 * 1.01 ** np.arange(20)
+    last = 500.0 / pb[1] * pb[19]  # fully invested, no costs: sleeve value = position value
+    vb = {x["symbol"]: x for x in ps.sleeves}["B"]
+    assert vb["delisting_pnl"] == pytest.approx(-0.5 * last)
+    eq = ps.sim.equity.to_numpy()
+    va = 500.0 / 101 * (100 + np.arange(30.0))
+    np.testing.assert_allclose(eq[24], va[24] + last)  # last bar: before the delisting
+    np.testing.assert_allclose(eq[25:], va[25:] + 0.5 * last)  # next calendar date onwards
+    assert vb["net_pnl"] == pytest.approx(0.5 * last - 500.0)
+
+
+def test_delisting_return_is_signed_for_shorts_and_booked_on_final_bar_for_single_symbol():
+    days = pd.bdate_range("2021-01-04", periods=30)
+    bars = _bars(np.linspace(100, 70, 30), days, "X")
+    s = simulate(bars, -np.ones(30), ZERO, 1000.0, 1.0, 252.0)
+    adj = portfolio.delisting_pnl(s, 70.0, -0.4)
+    assert adj == pytest.approx(s.open_position["quantity"] * 70.0 * 0.4)  # a short gains when the stock falls
+    s2 = portfolio.with_delisting(s, 70.0, -0.4)
+    assert s2.equity.iloc[-1] == pytest.approx(s.equity.iloc[-1] + adj) and s2.equity.iloc[:-1].equals(s.equity.iloc[:-1])
+    assert s2.returns.iloc[-1] == pytest.approx(s2.equity.iloc[-1] / s2.equity.iloc[-2] - 1)
+    assert portfolio.with_delisting(s, 70.0, None) is s
+
+
+def test_delisting_column_validation_reports_misplaced_and_invalid_values():
+    days = pd.bdate_range("2021-01-04", periods=25).strftime("%Y-%m-%d")
+    rows = [{"date": d, "symbol": sym, "open": 10, "high": 10, "low": 10, "close": 10, "dlret": ""} for sym in ("AAA", "BBB") for d in days]
+    df = pd.DataFrame(rows)
+    df.loc[24, "dlret"] = "-30%"  # AAA last bar
+    df.loc[10, "dlret"] = "-0.2"  # AAA mid-history: ignored and reported
+    df.loc[49, "dlret"] = "-1.5"  # BBB last bar but below -100%
+    m = {"timestamp": "date", "symbol": "symbol", "open": "open", "high": "high", "low": "low", "close": "close", "delisting_return": "dlret"}
+    clean, rep = validation.validate_ohlcv(df, m)
+    c = rep.issue_counts
+    assert c["delisting_return_not_last_bar"] == 1 and c["invalid_delisting_return"] == 1 and rep.rows_excluded == 0
+    d = clean.groupby("symbol")["delisting_return"].last()
+    assert d["AAA"] == pytest.approx(-0.3) and np.isnan(d["BBB"]) and clean["delisting_return"].notna().sum() == 1
+
+
+def test_universe_history_clean_only_when_every_dropped_symbol_has_a_delisting_return():
+    sl = [{"symbol": "A", "ends_early": True, "starts_late": False, "delisting_return": -0.3},
+          {"symbol": "B", "ends_early": False, "starts_late": False, "delisting_return": None}]
+    assert bias.check_universe_history(sl, None).severity == Severity.NONE_DETECTED
+    sl[0]["delisting_return"] = None
+    assert bias.check_universe_history(sl, None).severity == Severity.LOW
