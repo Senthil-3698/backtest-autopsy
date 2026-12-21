@@ -201,6 +201,33 @@ counted. Percent input is detected once for the whole grid. Up to 2,000 variants
   grid cannot be tied to the audited series at all.
 - PBO was checked against an independent from-scratch CSCV implementation on the same matrix
   (identical result) during development.
+- **Walk-forward re-selection** runs on every uploaded grid (it needs only the variant returns):
+  the grid is cut into `walk_forward_folds + 1` contiguous segments; for each fold the best
+  in-sample Sharpe variant on all earlier segments (anchored, at least 126 observations) is
+  applied to the next segment, and the out-of-sample pieces are stitched. This evaluates the
+  selection process behind the grid, not the audited series itself, and the report says so.
+
+### Parameter-aware grids
+
+When every variant name carries the same numeric parameters, written `name=value` or
+`name:value` and separated by `|`, `;`, a comma or a space (for example `fast=10|slow=50` or
+`lb:20 z:1.5`), `trials.parse_variant_params` reads them (names are case-insensitive). If any
+variant does not parse, names a different set of parameters, repeats a parameter, or two
+variants have identical values, the whole analysis is reported as *not assessed* with the
+reason. Nothing is guessed from partially readable names.
+
+- Each variant's annualised Sharpe, total return and maximum drawdown are computed from its own
+  returns at the grid's inferred frequency, and `parameter_stability` (as in Workflow B) gives the
+  share of positive-Sharpe variants and the neighbour retention around a **centre** variant.
+- The centre is, in order: the variant the user named as the audited one; otherwise the variant
+  whose returns correlate ≥ 0.99 with the audited series; otherwise the best in-sample variant.
+  The source of the centre is always shown, because in the last case the result describes the
+  grid's best point, not the user's own choice.
+- Neighbours are variants within one grid step of the centre on every varying parameter
+  (steps are the sorted distinct values of each parameter, so irregular grids work).
+- The heatmap shows the first two varying parameters. With more than two, each cell is the
+  **median** Sharpe over the other parameters, the cell count `n` is kept, and the aggregation is
+  stated beside the chart. Combinations absent from the grid are shown as "—", not as zero.
 
 ## References
 

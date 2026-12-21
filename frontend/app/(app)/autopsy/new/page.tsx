@@ -410,6 +410,7 @@ export default function NewAutopsy() {
                   <p className="mt-1 text-[12px] text-muted">
                     Upload the returns of <b className="text-ink">every</b> parameter set or variant you tried, so the audit can measure selection bias with PBO (CSCV) and the Deflated Sharpe Ratio.
                     Layout: a date column, then one column of periodic returns per variant. A long layout (date, variant, return) also works.
+                    Name variants with their parameter values, such as <code>fast=10|slow=50</code>, to also get parameter stability and a heatmap. Walk-forward re-selection runs on any grid.
                   </p>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <Field label="Trial grid CSV" hint={gridBusy ? "Validating…" : "Up to 2,000 variants"}>

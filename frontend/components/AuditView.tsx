@@ -280,6 +280,7 @@ function Robustness({ r }: { r: R }) {
       </Card>
       {wf && wf.available === true && (
         <Card title="Walk-forward validation" className="lg:col-span-2">
+          {wf.source === "uploaded trial grid" && <Note><span className="mb-3 block">Re-selection over the uploaded grid: at each fold the best variant on past data is applied to the next, unseen period. This tests the selection process that produced the grid, not the audited return series itself.</span></Note>}
           <div className="mb-3 grid grid-cols-3 gap-4">
             <Stat label="Mean in-sample Sharpe" value={num(wf.mean_is_sharpe)} />
             <Stat label="Out-of-sample Sharpe" value={num(wf.oos_sharpe)} />
@@ -290,8 +291,14 @@ function Robustness({ r }: { r: R }) {
             rows={(wf.folds as Record<string, unknown>[]).map((f) => [String(f.fold), `${f.train_start} → ${f.train_end}`, `${f.test_start} → ${f.test_end}`, String(f.selected_variant), num(f.is_sharpe), num(f.oos_sharpe)])} /></div>
         </Card>
       )}
+      {grid && !grid.available && ov?.trial_grid && (
+        <Card title="Parameter stability" className="lg:col-span-2">
+          <Note>Not assessed: {grid.reason} Name variants like <code>fast=10|slow=50</code> to enable this.</Note>
+        </Card>
+      )}
       {grid?.available && grid.heatmap && (
         <Card title="Parameter stability" className="lg:col-span-2">
+          {ps && typeof ps.centre_variant === "string" && <Note><span className="mb-3 block">Centre of the neighbourhood: <code>{ps.centre_variant}</code> ({String(ps.centre_source)}).</span></Note>}
           {ps && ps.available === true && (
             <div className="mb-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Stat label="Combinations" value={int(ps.n_combinations)} />
@@ -300,7 +307,8 @@ function Robustness({ r }: { r: R }) {
               <Stat label="Neighbour retention" value={pct(ps.neighbour_retention, 0)} />
             </div>
           )}
-          <Heatmap cells={grid.heatmap.cells} xName={grid.heatmap.x} yName={grid.heatmap.y} valueLabel="Annualised Sharpe" chosen={r.strategy?.params} />
+          <Heatmap cells={grid.heatmap.cells} xName={grid.heatmap.x} yName={grid.heatmap.y} valueLabel="Annualised Sharpe" chosen={grid.heatmap.chosen ?? r.strategy?.params} chosenLabel={typeof ps?.centre_variant === "string" ? "the centre setting named above" : undefined} />
+          {grid.heatmap.aggregation && <Note><span className="mt-2 block">{grid.heatmap.aggregation}</span></Note>}
         </Card>
       )}
       {rb.execution_delay && (

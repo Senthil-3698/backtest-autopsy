@@ -84,7 +84,9 @@ union of holding intervals / total span (`exposure_fraction`).
 - **Walk-forward**: choose the best in-sample Sharpe variant per fold, stitch the next fold's OOS
   returns; efficiency = OOS Sharpe / mean IS Sharpe (`walk_forward`).
 - **Parameter stability**: share of grid points with positive Sharpe; neighbour retention =
-  mean Sharpe of adjacent grid points / chosen Sharpe (`parameter_stability`).
+  mean Sharpe of adjacent grid points / chosen Sharpe (`parameter_stability`). Uploaded grids
+  with `name=value` variant names reuse it (`trials.grid_parameter_analysis`); heatmap cells are
+  medians over parameters beyond the first two (`heatmap_cells`).
 - **Regimes**: volatility terciles of the lagged 63-bar rolling volatility, and trend vs
   non-trend from the lagged 200-bar SMA (`regime_table`).
 

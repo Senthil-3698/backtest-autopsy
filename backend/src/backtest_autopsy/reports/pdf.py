@@ -180,7 +180,12 @@ def _heatmap(hm: dict[str, Any]) -> Image | None:
     for i in range(len(ys)):
         for j in range(len(xs)):
             if np.isfinite(z[i, j]):
-                ax.text(j, i, f"{z[i, j]:.2f}", ha="center", va="center", fontsize=6.5)
+                ax.text(j, i, f"{z[i, j]:.2f}", ha="center", va="center", fontsize=6.5, color="white" if abs(z[i, j]) > 0.6 * lim else "#0f172a")
+    ch = hm.get("chosen") or {}
+    if ch.get(hm["x"]) in xs and ch.get(hm["y"]) in ys:
+        from matplotlib.patches import Rectangle
+
+        ax.add_patch(Rectangle((xs.index(ch[hm["x"]]) - 0.5, ys.index(ch[hm["y"]]) - 0.5), 1, 1, fill=False, edgecolor="#0f172a", linewidth=1.6))
     _style_ax(ax, "Annualised Sharpe across parameter grid", f"Parameter: {hm['x']}", f"Parameter: {hm['y']}")
     ax.grid(False)
     cb = fig.colorbar(im, ax=ax)
@@ -352,7 +357,8 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         st.append(Paragraph(f"Stationary bootstrap 95% interval for annualised Sharpe: [{bs['lower']:.2f}, {bs['upper']:.2f}] (mean block length {bs['mean_block_length']:.1f}, {bs['n_boot']} resamples).", BODY))
     wf = rob.get("walk_forward")
     if wf and wf.get("available"):
-        st.append(Paragraph(f"Walk-forward ({len(wf['folds'])} folds): mean in-sample Sharpe {wf['mean_is_sharpe']:.2f}, stitched out-of-sample Sharpe {num(wf['oos_sharpe'])}, efficiency {num(wf.get('efficiency'))}.", BODY))
+        st.append(Paragraph(f"Walk-forward ({len(wf['folds'])} folds): mean in-sample Sharpe {wf['mean_is_sharpe']:.2f}, stitched out-of-sample Sharpe {num(wf['oos_sharpe'])}, efficiency {num(wf.get('efficiency'))}."
+                            + (" Re-selection over the uploaded trial grid: this tests the selection process behind the grid, not the audited series itself." if wf.get("source") == "uploaded trial grid" else ""), BODY))
         img = _wf_chart(ch.get("walk_forward", []))
         if img:
             st.append(img)
@@ -380,10 +386,13 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     ps = rob.get("parameter_stability") or {}
     if ps.get("available"):
         st.append(Paragraph(f"{ps['n_combinations']} parameter combinations; {pct(ps['fraction_positive_sharpe'], 0)} with positive Sharpe; best {ps['best_sharpe']:.2f}, median {ps['median_sharpe']:.2f}. Neighbouring settings retain {pct(ps.get('neighbour_retention'), 0)} of the chosen Sharpe.", BODY))
+        if ps.get("centre_variant"):
+            st.append(Paragraph(f"Centre of the neighbourhood: {_esc(str(ps['centre_variant']))} ({_esc(str(ps.get('centre_source', '')))}).", BODY))
         hm = (rob.get("parameter_grid") or {}).get("heatmap") or {}
         img = _heatmap(hm)
         if img:
             st.append(img)
+            st.append(Paragraph("The outlined cell is the centre setting." + (f" {_esc(hm['aggregation'])}" if hm.get("aggregation") else ""), BODY))
     else:
         st.append(Paragraph(f"Not performed: {_esc(ps.get('reason', 'no parameter grid supplied.'))}", BODY))
     ov = result.get("overfitting") or {}

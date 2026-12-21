@@ -63,6 +63,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | Comparison is a backend function that copies stored values; only equity is rebased to growth of 1 | Keeps all financial numbers in one audited place; nothing recomputed in the browser |
 | 2026-12-21 | Comparison chart uses categorical slots 1–4 (blue, orange, aqua, yellow); light mode needs legend + table view (contrast WARN) | Validated with the dataviz validator on our panel surfaces |
 | 2026-12-21 | Public demo runs with BA_DEMO_MODE (samples only, uploads 403) on Render free + Vercel Hobby | No visitor data on a shared free server; free Postgres expires in 30 days so nothing durable lives there |
+| 2026-12-21 | Parameter values for uploaded grids come only from `name=value` variant names, all-or-nothing; centre = named variant, else correlation ≥ 0.99 match, else disclosed best in-sample | Never guess parameters from partially readable names; neighbour retention needs an explicit centre |
+| 2026-12-21 | Heatmap cells beyond two varying parameters are medians, with `n` and a stated aggregation | A cell must never silently show one arbitrary combination |
 | 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
 
 ## 4. Current state
@@ -73,7 +75,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Production hardening (owner chose it next): migrations, PostgreSQL tests, Docker compose
   verified end to end, S3 storage, dependency audits. Remaining: hosted S3 test, deployment.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
-  Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
+  Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

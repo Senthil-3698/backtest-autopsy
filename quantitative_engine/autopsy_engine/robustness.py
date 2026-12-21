@@ -6,7 +6,8 @@ All stochastic routines take an explicit seed and are reproducible.
 from __future__ import annotations
 
 import math
-from typing import Callable
+from collections.abc import Mapping, Sequence
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
@@ -315,7 +316,7 @@ def walk_forward(grid_returns: pd.DataFrame, n_folds: int, periods_per_year: flo
     }
 
 
-def parameter_stability(grid_metrics: list[dict[str, object]], param_names: list[str], chosen: dict[str, float]) -> dict[str, object]:
+def parameter_stability(grid_metrics: Sequence[Mapping[str, Any]], param_names: list[str], chosen: dict[str, float]) -> dict[str, object]:
     """Stability of Sharpe across a parameter grid and around the chosen parameters."""
     df = pd.DataFrame(grid_metrics)
     if len(df) < 3 or "sharpe" not in df:
@@ -356,4 +357,23 @@ def parameter_stability(grid_metrics: list[dict[str, object]], param_names: list
         out["neighbour_min_sharpe"] = float(nb.min())
         out["neighbour_retention"] = float(nb.mean() / cs) if cs > 0 else None
         out["chosen_rank_percentile"] = float((s < cs).mean())
+    return out
+
+
+def heatmap_cells(rows: Sequence[Mapping[str, Any]], varying: list[str], value: str = "sharpe") -> dict[str, object] | None:
+    """Heatmap over the first two varying parameters.
+
+    With more than two varying parameters each cell is the median over the other parameters,
+    and the result says so; a cell never silently shows one arbitrary combination.
+    """
+    if not varying:
+        return None
+    x, y = varying[0], (varying[1] if len(varying) > 1 else None)
+    df = pd.DataFrame(rows)
+    keys = [x] + ([y] if y else [])
+    g = df.groupby(keys, dropna=False)[value].agg(["median", "count"]).reset_index()
+    cells = [{"x": float(r[x]), "y": float(r[y]) if y else None, "sharpe": None if pd.isna(r["median"]) else float(r["median"]), "n": int(r["count"])} for _, r in g.iterrows()]
+    out: dict[str, object] = {"x": x, "y": y, "cells": cells}
+    if len(varying) > 2:
+        out["aggregation"] = f"Each cell is the median over {', '.join(varying[2:])}."
     return out

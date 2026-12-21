@@ -51,6 +51,12 @@ Attach a grid to a trade or returns audit with `trial_dataset_id` in `POST /api/
 optionally name the audited variant with `config.selected_trial`. OHLCV audits reject a grid
 (they build their own by re-simulation). A grid cannot be validated or audited on its own.
 
+Variant names of the form `fast=10|slow=50` (or `lb:20 z:1.5`) add `robustness.parameter_grid`
+(per-variant metrics and a heatmap with `chosen` and, beyond two parameters, `aggregation`) and
+`robustness.parameter_stability` (with `centre_variant` and `centre_source`). Every grid also
+adds `robustness.walk_forward` with `source: "uploaded trial grid"`. If names cannot be read,
+`parameter_grid.reason` says why.
+
 ## Comparison
 
 `GET /api/v1/compare?ids=a,b[,c,d]`: 2 to 4 of the caller's completed audits side by side:

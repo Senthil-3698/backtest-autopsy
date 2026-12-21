@@ -212,11 +212,11 @@ function divColor(v: number | null, lim: number): string {
   return `color-mix(in oklab, ${pole} ${Math.round(Math.abs(t) * 100)}%, var(--div-mid))`;
 }
 
-export function Heatmap({ cells, xName, yName, valueLabel, chosen }: { cells: { x: number; y: number | null; sharpe: number | null }[]; xName: string; yName: string | null; valueLabel: string; chosen?: Record<string, number> }) {
+export function Heatmap({ cells, xName, yName, valueLabel, chosen, chosenLabel = "the configured parameter set" }: { cells: { x: number; y: number | null; sharpe: number | null; n?: number }[]; xName: string; yName: string | null; valueLabel: string; chosen?: Record<string, number>; chosenLabel?: string }) {
   const xs = [...new Set(cells.map((c) => c.x))].sort((a, b) => a - b);
   const ys = [...new Set(cells.map((c) => c.y ?? 0))].sort((a, b) => b - a);
   const lim = Math.max(...cells.map((c) => Math.abs(c.sharpe ?? 0)), 0.01);
-  const get = (x: number, y: number) => cells.find((c) => c.x === x && (c.y ?? 0) === y)?.sharpe ?? null;
+  const cell = (x: number, y: number) => cells.find((c) => c.x === x && (c.y ?? 0) === y);
   const [hover, setHover] = useState<string | null>(null);
   return (
     <figure>
@@ -228,7 +228,8 @@ export function Heatmap({ cells, xName, yName, valueLabel, chosen }: { cells: { 
               <tr key={y}>
                 <th className="num pr-2 text-right text-[11px] font-normal text-muted">{yName ? y : ""}</th>
                 {xs.map((x) => {
-                  const v = get(x, y);
+                  const c = cell(x, y);
+                  const v = c?.sharpe ?? null;
                   const isChosen = chosen && chosen[xName] === x && (yName == null || chosen[yName] === y);
                   const key = `${x}-${y}`;
                   return (
@@ -239,11 +240,11 @@ export function Heatmap({ cells, xName, yName, valueLabel, chosen }: { cells: { 
                       onMouseLeave={() => setHover(null)}
                       onFocus={() => setHover(key)}
                       onBlur={() => setHover(null)}
-                      title={`${xName}=${x}${yName ? `, ${yName}=${y}` : ""}: ${valueLabel} ${num(v)}`}
+                      title={`${xName}=${x}${yName ? `, ${yName}=${y}` : ""}: ${c ? `${valueLabel} ${num(v)}` : "not in the grid"}${c?.n && c.n > 1 ? ` (median of ${c.n} variants)` : ""}`}
                       className={`num h-9 min-w-[52px] rounded-[3px] px-1 text-center text-[11px] ${isChosen ? "outline outline-2 outline-ink" : ""} ${hover === key ? "ring-2 ring-accent" : ""}`}
                       style={{ background: divColor(v, lim), color: "var(--ink)" }}
                     >
-                      {v == null ? "n/a" : v.toFixed(2)}
+                      {!c ? "—" : v == null ? "n/a" : v.toFixed(2)}
                     </td>
                   );
                 })}
@@ -257,7 +258,7 @@ export function Heatmap({ cells, xName, yName, valueLabel, chosen }: { cells: { 
         </table>
       </div>
       <p className="mt-1.5 text-[11px] text-muted">
-        Columns: {xName}{yName ? `; rows: ${yName}` : ""}. Blue = positive, red = negative, gray ≈ 0. The outlined cell is the configured parameter set.
+        Columns: {xName}{yName ? `; rows: ${yName}` : ""}. Blue = positive, red = negative, gray ≈ 0. The outlined cell is {chosenLabel}.
       </p>
     </figure>
   );

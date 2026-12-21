@@ -93,7 +93,7 @@ export interface AuditResult {
     monte_carlo?: Dict;
     price_perturbation?: Dict;
     execution_delay?: Record<string, Num>;
-    parameter_grid?: { available: boolean; reason?: string; n_variants?: number; varying_params?: string[]; results?: Record<string, Num | string>[]; heatmap?: { x: string; y: string | null; cells: { x: number; y: number | null; sharpe: number | null }[] } };
+    parameter_grid?: { available: boolean; reason?: string; n_variants?: number; varying_params?: string[]; results?: Record<string, Num | string>[]; source?: string; heatmap?: { x: string; y: string | null; cells: { x: number; y: number | null; sharpe: number | null; n?: number }[]; chosen?: Record<string, number>; aggregation?: string } };
     parameter_stability?: Dict | null;
     walk_forward?: Dict | null;
   };

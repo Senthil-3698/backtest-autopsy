@@ -27,6 +27,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
 - **Variant grids and comparison (engine 0.2.0)**: upload the returns of every variant tried in an
   external backtester for PBO, a measured DSR and a selection check on trade and return audits;
   side-by-side comparison of 2 to 4 audits (`/compare`).
+- **Parameter-aware grids**: variant names such as `fast=10|slow=50` unlock parameter stability,
+  neighbour retention and a heatmap for uploaded grids; walk-forward re-selection now runs on every
+  uploaded grid. Unparseable names are reported as not assessed with the reason.
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
@@ -34,7 +37,7 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 64 passed |
+| `pytest quantitative_engine/tests` | 74 passed |
 | `pytest backend/tests` (SQLite) | 27 passed |
 | `pytest backend/tests` (PostgreSQL 16) | 27 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |

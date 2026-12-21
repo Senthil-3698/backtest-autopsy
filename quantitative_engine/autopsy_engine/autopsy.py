@@ -230,6 +230,7 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
     pbo_reason = go["pbo_reason"] if grid is not None else "PBO requires the return series of every variant tested; upload a trial grid exported from your backtester."
     result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": go["pbo"],
                              "pbo_reason": None if go["pbo"] else pbo_reason, "trial_grid": go["grid"]}
+    result["robustness"] |= go["robustness"]
     recalc = {"total_return": perf_ts["total_return"], "cagr": perf_ts["cagr"], "sharpe": perf_ts["sharpe"], "sortino": perf_ts["sortino"],
               "max_drawdown": perf_ts["max_drawdown"], "win_rate": tstats["win_rate"], "profit_factor": tstats["profit_factor"], "n_trades": tstats["n_trades"]}
     cf, rows = bias.check_claims(cfg.claimed, recalc)
@@ -252,11 +253,11 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
         bias.check_split_sample(common["split_sample"]),
-        bias.check_walk_forward(None),
+        bias.check_walk_forward(go["robustness"].get("walk_forward")),
         bias.check_pbo(go["pbo"], pbo_reason),
-        bias.check_param_stability(None),
+        bias.check_param_stability(go["robustness"].get("parameter_stability")),
     ] + ([bias.check_grid_selection(go["grid"])] if go["grid"] else [])
-    ch = _charts(returns, eq, cfg, ppy, benchmark)
+    ch = _charts(returns, eq, cfg, ppy, benchmark) | _wf_chart(go["robustness"].get("walk_forward"))
     ch["trade_pnl_histogram"] = _hist(trades["net_pnl"].to_numpy())
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in cost.get("scenarios", []) if r.get("extra_bps_per_side") is not None]
     result["charts"] = ch
@@ -271,6 +272,12 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
 
 # ------------------------------------------------------------------ uploaded trial grids
 
+def _wf_chart(wf: dict[str, Any] | None) -> dict[str, Any]:
+    if not wf or not wf.get("available"):
+        return {}
+    return {"walk_forward": [{"fold": f["fold"], "is_sharpe": f["is_sharpe"], "oos_sharpe": f["oos_sharpe"]} for f in wf["folds"]]}
+
+
 def _grid_overfitting(returns: pd.Series, ppy: float, cfg: AnalysisConfig, grid: Any | None) -> dict[str, Any]:
     """PBO / DSR inputs from an uploaded trial grid, falling back to user-declared N and variance.
 
@@ -278,15 +285,21 @@ def _grid_overfitting(returns: pd.Series, ppy: float, cfg: AnalysisConfig, grid:
     proves at least that many were tried); the variance is measured from the grid when the grid's
     sampling frequency matches the audited series.
     """
-    out: dict[str, Any] = {"grid": None, "pbo": None, "pbo_reason": "No trial grid supplied.", "n_trials": cfg.n_trials_tested,
+    out: dict[str, Any] = {"grid": None, "robustness": {}, "pbo": None, "pbo_reason": "No trial grid supplied.", "n_trials": cfg.n_trials_tested,
                            "var_sr": cfg.trial_sharpe_variance, "source": "user-declared"}
     if grid is None:
         return out
     from autopsy_engine import trials
 
-    g = trials.grid_overfitting(grid.returns, returns, cfg.pbo_blocks, cfg.seed, cfg.selected_trial, ppy)
+    g = trials.grid_overfitting(grid.returns, returns, cfg.pbo_blocks, cfg.seed, cfg.selected_trial, ppy, cfg.walk_forward_folds)
     g["validation"] = grid.report.to_dict() | {"summary": grid.summary()}
     out["grid"], out["pbo"], out["pbo_reason"] = g, g["pbo"], g["pbo_reason"]
+    pg = g.pop("parameter_grid")
+    out["robustness"] = {
+        "walk_forward": g.pop("walk_forward") | {"source": "uploaded trial grid"},
+        "parameter_grid": pg,
+        "parameter_stability": g.pop("parameter_stability") or {"available": False, "reason": pg.get("reason", "")},
+    }
     if g["dsr_comparable"]:
         out["n_trials"] = max(cfg.n_trials_tested or 0, g["n_variants"])
         out["var_sr"] = g["trial_sharpe_variance"]
@@ -321,6 +334,7 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
     if n_trials and var_sr is not None:
         dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
     result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo, "pbo_reason": None if pbo else pbo_reason, "trial_grid": go["grid"]}
+    result["robustness"] |= go["robustness"]
     recalc = {k: perf.get(k) for k in ("total_return", "cagr", "sharpe", "sortino", "max_drawdown")}
     cf, rows = bias.check_claims(cfg.claimed, recalc)
     result["verification"] = rows
@@ -338,11 +352,11 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
         bias.check_split_sample(common["split_sample"]),
-        bias.check_walk_forward(None),
+        bias.check_walk_forward(go["robustness"].get("walk_forward")),
         bias.check_pbo(pbo, pbo_reason),
-        bias.check_param_stability(None),
+        bias.check_param_stability(go["robustness"].get("parameter_stability")),
     ] + ([bias.check_grid_selection(go["grid"])] if go["grid"] else [])
-    result["charts"] = _charts(returns, eq, cfg, ppy, benchmark)
+    result["charts"] = _charts(returns, eq, cfg, ppy, benchmark) | _wf_chart(go["robustness"].get("walk_forward"))
     result["limitations"] = [
         "Returns are taken as supplied; how they were generated (signals, fills, costs) cannot be verified.",
         "Transaction-cost sensitivity cannot be tested without trades or turnover.",
@@ -469,9 +483,10 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
             var_sr = float(np.var(srs, ddof=1)) if var_sr is None else var_sr
             src = "parameter grid" + (" + user-declared" if cfg.n_trials_tested else "")
         grid_res = {"available": True, "n_variants": len(pts), "varying_params": varying, "results": rows_m}
-        if len(varying) >= 1:
-            grid_res["heatmap"] = {"x": varying[0], "y": varying[1] if len(varying) > 1 else None,
-                                   "cells": [{"x": r[varying[0]], "y": r[varying[1]] if len(varying) > 1 else None, "sharpe": r["sharpe"]} for r in rows_m]}
+        hm = robustness.heatmap_cells(rows_m, varying)
+        if hm:
+            hm["chosen"] = {k: float(v) for k, v in params.items()}
+            grid_res["heatmap"] = hm
     if n_trials and var_sr is not None:
         dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
 

@@ -22,7 +22,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from autopsy_engine import ingestion, overfitting
+import re
+
+from autopsy_engine import ingestion, overfitting, robustness
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.validation import DataQualityReport, Issue, ValidationError, _num, _time
 
@@ -163,7 +165,7 @@ def trial_sharpes(matrix: pd.DataFrame) -> np.ndarray:
 
 
 def grid_overfitting(matrix: pd.DataFrame, audited: pd.Series | None, n_blocks: int, seed: int,
-                     selected: str | None = None, audited_ppy: float | None = None) -> dict[str, Any]:
+                     selected: str | None = None, audited_ppy: float | None = None, wf_folds: int = 5) -> dict[str, Any]:
     """PBO, DSR inputs and selection diagnostics from an uploaded trial matrix.
 
     DSR compares the audited strategy's per-period Sharpe with the expected maximum of N trial
@@ -209,4 +211,67 @@ def grid_overfitting(matrix: pd.DataFrame, audited: pd.Series | None, n_blocks: 
             if corr.notna().any():
                 top = corr.idxmax()
                 out["closest_variant"] = {"name": str(top), "correlation": float(corr.max())}
+    # Re-selection over time: the walk-forward needs only the variant returns, not parameter values.
+    wf = robustness.walk_forward(matrix, wf_folds, ppy_grid)
+    out["walk_forward"] = {k: v for k, v in wf.items() if k != "oos_returns"}
+    centre, src = None, ""
+    if out.get("selected", {}).get("found"):
+        centre, src = selected, "named audited variant"
+    elif out.get("closest_variant", {}).get("correlation", 0) >= 0.99:
+        centre, src = out["closest_variant"]["name"], "variant matching the audited returns (correlation >= 0.99)"
+    out["parameter_grid"], out["parameter_stability"] = grid_parameter_analysis(matrix, ppy_grid, centre, src)
     return out
+
+
+_PAIR = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)")
+
+
+def parse_variant_params(names: list[str]) -> tuple[list[str], list[dict[str, float]]] | str:
+    """Read numeric parameters from variant names such as ``fast=10|slow=50`` or ``lb:20 z:1.5``.
+
+    Every variant must name the same parameters with numeric values; otherwise the reason is
+    returned as a string and no parameter analysis is attempted (never a partial guess).
+    """
+    parsed: list[dict[str, float]] = []
+    for n in names:
+        pairs = _PAIR.findall(str(n))
+        d = {k.lower(): float(v) for k, v in pairs}
+        if not pairs or len(d) != len(pairs):
+            return f"variant name '{n}' does not have the form name=value (separated by |, ;, comma or space)"
+        parsed.append(d)
+    keys = set(parsed[0])
+    if any(set(d) != keys for d in parsed):
+        return "variants do not all name the same parameters"
+    order = list(dict.fromkeys(k.lower() for k, _ in _PAIR.findall(str(names[0]))))
+    if len({tuple(d[k] for k in order) for d in parsed}) != len(parsed):
+        return "two variants have identical parameter values"
+    return order, parsed
+
+
+def grid_parameter_analysis(matrix: pd.DataFrame, ppy: float, centre_variant: str | None, centre_source: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Parameter sensitivity, neighbour stability and heatmap for an uploaded grid."""
+    names = [str(c) for c in matrix.columns]
+    res = parse_variant_params(names)
+    if isinstance(res, str):
+        return {"available": False, "reason": f"Parameter values could not be read from the variant names: {res}."}, None
+    keys, values = res
+    varying = [k for k in keys if len({v[k] for v in values}) > 1]
+    if not varying:
+        return {"available": False, "reason": "No parameter varies across the grid."}, None
+    rows = []
+    for name, v in zip(names, values):
+        a = matrix[name].to_numpy()
+        rows.append({**v, "variant": name, "sharpe": ts.sharpe_ratio(a, ppy), "total_return": ts.total_return(a), "max_drawdown": ts.max_drawdown(a)})
+    centre = centre_variant if centre_variant in names else None
+    if centre is None:
+        centre = names[int(np.nanargmax([r["sharpe"] if r["sharpe"] is not None else -np.inf for r in rows]))]
+        centre_source = "best in-sample variant (the audited variant was not identified)"
+    chosen = values[names.index(centre)]
+    ps = robustness.parameter_stability(rows, varying, chosen)
+    ps["centre_variant"], ps["centre_source"] = centre, centre_source
+    grid_res: dict[str, Any] = {"available": True, "source": "uploaded trial grid", "n_variants": len(names), "varying_params": varying, "results": rows}
+    hm = robustness.heatmap_cells(rows, varying)
+    if hm:
+        hm["chosen"] = {k: float(chosen[k]) for k in varying}
+        grid_res["heatmap"] = hm
+    return grid_res, ps

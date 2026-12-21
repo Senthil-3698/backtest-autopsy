@@ -122,3 +122,101 @@ def test_grid_selection_flags_unknown_variant_name():
     g = _noise_grid(5, 100)
     out = trials.grid_overfitting(g, g["v00"], 10, seed=1, selected="nope", audited_ppy=252.0)
     assert bias.check_grid_selection(out).severity == Severity.MODERATE
+
+
+# ---------------------------------------------------------------- parameter-aware grids
+
+
+def test_parse_variant_params_accepts_common_formats():
+    keys, vals = trials.parse_variant_params(["fast=10|slow=50", "fast=20|slow=50", "fast=10|slow=100"])
+    assert keys == ["fast", "slow"] and vals[2] == {"fast": 10.0, "slow": 100.0}
+    keys, vals = trials.parse_variant_params(["lb:20 z:1.5", "lb:40 z:-0.5", "LB:60 Z:2e-1"])
+    assert keys == ["lb", "z"] and vals[1]["z"] == -0.5 and vals[2] == {"lb": 60.0, "z": 0.2}
+
+
+@pytest.mark.parametrize("names, fragment", [
+    (["v01", "v02"], "does not have the form"),
+    (["fast=10", "fast=20|slow=5"], "same parameters"),
+    (["a=1|a=2", "a=3"], "does not have the form"),  # a repeated name is ambiguous
+    (["a=1|b=2", "b=2|a=1"], "identical parameter values"),
+])
+def test_parse_variant_params_rejects_ambiguous_names(names, fragment):
+    res = trials.parse_variant_params(names)
+    assert isinstance(res, str) and fragment in res
+
+
+def _param_grid(fast=(5, 10, 20, 40), slow=(50, 100, 200), t=800, seed=5, peak=(10, 100)):
+    """Variants whose drift falls off with distance from a peak; each column is named fast=..|slow=.."""
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2019-01-01", periods=t)
+    cols = {}
+    for i, f in enumerate(fast):
+        for j, s in enumerate(slow):
+            d = abs(i - fast.index(peak[0])) + abs(j - slow.index(peak[1]))
+            cols[f"fast={f}|slow={s}"] = 0.0008 - 0.0003 * d + rng.normal(0, 0.01, t)
+    return pd.DataFrame(cols, index=idx)
+
+
+def test_grid_parameter_analysis_uses_named_centre_and_hand_checked_retention():
+    g = _param_grid()
+    grid_res, ps = trials.grid_parameter_analysis(g, 252.0, "fast=10|slow=100", "named audited variant")
+    assert grid_res["available"] and grid_res["varying_params"] == ["fast", "slow"]
+    assert ps["centre_variant"] == "fast=10|slow=100" and ps["centre_source"] == "named audited variant"
+    sr = {r["variant"]: r["sharpe"] for r in grid_res["results"]}
+    # neighbours = every combination within one grid step on both axes, excluding the centre
+    nb = [f"fast={f}|slow={s}" for f in (5, 10, 20) for s in (50, 100, 200) if (f, s) != (10, 100)]
+    assert ps["neighbour_mean_sharpe"] == pytest.approx(np.mean([sr[n] for n in nb]))
+    assert ps["neighbour_retention"] == pytest.approx(np.mean([sr[n] for n in nb]) / sr["fast=10|slow=100"])
+    hm = grid_res["heatmap"]
+    assert hm["chosen"] == {"fast": 10.0, "slow": 100.0} and len(hm["cells"]) == 12 and "aggregation" not in hm
+    assert all(c["n"] == 1 for c in hm["cells"])
+
+
+def test_grid_parameter_analysis_without_centre_discloses_best_in_sample():
+    g = _param_grid()
+    _, ps = trials.grid_parameter_analysis(g, 252.0, None, "")
+    assert "best in-sample" in ps["centre_source"]
+    best = g.columns[int(np.argmax(g.mean() / g.std(ddof=1)))]
+    assert ps["centre_variant"] == best
+
+
+def test_grid_parameter_analysis_reports_reason_for_unnamed_variants():
+    grid_res, ps = trials.grid_parameter_analysis(_noise_grid(5, 100), 252.0, None, "")
+    assert ps is None and not grid_res["available"] and "could not be read" in grid_res["reason"]
+    same = _noise_grid(3, 100)
+    same.columns = ["k=1|m=2", "k=1|m=2.0", "k=1|m=2.00"]
+    grid_res, ps = trials.grid_parameter_analysis(same, 252.0, None, "")
+    assert ps is None and "identical" in grid_res["reason"]
+
+
+def test_heatmap_cells_takes_median_over_extra_parameters():
+    rows = [{"a": a, "b": b, "c": c, "sharpe": float(a + b + 10 * c)} for a in (1, 2) for b in (1, 2) for c in (0, 1, 5)]
+    from autopsy_engine import robustness
+    hm = robustness.heatmap_cells(rows, ["a", "b", "c"])
+    assert hm["aggregation"] == "Each cell is the median over c."
+    cell = next(x for x in hm["cells"] if x["x"] == 2 and x["y"] == 1)
+    assert cell["sharpe"] == pytest.approx(2 + 1 + 10) and cell["n"] == 3  # median of 3, 13, 53
+    one = robustness.heatmap_cells(rows[:3], ["c"])
+    assert one["y"] is None and [x["sharpe"] for x in one["cells"]] == [2.0, 12.0, 52.0]
+
+
+def test_pipeline_with_parameterised_grid_assesses_walk_forward_and_sensitivity():
+    g = _param_grid()
+    centre = "fast=10|slow=100"
+    grid_csv = _csv(g.reset_index().rename(columns={"index": "date"}))
+    out = run_pipeline(_returns_csv(g[centre]), "returns", None, {"selected_trial": centre}, trials_raw=grid_csv)
+    rb = out["robustness"]
+    assert rb["walk_forward"]["available"] and "oos_returns" not in rb["walk_forward"]
+    assert rb["walk_forward"]["source"] == "uploaded trial grid" and len(out["charts"]["walk_forward"]) == len(rb["walk_forward"]["folds"])
+    assert rb["parameter_stability"]["centre_variant"] == centre
+    assert rb["parameter_grid"]["heatmap"]["chosen"] == {"fast": 10.0, "slow": 100.0}
+    ids = {f["check_id"]: f for f in out["findings"]}
+    assert ids["walk_forward"]["severity"] != "unable_to_assess"
+    assert ids["parameter_sensitivity"]["severity"] != "unable_to_assess"
+    # unnamed variants: walk-forward still runs (it needs only returns); sensitivity explains why not
+    n = _noise_grid(12, 800, seed=2)
+    out2 = run_pipeline(_returns_csv(n["v03"]), "returns", None, {"selected_trial": "v03"}, trials_raw=_csv(n.reset_index().rename(columns={"index": "date"})))
+    ids2 = {f["check_id"]: f for f in out2["findings"]}
+    assert ids2["walk_forward"]["severity"] != "unable_to_assess"
+    assert ids2["parameter_sensitivity"]["severity"] == "unable_to_assess"
+    assert "could not be read" in ids2["parameter_sensitivity"]["plain_english"] + ids2["parameter_sensitivity"]["technical"]

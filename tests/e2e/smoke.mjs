@@ -69,13 +69,13 @@ await shot("06-upload-result");
 
 step("returns audit with an uploaded variant grid");
 {
-  // deterministic synthetic grid: 8 variants of noise with a small drift (labelled synthetic in the file name)
+  // deterministic synthetic grid: 8 parameterised variants (4 lookbacks x 2 thresholds) of noise with a small drift (labelled synthetic in the file name)
   let seed = 7; // mulberry32: exact 32-bit integer arithmetic
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5; };
   const days = [];
   for (let d = new Date(Date.UTC(2021, 0, 4)); days.length < 300; d = new Date(d.getTime() + 864e5)) if (d.getUTCDay() % 6 !== 0) days.push(d.toISOString().slice(0, 10));
   const grid = days.map(() => Array.from({ length: 8 }, () => 0.0003 + rnd() * 0.02));
-  fs.writeFileSync("/tmp/e2e_synthetic_grid.csv", ["date," + Array.from({ length: 8 }, (_, j) => `lookback=${10 * (j + 1)}`).join(","), ...days.map((d, i) => d + "," + grid[i].map((x) => x.toFixed(6)).join(","))].join("\n"));
+  fs.writeFileSync("/tmp/e2e_synthetic_grid.csv", ["date," + Array.from({ length: 8 }, (_, j) => `lookback=${10 * ((j % 4) + 1)}|z=${j < 4 ? 1 : 2}`).join(","), ...days.map((d, i) => d + "," + grid[i].map((x) => x.toFixed(6)).join(","))].join("\n"));
   fs.writeFileSync("/tmp/e2e_synthetic_returns.csv", ["date,return", ...days.map((d, i) => `${d},${grid[i][2].toFixed(6)}`)].join("\n"));
 }
 await page.goto(`${BASE}/autopsy/new`);
@@ -85,7 +85,7 @@ await page.getByRole("button", { name: "Validate data" }).click();
 await page.getByRole("heading", { name: "Data-quality report" }).waitFor();
 await page.getByLabel("Trial grid CSV").setInputFiles("/tmp/e2e_synthetic_grid.csv");
 await page.getByText("Usable variants").waitFor();
-await page.locator("label", { hasText: "Which variant is the strategy being audited?" }).locator("select").selectOption("lookback=30");
+await page.locator("label", { hasText: "Which variant is the strategy being audited?" }).locator("select").selectOption("lookback=30|z=1");
 await shot("06b-grid-configure");
 await page.getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
@@ -93,6 +93,10 @@ await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ time
 await page.getByRole("tab", { name: "Robustness Laboratory" }).click();
 await page.getByText("Uploaded variant grid").waitFor();
 await page.getByText("Probability of Backtest Overfitting").waitFor();
+// parameter-aware grid: names like lookback=30|z=1 enable walk-forward re-selection and the heatmap
+await page.getByRole("heading", { name: "Walk-forward validation" }).waitFor();
+await page.getByText("Centre of the neighbourhood").waitFor();
+await page.getByText("across the parameter grid").waitFor();
 await shot("06c-grid-result");
 
 step("compare audits");
