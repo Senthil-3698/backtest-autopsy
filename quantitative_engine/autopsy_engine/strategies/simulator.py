@@ -36,6 +36,7 @@ class SimulationResult:
     n_fills: int
     zero_volume_fills: int
     notes: list[str] = field(default_factory=list)
+    traded_notional: float = 0.0
 
 
 def simulate(
@@ -165,4 +166,5 @@ def simulate(
         n_fills=n_fills,
         zero_volume_fills=zero_vol,
         notes=notes,
+        traded_notional=traded_notional,
     )

@@ -331,3 +331,25 @@ def test_database_url_scheme_normalised(monkeypatch):
     for raw in ("postgres://u:p@h:5432/d", "postgresql://u:p@h:5432/d"):
         assert Settings(database_url=raw).database_url == "postgresql+psycopg://u:p@h:5432/d"
     assert Settings(database_url="sqlite:///x.db").database_url == "sqlite:///x.db"
+
+
+def test_multi_symbol_ohlcv_portfolio_audit(client):
+    from autopsy_engine.synthetic import multi_asset_universe
+
+    csv = multi_asset_universe(n=400, n_symbols=4).to_csv(index=False).encode()
+    up = client.post("/api/v1/datasets", files={"file": ("synthetic_panel.csv", csv, "text/csv")})
+    assert up.status_code == 201, up.text
+    ds = up.json()["dataset"]
+    v = client.post(f"/api/v1/datasets/{ds['id']}/validate", json={"kind": "ohlcv", "mapping": {}})
+    assert v.status_code == 200, v.text
+    assert any("equal-capital portfolio" in a for a in v.json()["report"]["assumptions"])
+    a = client.post("/api/v1/analyses", json={"dataset_id": ds["id"], "kind": "ohlcv",
+                                               "config": {"strategy": {"name": "sma_crossover", "params": {"fast": 10, "slow": 40}}, "n_simulations": 200}})
+    assert a.status_code == 202, a.text
+    res = wait(client, a.json()["id"], timeout=120)
+    assert res["status"] == "completed", res.get("error")
+    pf = res["result"]["portfolio"]
+    assert pf["n_symbols"] == 4 and [x["symbol"] for x in pf["sleeves"] if x["ends_early"]] == ["SYN-04"]
+    assert "universe_history" in {f["check_id"] for f in res["result"]["findings"]}
+    pdf = client.get(f"/api/v1/analyses/{res['id']}/report.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"

@@ -14,6 +14,7 @@ import pandas as pd
 
 MAX_LISTED_ISSUES = 500
 PNL_RECONCILE_TOL = 0.01  # absolute currency tolerance plus relative 1e-6
+MAX_PORTFOLIO_SYMBOLS = 50  # OHLCV portfolio audits: one simulated sleeve per symbol
 
 
 @dataclass
@@ -273,12 +274,20 @@ def validate_ohlcv(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd
         blocking = f in ("open", "high", "low", "close")
         _flag(rep, v.isna(), f, "missing_value" if blocking else "missing_optional", f"{f} missing or not numeric", blocking, bad if blocking else warn_rows)
         out[f] = v
+    multi = False
     if mapping.get("symbol"):
-        out["symbol"] = df[mapping["symbol"]].reset_index(drop=True).astype(str).str.strip()
-        nsym = out["symbol"].nunique()
-        if nsym > 1:
+        sym = df[mapping["symbol"]].reset_index(drop=True)
+        out["symbol"] = sym.where(sym.notna(), "").astype(str).str.strip()
+        nsym = out.loc[out["symbol"] != "", "symbol"].nunique()
+        if nsym > MAX_PORTFOLIO_SYMBOLS:
             raise ValidationError(
-                f"OHLCV file contains {nsym} symbols. Strategy analysis currently supports one instrument per file; split the file by symbol."
+                f"OHLCV file contains {nsym} symbols; the limit for a portfolio audit is {MAX_PORTFOLIO_SYMBOLS}. Split the universe into smaller files."
+            )
+        multi = nsym > 1
+        if multi:
+            _flag(rep, out["symbol"] == "", "symbol", "missing_symbol", "symbol missing in a multi-symbol file", True, bad)
+            rep.assumptions.append(
+                f"File contains {nsym} symbols: audited as an equal-capital portfolio (one sleeve per symbol, no rebalancing between sleeves)."
             )
     for f in ("open", "high", "low", "close"):
         _flag(rep, out[f].notna() & (out[f] <= 0), f, "non_positive_price", f"{f} must be positive", True, bad)
@@ -290,22 +299,33 @@ def validate_ohlcv(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd
         _flag(rep, out["volume"].notna() & (out["volume"] < 0), "volume", "negative_volume", "volume is negative", True, bad)
         zero_vol = out["volume"].notna() & (out["volume"] == 0)
         _flag(rep, zero_vol, "volume", "zero_volume", "zero-volume bar (fills on this bar are unrealistic)", False, warn_rows)
-    dup = ts.duplicated(keep="first") & ts.notna()
-    _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded)", True, bad)
-    if ts.notna().any() and not ts.dropna().is_monotonic_increasing:
+    if multi:
+        dup = pd.DataFrame({"s": out["symbol"], "t": ts}).duplicated(keep="first") & ts.notna()
+        _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp for this symbol (later row excluded)", True, bad)
+        ordered = all(g.dropna().is_monotonic_increasing for _, g in ts.groupby(out["symbol"]))
+    else:
+        dup = ts.duplicated(keep="first") & ts.notna()
+        _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded)", True, bad)
+        ordered = not ts.notna().any() or ts.dropna().is_monotonic_increasing
+    if not ordered:
         rep.add(Issue(None, "timestamp", "unsorted", "rows were not in chronological order; sorted before analysis", False))
     out["source_row"] = np.arange(1, n + 1)
-    clean = out[~bad].sort_values("timestamp").set_index("timestamp")
-    # Extreme moves (possible unadjusted splits or bad ticks)
-    if len(clean) > 2:
-        lr = np.log(clean["close"]).diff().abs()
+    keys = ["symbol", "timestamp"] if multi else ["timestamp"]
+    clean = out[~bad].sort_values(keys).set_index("timestamp")
+    # Extreme moves (possible unadjusted splits or bad ticks), measured within each symbol
+    groups = clean.groupby("symbol", sort=False) if multi else [("", clean)]
+    for _, g in groups:
+        if len(g) <= 2:
+            continue
+        lr = np.log(g["close"]).diff().abs()
         med = lr.median()
         mad = (lr - med).abs().median()
         thresh = max(med + 15 * 1.4826 * mad, 0.25)
-        spikes = lr > thresh
-        for t in clean.index[spikes.fillna(False).to_numpy()]:
-            rep.add(Issue(int(clean.loc[t, "source_row"]), "close", "extreme_move", f"close-to-close move of {lr.loc[t]:.1%} (log) on {t.date()}; possible split, bad tick or gap", False))
-        warn_rows.loc[clean.loc[spikes.fillna(False), "source_row"].to_numpy() - 1] = True
+        spikes = (lr > thresh).fillna(False).to_numpy()
+        for row, t, v in zip(g["source_row"].to_numpy()[spikes], g.index[spikes], lr.to_numpy()[spikes]):
+            who = f"{g['symbol'].iloc[0]}: " if multi else ""
+            rep.add(Issue(int(row), "close", "extreme_move", f"{who}close-to-close move of {v:.1%} (log) on {t.date()}; possible split, bad tick or gap", False))
+        warn_rows.loc[g["source_row"].to_numpy()[spikes] - 1] = True
     rep.rows_usable = int(len(clean))
     rep.rows_excluded = int(bad.sum())
     _finalise_score(rep, int((warn_rows & ~bad).sum()))

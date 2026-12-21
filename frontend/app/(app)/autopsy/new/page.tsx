@@ -14,7 +14,7 @@ type Tri = "unknown" | "yes" | "no";
 const KIND_LABEL: Record<Kind, string> = { trades: "Trade history", ohlcv: "OHLCV price bars + strategy", returns: "Return series" };
 const KIND_HELP: Record<Kind, string> = {
   trades: "One row per closed trade: entry/exit time, prices, quantity, side, P&L, costs.",
-  ohlcv: "One row per bar for a single instrument: date, open, high, low, close, optional volume and adjusted close.",
+  ohlcv: "One row per bar: date, open, high, low, close, optional volume and adjusted close. Add a symbol column with up to 50 symbols for an equal-capital portfolio audit.",
   returns: "One row per period: date and strategy return (decimal or %), optional benchmark return.",
 };
 const FIELD_LABEL: Record<string, string> = {

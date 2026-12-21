@@ -24,10 +24,12 @@ from autopsy_engine.fingerprint import config_hash
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.metrics import trades as tm
 from autopsy_engine.schemas import AnalysisConfig, Finding, clean_number
-from autopsy_engine.strategies import STRATEGIES, generate_targets, resolve_params, simulate
+from autopsy_engine.strategies import STRATEGIES, generate_targets, portfolio, resolve_params, simulate
+from autopsy_engine.strategies.simulator import SimulationResult
 
 MAX_CHART_POINTS = 1500
 MAX_GRID = 400
+MAX_PORTFOLIO_GRID_RUNS = 8000  # grid points x symbols; each is one full simulation
 
 DISCLAIMER = (
     "Backtest Autopsy is an analytical and educational research tool. Historical and simulated results do not "
@@ -387,13 +389,34 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     params = resolve_params(sc.name, sc.params)
     result: dict[str, Any] = {"meta": _meta("strategy_audit", cfg, fingerprint, "fully_reproduced"), "data_quality": dq}
     findings: list[Finding] = [bias.check_data_quality(dq)]
-    if len(bars) < 50:
-        findings.append(bias.check_sample_size(len(bars), None, None, None))
+    panel = portfolio.split_panel(bars) if "symbol" in bars and bars["symbol"].nunique() > 1 else None
+    index = panel.calendar if panel is not None else bars.index
+    if len(index) < 50:
+        findings.append(bias.check_sample_size(len(index), None, None, None))
         result["limitations"] = ["Fewer than 50 usable bars: no strategy simulation performed."]
         return _finish(result, findings)
-    ppy, desc, irregular = _ppy(bars.index, cfg)
-    target = generate_targets(sc.name, bars, params, sc.allow_short)
-    sim = simulate(bars, target, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+    ppy, desc, irregular = _ppy(index, cfg)
+
+    def make_targets(p: dict[str, float]) -> Any:
+        if panel is None:
+            return generate_targets(sc.name, bars, p, sc.allow_short)
+        return {s: generate_targets(sc.name, b, p, sc.allow_short) for s, b in panel.bars.items()}
+
+    def run(tg: Any, cc: Any = None, delay: bool = False) -> SimulationResult:
+        """Simulate targets (one array, or one per symbol); ``delay`` adds one extra bar."""
+        cc = cc if cc is not None else cfg.costs
+        lag = (lambda a: np.concatenate(([0.0], a[:-1]))) if delay else (lambda a: a)
+        if panel is None:
+            return simulate(bars, lag(tg), cc, cfg.initial_capital, sc.position_fraction, ppy)
+        return portfolio.simulate_portfolio(panel, {k: lag(v) for k, v in tg.items()}, cc, cfg.initial_capital, sc.position_fraction, ppy).sim
+
+    target = make_targets(params)
+    sleeves: list[dict[str, Any]] = []
+    if panel is None:
+        sim = run(target)
+    else:
+        psim = portfolio.simulate_portfolio(panel, target, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+        sim, sleeves = psim.sim, psim.sleeves
     returns = sim.returns
     perf = _series_block(returns, cfg, ppy, desc, irregular)
     perf["exposure_fraction"] = sim.exposure
@@ -401,16 +424,24 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     tstats = tm.trade_statistics(sim.trades) if len(sim.trades) else {"n_trades": 0}
     tstats["total_commission"] = sim.total_commission
     tstats["total_slippage"] = sim.total_slippage
-    bh = bars["close"].pct_change().dropna()
+    market = portfolio.buy_and_hold(panel, cfg.initial_capital) if panel is not None else bars["close"]
+    bh = market.pct_change().dropna()
     result["strategy"] = {"name": sc.name, "description": STRATEGIES[sc.name].description, "params": params, "allow_short": sc.allow_short,
                           "position_fraction": sc.position_fraction, "execution": "signal at bar close, fill at next bar open", "open_position": sim.open_position, "notes": sim.notes}
+    if panel is not None:
+        result["strategy"]["symbols"] = panel.symbols
+        result["strategy"]["open_positions_at_end"] = sum(1 for x in sleeves if x["open_at_end"])
     result["performance"] = {"basis": "Fully simulated by the Backtest Autopsy engine, marked to market at each bar close.", "initial_capital": cfg.initial_capital,
                              "timeseries": perf, "trades": tstats, "buy_and_hold": ts.summary(bh.to_numpy(), ppy, cfg.risk_free_rate, perf["years"])}
     bench = benchmark if benchmark is not None else bh
-    common = _common(returns, cfg, ppy, bench, bars["close"])
-    conc = risk.pnl_concentration(sim.trades.assign(symbol="SIM")) if len(sim.trades) else {}
+    common = _common(returns, cfg, ppy, bench, market)
+    conc = risk.pnl_concentration(sim.trades if panel is not None else sim.trades.assign(symbol="SIM")) if len(sim.trades) else {}
     result["risk"] = {"tails": common["tails"], "trade_concentration": conc, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"],
-                      "benchmark_source": "user benchmark" if benchmark is not None else "buy-and-hold of the same instrument"}
+                      "benchmark_source": "user benchmark" if benchmark is not None else ("equal-capital buy-and-hold of the same symbols" if panel is not None else "buy-and-hold of the same instrument")}
+    if panel is not None:
+        result["portfolio"] = {"n_symbols": len(panel.symbols), "allocation": "equal capital per symbol at the start; sleeves are not rebalanced and do not share cash",
+                               "calendar_bars": len(panel.calendar), "sleeves": sleeves, "excluded_symbols": panel.excluded,
+                               "end_of_data_valuation": "A sleeve whose data ends early is frozen at its last close, with no exit cost and no delisting return."}
 
     # cost stress by full re-simulation
     scen = []
@@ -421,7 +452,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         else:
             cc = cfg.costs.model_copy(update={"slippage_bps": cfg.costs.slippage_bps + b})
             label = "as_configured" if b == 0 else f"+{b:g} bps"
-        s2 = simulate(bars, target, cc, cfg.initial_capital, sc.position_fraction, ppy)
+        s2 = run(target, cc)
         a = s2.returns.to_numpy()
         pnl = s2.trades["net_pnl"] if len(s2.trades) else pd.Series(dtype=float)
         scen.append({"scenario": label, "extra_bps_per_side": b, "net_profit": float(s2.equity.iloc[-1] - cfg.initial_capital), "total_return": ts.total_return(a),
@@ -430,18 +461,24 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
 
     def np_at(x: float) -> float:
         cc = cfg.costs.model_copy(update={"slippage_bps": cfg.costs.slippage_bps + x})
-        return float(simulate(bars, target, cc, cfg.initial_capital, sc.position_fraction, ppy).equity.iloc[-1] - cfg.initial_capital)
+        return float(run(target, cc).equity.iloc[-1] - cfg.initial_capital)
     be = costs.bisect_break_even(np_at, 0.0, 500.0, tol=0.05) if sim.n_fills else None
     cost = {"available": sim.n_fills > 0, "mode": "full_resimulation", "scenarios": scen, "break_even_extra_bps_per_side": be,
             "assumption": "Extra cost applied as additional per-side slippage on every fill, on top of configured costs. Not a market-impact model."}
     if not sim.n_fills:
         cost["reason"] = "The strategy never traded."
-    if "volume" in bars and sim.n_fills:
-        adv = (bars["close"] * bars["volume"]).rolling(20).mean().shift(1)
-        dvol = bars["close"].pct_change().rolling(20).std().shift(1)
-        if len(sim.trades):
-            ent = sim.trades["entry_time"]
-            imp = costs.square_root_impact_bps(sim.trades["entry_notional"].to_numpy(), adv.reindex(ent).to_numpy(), dvol.reindex(ent).to_numpy())
+    if "volume" in bars and sim.n_fills and len(sim.trades):
+        parts = []
+        for sym, b in (panel.bars.items() if panel is not None else [("SIM", bars)]):
+            tr = sim.trades[sim.trades["symbol"] == sym] if panel is not None else sim.trades
+            if not len(tr):
+                continue
+            adv = (b["close"] * b["volume"]).rolling(20).mean().shift(1)
+            dvol = b["close"].pct_change().rolling(20).std().shift(1)
+            ent = tr["entry_time"]
+            parts.append(costs.square_root_impact_bps(tr["entry_notional"].to_numpy(), adv.reindex(ent).to_numpy(), dvol.reindex(ent).to_numpy()))
+        if parts:
+            imp = np.concatenate(parts)
             imp = imp[np.isfinite(imp)]
             if imp.size:
                 cost["square_root_impact_bps_median"] = float(np.median(imp))
@@ -459,11 +496,14 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         pts = _grid_points(sc.name, sc.param_grid, params)
         if len(pts) > MAX_GRID:
             raise ValueError(f"parameter grid has {len(pts)} valid combinations; the limit is {MAX_GRID}")
+        if panel is not None and len(pts) * len(panel.symbols) > MAX_PORTFOLIO_GRID_RUNS:
+            raise ValueError(f"parameter grid of {len(pts)} combinations x {len(panel.symbols)} symbols needs {len(pts) * len(panel.symbols)} simulations; "
+                             f"the limit is {MAX_PORTFOLIO_GRID_RUNS}. Use a smaller grid or fewer symbols.")
         if params not in pts:
             pts.append(params)
         cols, rows_m = {}, []
         for p in pts:
-            s2 = simulate(bars, generate_targets(sc.name, bars, p, sc.allow_short), cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+            s2 = run(target if p == params else make_targets(p))
             key = ",".join(f"{k}={v:g}" for k, v in p.items())
             cols[key] = s2.returns
             a = s2.returns.to_numpy()
@@ -491,8 +531,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
 
     # execution perturbation: one-bar extra delay
-    delayed = np.concatenate(([0.0], target[:-1]))
-    sd = simulate(bars, delayed, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+    sd = run(target, delay=True)
     delay = {"sharpe_base": perf["sharpe"], "sharpe_one_bar_delay": ts.sharpe_ratio(sd.returns.to_numpy(), ppy, cfg.risk_free_rate),
              "total_return_one_bar_delay": ts.total_return(sd.returns.to_numpy())}
     mc = robustness.monte_carlo_trades(sim.trades["net_pnl"].to_numpy(), cfg.initial_capital, cfg.n_simulations, cfg.seed) if len(sim.trades) else {"available": False, "reason": "no trades"}
@@ -520,14 +559,14 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         bias.check_simulated_execution(sim.zero_volume_fills, sim.n_fills, "volume" in bars),
         bias.check_lookahead_strategy(),
         bias.check_leakage_strategy(),
-        bias.check_survivorship(cfg.universe_includes_delisted, 1),
+        bias.check_survivorship(cfg.universe_includes_delisted, len(panel.symbols) if panel is not None else 1),
         bias.check_corporate_actions(cfg.prices_adjusted, "adj_close" in bars, extreme, "ohlcv"),
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
         bias.check_walk_forward(wf),
         bias.check_pbo(pbo, result["overfitting"]["pbo_reason"] or ""),
         bias.check_param_stability(ps),
-    ]
+    ] + ([bias.check_universe_history(sleeves, cfg.universe_includes_delisted)] if panel is not None else [])
     ch = _charts(returns, sim.equity, cfg, ppy, bench)
     ch["benchmark_label"] = "Buy & hold" if benchmark is None else "Benchmark"
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in scen if r["extra_bps_per_side"] is not None]
@@ -539,7 +578,9 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         ch["pbo_lambda_histogram"] = _hist(np.array(pbo["lambda"]), 20)
     result["charts"] = ch
     result["limitations"] = [
-        "Single-instrument simulation with fractional units, no leverage, no financing or borrow costs, no taxes.",
+        ("Equal-capital portfolio of independent single-symbol sleeves (no rebalancing, no shared cash, no cross-sectional signals) with fractional units, "
+         "no leverage, no financing or borrow costs, no taxes." if panel is not None else
+         "Single-instrument simulation with fractional units, no leverage, no financing or borrow costs, no taxes."),
         "Fills at next bar open with flat slippage; opening gaps and queue position are not modelled.",
         "Corporate actions are handled only as well as the supplied prices are adjusted.",
     ]

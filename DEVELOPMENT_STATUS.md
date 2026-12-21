@@ -27,6 +27,10 @@ _Last updated: 2026-12-21 · Merged to `main`_
 - **Variant grids and comparison (engine 0.2.0)**: upload the returns of every variant tried in an
   external backtester for PBO, a measured DSR and a selection check on trade and return audits;
   side-by-side comparison of 2 to 4 audits (`/compare`).
+- **Multi-asset portfolio audits (engine 0.3.0)**: OHLCV files with up to 50 symbols are audited
+  as an equal-capital portfolio of independent sleeves, with per-symbol contributions, an
+  equal-capital buy-and-hold benchmark, survivorship evidence from where each history ends, and
+  a labelled synthetic 10-stock sample.
 - **Parameter-aware grids**: variant names such as `fast=10|slow=50` unlock parameter stability,
   neighbour retention and a heatmap for uploaded grids; walk-forward re-selection now runs on every
   uploaded grid. Unparseable names are reported as not assessed with the reason.
@@ -37,9 +41,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 74 passed |
-| `pytest backend/tests` (SQLite) | 27 passed |
-| `pytest backend/tests` (PostgreSQL 16) | 27 passed |
+| `pytest quantitative_engine/tests` | 86 passed |
+| `pytest backend/tests` (SQLite) | 28 passed |
+| `pytest backend/tests` (PostgreSQL 16) | 28 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |
 | Docker: both images build; compose stack on PostgreSQL passes the E2E journey; data survives API restart | pass |
 | `pip-audit` (runtime deps) and `npm audit` | no known vulnerabilities |
@@ -64,8 +68,8 @@ severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
 - Rate limiter and job queue are in-process; one API instance only.
 - No user accounts; losing the owner cookie loses access to that data.
 - Uploads default to local disk (ephemeral on most free hosts) unless `BA_STORAGE_BACKEND=s3`.
-- Multi-asset portfolio backtests are not supported (OHLCV is single-symbol; trade files may hold
-  many symbols but returns are computed on the stated capital).
+- Portfolio audits use equal-capital sleeves only: no rebalancing, no cross-sectional ranking
+  strategies, no delisting returns (sleeves of symbols that stop early are frozen at the last close).
 - Severity thresholds are documented judgement calls calibrated on synthetic data only.
 - CPCV and purged k-fold splitters exist in the engine but are not yet wired into a workflow
   (no label-based ML workflow yet).

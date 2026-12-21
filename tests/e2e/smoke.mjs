@@ -110,6 +110,18 @@ await page.getByRole("heading", { name: "Findings by check" }).waitFor();
 await page.getByText("Growth of 1").first().waitFor();
 await shot("06d-compare");
 
+step("multi-asset portfolio sample");
+await page.goto(BASE);
+await page.locator("div.rounded-md", { hasText: "multi-asset trend portfolio" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.waitForURL(/\/audits\//);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 120_000 });
+await page.getByRole("tab", { name: "Strategy Analytics" }).click();
+await page.getByRole("heading", { name: "Portfolio sleeves" }).waitFor();
+await page.getByRole("cell", { name: "SYN-04" }).waitFor();
+await page.getByRole("tab", { name: "Bias Diagnostics" }).click();
+await page.getByText("Universe history (survivorship evidence)").first().waitFor();
+await shot("06e-portfolio");
+
 step("dashboard, reports, settings, lab redirect, docs");
 for (const p of ["/overview", "/reports", "/settings", "/docs", "/audits"]) {
   await page.goto(`${BASE}${p}`);

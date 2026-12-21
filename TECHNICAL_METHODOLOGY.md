@@ -229,6 +229,42 @@ reason. Nothing is guessed from partially readable names.
   **median** Sharpe over the other parameters, the cell count `n` is kept, and the aggregation is
   stated beside the chart. Combinations absent from the grid are shown as "—", not as zero.
 
+## 12. Multi-asset portfolio audits (OHLCV with a symbol column)
+
+A price file may hold up to 50 symbols in long format (date, symbol, OHLC, optional volume).
+Validation runs per symbol: duplicate timestamps are judged within a symbol, extreme moves are
+measured within a symbol (so different price levels never look like a jump), rows with an empty
+symbol are excluded and counted, and the portfolio construction is stated as an assumption.
+
+**Construction** (`strategies/portfolio.py`):
+
+- N usable symbols (at least 20 bars each; shorter ones are excluded and listed) each receive
+  C/N of the starting capital C. Each sleeve runs the selected strategy on its own bars with
+  the single-instrument simulator, so signals for a symbol use only that symbol's history up to
+  bar t and fill at bar t+1 open. There are no cross-sectional signals, no rebalancing and no
+  shared cash.
+- The portfolio calendar is the union of all timestamps. Sleeve value on calendar date d is the
+  sleeve's equity at its last bar at or before d; before its first bar it is C/N in cash.
+  Portfolio equity E_d = Σ sleeve values, and portfolio returns are E_d / E_{d−1} − 1.
+- After a symbol's last bar its sleeve is frozen at the last mark. A position open at that point
+  is valued at the last close with no exit cost and no delisting return; this can flatter results
+  when the true final move was a large loss, and every portfolio report says so.
+- Exposure = mean over bars of (sleeves holding a position / N). Turnover = total traded notional
+  / 2 / mean portfolio equity / years. Costs, fills and trades are the sums over sleeves.
+- Share of capital for a sleeve = (final sleeve value − C/N) / C, so the shares sum to the
+  portfolio's total return.
+- Benchmark default: equal-capital buy-and-hold of the same symbols under the same sleeve rules,
+  without costs. Regimes use this buy-and-hold index as the market proxy.
+- Cost stress, break-even, the parameter grid, walk-forward, PBO, DSR and the one-bar delay test
+  re-simulate every sleeve. A grid is limited to 8,000 sleeve simulations (combinations × symbols).
+
+**Universe history check** (`universe_history`): a symbol "ends early" (or "starts late") when at
+least max(5, 1% of calendar bars) fall after its last bar (before its first). If any symbol ends
+early: Low, because that is consistent with delisted members being included but their delisting
+return is missing. If none ends early: Moderate, or Low when the user declared delisted members
+were included (the declaration is then not visible in the data). The check never reports "no
+issue detected", since the file cannot prove the universe was chosen without hindsight.
+
 ## References
 
 - Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.

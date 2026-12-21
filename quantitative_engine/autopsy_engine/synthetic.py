@@ -56,6 +56,32 @@ def random_walk(seed: int = 11, n: int = 2500) -> pd.DataFrame:
     return ohlcv_from_returns(r, rng)
 
 
+def multi_asset_universe(seed: int = 31, n: int = 2000, n_symbols: int = 10) -> pd.DataFrame:
+    """Long-format OHLCV panel of synthetic stocks (symbol SYN-01 ...) sharing a market factor with
+    stock-specific drift regimes. Two symbols stop trading part-way through after a decline,
+    the way delisted members would appear in a survivorship-free universe file."""
+    rng = np.random.default_rng(seed)
+    idx = _bdays(n)
+    market = rng.normal(0.0002, 0.006, n)
+    frames = []
+    ends = {3: int(n * 0.6), 7: int(n * 0.75)}
+    for k in range(n_symbols):
+        state = np.empty(n)
+        st = 1.0 if rng.random() < 0.5 else -1.0
+        for t in range(n):
+            if rng.random() < 1 / 120:
+                st = -st
+            state[t] = st
+        r = market + 0.0008 * state + rng.normal(0, 0.011, n)
+        end = ends.get(k, n)
+        if end < n:
+            r[end - 150:end] -= 0.003  # decline into the last bar
+        f = ohlcv_from_returns(r[:end], rng, start_price=float(rng.uniform(20, 150)), idx=idx[:end])
+        f.insert(1, "symbol", f"SYN-{k + 1:02d}")
+        frames.append(f)
+    return pd.concat(frames, ignore_index=True)
+
+
 def high_turnover_trades(seed: int = 3, n: int = 1800) -> pd.DataFrame:
     """Intraday-style trade log with a tiny gross edge (~2 bps) and zero costs recorded."""
     rng = np.random.default_rng(seed)
@@ -130,6 +156,15 @@ SAMPLES: dict[str, Sample] = {
         {"costs": {"commission_bps": 2, "slippage_bps": 2}, "prices_adjusted": True,
          "strategy": {"name": "rsi", "params": {"period": 14, "lower": 15, "upper": 80, "exit": 50}, "allow_short": True,
                       "param_grid": {"period": [3, 5, 7, 10, 14, 21], "lower": [15, 20, 25, 30], "upper": [70, 80]}}},
+    ),
+    "multi-asset-universe": Sample(
+        "multi-asset-universe", "Synthetic: multi-asset trend portfolio",
+        "Donchian breakout on 10 synthetic stocks as an equal-capital portfolio; two stocks stop trading part-way through, as delisted members would. 5 bps commission + 5 bps slippage per side, with a parameter grid.",
+        "Per-symbol contributions, survivorship evidence from the data, and the usual robustness checks on the portfolio.",
+        "ohlcv", "synthetic_multi_asset_universe_ohlcv.csv", multi_asset_universe,
+        {"costs": {"commission_bps": 5, "slippage_bps": 5}, "prices_adjusted": True, "universe_includes_delisted": True,
+         "strategy": {"name": "donchian", "params": {"entry": 55, "exit": 20}, "allow_short": True,
+                      "param_grid": {"entry": [20, 40, 55, 80], "exit": [10, 20, 30]}}},
     ),
     "high-turnover": Sample(
         "high-turnover", "Synthetic: high-turnover scalper",

@@ -90,6 +90,13 @@ union of holding intervals / total span (`exposure_fraction`).
 - **Regimes**: volatility terciles of the lagged 63-bar rolling volatility, and trend vs
   non-trend from the lagged 200-bar SMA (`regime_table`).
 
+## Portfolio — `strategies/portfolio.py`
+
+- Equal capital C/N per symbol sleeve, no rebalancing or shared cash; union calendar; sleeves
+  are cash before their first bar and frozen at their last mark after their last bar
+  (`simulate_portfolio`, `sleeve_on_calendar`). Equal-capital buy-and-hold benchmark
+  (`buy_and_hold`). Share of capital = (sleeve end − C/N) / C.
+
 ## Simulator — `strategies/simulator.py`
 
 Target from bar $t$ close, fill at bar $t+1$ open with price $O_{t+1}(1 \pm s)$; commission

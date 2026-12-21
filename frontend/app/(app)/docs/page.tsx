@@ -28,7 +28,7 @@ export default function Docs() {
         <Card title="Workflows">
           <div className="space-y-3 text-[13px]">
             <p><b>Trade history audit.</b> Upload trades (entry/exit times, prices, quantity, side, P&L, costs). Columns are auto-mapped and editable. Equity is built from realised P&L on exit dates, which understates intra-trade drawdowns; the report says so.</p>
-            <p><b>OHLCV strategy analysis.</b> Upload one instrument&apos;s bars and choose a built-in strategy. Signals are computed at bar close t and filled at the open of bar t+1 with configured commission and slippage. Add a parameter grid to unlock parameter stability, walk-forward, PBO and DSR.</p>
+            <p><b>OHLCV strategy analysis.</b> Upload one instrument&apos;s bars, or up to 50 symbols in one long file (date, symbol, OHLC) for an equal-capital portfolio of independent sleeves, and choose a built-in strategy. Portfolio audits add per-symbol contributions and survivorship evidence from where each symbol&apos;s history ends. Signals are computed at bar close t and filled at the open of bar t+1 with configured commission and slippage. Add a parameter grid to unlock parameter stability, walk-forward, PBO and DSR.</p>
             <p><b>Return series audit.</b> Upload periodic returns (and optionally a benchmark column or file). Cost and look-ahead tests cannot run without trades or signal logic, and are marked “Unable to assess”.</p>
           </div>
         </Card>

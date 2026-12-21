@@ -81,7 +81,11 @@ export interface AuditResult {
     score: number;
   };
   performance?: { basis: string; initial_capital: number; timeseries: Record<string, Num | string | boolean>; trades: Record<string, Num> | null; buy_and_hold?: Record<string, Num> };
-  strategy?: { name: string; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[] };
+  strategy?: { name: string; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[]; symbols?: string[]; open_positions_at_end?: number };
+  portfolio?: {
+    n_symbols: number; allocation: string; calendar_bars: number; end_of_data_valuation: string; excluded_symbols: Record<string, string>;
+    sleeves: { symbol: string; first_bar: string; last_bar: string; bars: number; ends_early: boolean; starts_late: boolean; n_trades: number; net_pnl: number; contribution: number; total_return: Num; sharpe: Num; max_drawdown: Num; exposure: number; open_at_end: boolean }[];
+  };
   risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string };
   costs?: { available: boolean; reason?: string; mode?: string; scenarios?: Record<string, Num | string>[]; break_even_extra_bps_per_side?: Num; assumption?: string; square_root_impact_bps_median?: number; square_root_impact_bps_p95?: number; impact_note?: string };
   robustness?: {

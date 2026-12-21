@@ -127,6 +127,20 @@ function Summary({ r }: { r: R }) {
   );
 }
 
+function PortfolioCard({ p }: { p: NonNullable<R["portfolio"]> }) {
+  const early = p.sleeves.filter((x) => x.ends_early).length;
+  const excluded = Object.entries(p.excluded_symbols);
+  return (
+    <Card title="Portfolio sleeves" subtitle={`${p.n_symbols} symbols · ${p.allocation}`} className="lg:col-span-2">
+      <Table head={["Symbol", "First bar", "Last bar", "Bars", "Trades", "Net P&L", "Share of capital", "Sharpe", "Max DD", "History"]} align={["l", "l", "l", "r", "r", "r", "r", "r", "r", "l"]}
+        rows={p.sleeves.map((x) => [x.symbol, x.first_bar.slice(0, 10), x.last_bar.slice(0, 10), int(x.bars), int(x.n_trades), money(x.net_pnl), pct(x.contribution, 2), num(x.sharpe), pct(x.max_drawdown),
+          [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : ""].filter(Boolean).join(", ") || "full"])} />
+      <Note><span className="mt-2 block">Share of capital = sleeve net P&L divided by total starting capital, so the column sums to the portfolio&apos;s net return. {early > 0 && `${early} symbol(s) end early. `}{p.end_of_data_valuation}</span></Note>
+      {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([k, v]) => `${k} (${v})`).join("; ")}.</span></Note>}
+    </Card>
+  );
+}
+
 function Analytics({ r }: { r: R }) {
   const ts = r.performance?.timeseries ?? {};
   const tr = r.performance?.trades;
@@ -136,10 +150,11 @@ function Analytics({ r }: { r: R }) {
       {st && (
         <Card title="Strategy configuration" className="lg:col-span-2">
           <KV cols={3} rows={[["Strategy", st.name], ["Parameters", Object.entries(st.params).map(([k, v]) => `${k}=${v}`).join(", ")], ["Execution", st.execution],
-            ["Short selling", st.allow_short ? "allowed" : "long only"], ["Position fraction", num(st.position_fraction)], ["Open position at end", st.open_position ? String(st.open_position.direction) : "none"]]} />
+            ["Short selling", st.allow_short ? "allowed" : "long only"], ["Position fraction", num(st.position_fraction)], ["Open position at end", st.open_positions_at_end != null ? `${st.open_positions_at_end} of ${st.symbols?.length ?? 0} sleeves` : st.open_position ? String(st.open_position.direction) : "none"]]} />
           <Note><span className="mt-2 block">{st.description} {st.notes.join(" ")}</span></Note>
         </Card>
       )}
+      {r.portfolio && <PortfolioCard p={r.portfolio} />}
       <Card title="Time-series performance" subtitle="From the equity / return series">
         <KV rows={[["Total return", pct(ts.total_return)], ["CAGR", pct(ts.cagr)], ["Arithmetic mean (annualised)", pct(ts.arithmetic_mean_annualized)], ["Geometric mean / period", pct(ts.geometric_mean_period, 4)],
           ["Annualised volatility", pct(ts.annualized_volatility)], ["Sharpe ratio", num(ts.sharpe)], ["Sortino ratio", num(ts.sortino)], ["Calmar ratio", num(ts.calmar)],

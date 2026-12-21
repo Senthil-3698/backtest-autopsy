@@ -26,7 +26,8 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [ ] Optional accounts (email magic link) so audits follow the user across devices.
 - [x] Variant-grid upload (trial matrix from external backtesters) for trade and return audits.
 - [ ] Label-based ML workflow using the existing purged k-fold and CPCV splitters.
-- [ ] Multi-asset portfolio audits; survivorship checks against a delisting list.
+- [x] Multi-asset portfolio audits (up to 50 symbols, equal-capital sleeves) with survivorship evidence from where each history ends.
+- [ ] Survivorship checks against a user-supplied delisting list with delisting returns.
 - [x] Audit comparison view (2 to 4 audits side by side).
 - [x] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
 - [ ] Shared queue (Redis/RQ) for multi-instance scaling.
