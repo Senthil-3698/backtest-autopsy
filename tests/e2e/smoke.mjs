@@ -124,6 +124,21 @@ await page.getByRole("tab", { name: "Bias Diagnostics" }).click();
 await page.getByText("Universe history (survivorship evidence)").first().waitFor();
 await shot("06e-portfolio");
 
+step("ranking portfolio sample");
+await page.goto(BASE);
+await page.locator("div.rounded-md", { hasText: "monthly momentum ranking" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.waitForURL(/\/audits\//);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 180_000 });
+await page.getByRole("tab", { name: "Strategy Analytics" }).click();
+await page.getByRole("heading", { name: "Ranking portfolio" }).waitFor();
+await page.getByText("enforced: members only").first().waitFor();
+await page.getByRole("heading", { name: "Effect of index membership" }).or(page.getByText("Effect of index membership")).first().waitFor();
+await page.getByText("Cumulative rank IC of the ranking score").first().waitFor();
+await page.getByRole("heading", { name: "Recent rebalances" }).waitFor();
+await shot("06e2-ranking");
+await page.getByRole("tab", { name: "Bias Diagnostics" }).click();
+await page.getByText("Ranking score versus subsequent returns").first().waitFor();
+
 step("ML signal sample");
 await page.goto(BASE);
 await page.locator("div.rounded-md", { hasText: "leaky ML signal" }).last().getByRole("button", { name: "Run autopsy" }).click();

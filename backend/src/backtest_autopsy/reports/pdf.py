@@ -230,6 +230,8 @@ def _membership_block(st: list[Any], mem: dict[str, Any] | None) -> None:
     if mem.get("note"):
         st.append(Paragraph(_esc(mem["note"]), BODY))
         return
+    if mem.get("enforced"):
+        st.append(Paragraph("Membership is enforced: on each decision date only symbols that were index members on that date could be selected.", BODY))
     cov = mem.get("coverage") or {}
     if cov.get("available"):
         st.append(_kv([("Members during the data's dates", num(cov.get("n_members"), 0)), ("Left the index (leavers)", num(cov.get("n_leavers"), 0)),
@@ -246,6 +248,55 @@ def _membership_block(st: list[Any], mem: dict[str, Any] | None) -> None:
     sm = mem.get("skill_members_only")
     if sm and sm.get("rank_ic") is not None:
         st.append(Paragraph(f"Mean rank IC using index members only: {num(sm['rank_ic'], 3)} over {sm['n']} dates (Newey-West p = {num(sm.get('p_value'), 4)}).", BODY))
+
+
+def _delisting_stress_block(st: list[Any], ds: dict[str, Any]) -> None:
+    if ds.get("available"):
+        st.append(Paragraph(f"Delisting stress test (hypothetical) for {_esc(', '.join(ds['affected_symbols']))}: {_esc(ds['note'])}", BODY))
+        st.append(_table([["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]]
+                         + [["none (as supplied)" if r["assumed_return"] is None else pct(r["assumed_return"], 0), r["source"], pct(r["total_return"]), pct(r["cagr"]),
+                             num(r["sharpe"]), pct(r["max_drawdown"])] for r in ds["scenarios"]],
+                         [28 * mm, 62 * mm, 22 * mm, 20 * mm, 16 * mm, 22 * mm]))
+
+
+def _ranking_block(st: list[Any], rk: dict[str, Any], membership: dict[str, Any] | None) -> None:
+    """Cross-sectional ranking portfolio: construction, rebalancing, score IC, contributions."""
+    st.append(Paragraph(f"Ranking portfolio over {rk['n_symbols']} symbols. {_esc(rk['construction'])} Schedule: {_esc(rk['schedule'])}. {_esc(rk['end_of_data_valuation'])}", BODY))
+    st.append(_kv([("Positions per rebalance", num(rk["positions_per_rebalance"], 0)), ("Rebalances executed", f"{rk['n_rebalances']} ({rk['n_invested_rebalances']} invested)"),
+                   ("Median eligible symbols", num(rk.get("median_eligible"), 0)), ("Membership enforced", "yes" if rk.get("membership_enforced") else "no (every symbol in the file is eligible)"),
+                   ("Mean traded notional per rebalance", pct(rk.get("mean_traded_share_per_rebalance"), 1) + " of equity"), ("Mean cost per rebalance", num(rk.get("mean_cost_per_rebalance"))),
+                   ("Orders that could not fill", num(rk.get("unfilled_orders"), 0)), ("Positions converted at end of data", num(rk.get("delisting_conversions"), 0))]))
+    ic = rk.get("score_ic") or {}
+    if ic.get("available"):
+        st.append(Paragraph(f"Ranking score versus subsequent returns: mean Spearman rank IC {num(ic['mean_ic'], 3)} over {ic['n_periods']} rebalance periods "
+                            f"(t = {num(ic.get('t_stat'))}; positive in {pct(ic['share_positive'], 0)}). {_esc(ic['method'])}", BODY))
+    else:
+        st.append(Paragraph(f"Ranking score IC not assessed: {_esc(ic.get('reason', ''))}", BODY))
+    eff = rk.get("membership_effect")
+    if eff:
+        st.append(Paragraph(_esc(eff["note"]), BODY))
+        st.append(_table([["Universe", "Total return", "CAGR", "Sharpe"]]
+                         + [[lbl, pct(eff[k]["total_return"]), pct(eff[k]["cagr"]), num(eff[k]["sharpe"])] for lbl, k in (("Index members only (audited)", "members_only"), ("Any symbol in the file", "file_universe"))],
+                         [70 * mm, 35 * mm, 35 * mm, 35 * mm]))
+    rows = sorted(rk["contributions"], key=lambda x: -abs(x["contribution"]))
+    top = rows[:15] + [x for x in rows[15:] if x["ends_early"]]
+    st.append(Paragraph(f"Largest contributions (share of starting capital), {len(top)} of {len(rows)} symbols; every symbol that stops early is listed.", SMALL))
+    st.append(_table([["Symbol", "First bar", "Last bar", "Times selected", "Time held", "Trades", "Share of capital", "History"]]
+                     + [[x["symbol"], x["first_bar"][:10], x["last_bar"][:10], x["times_selected"], pct(x["exposure"], 0), x["n_trades"], pct(x["contribution"]),
+                         ", ".join(w for w, f in (("starts late", x["starts_late"]), ("ends early", x["ends_early"]),
+                                                     (f"delisting {pct(x.get('delisting_return'), 0)}", x.get("delisting_return") is not None)) if f) or "full"] for x in top],
+                     [20 * mm, 21 * mm, 21 * mm, 20 * mm, 17 * mm, 14 * mm, 22 * mm, 35 * mm]))
+    reb = rk.get("rebalances") or []
+    if reb:
+        st.append(Paragraph("Most recent rebalances", H2))
+        st.append(_table([["Decision", "Fill", "Eligible", "Long", "Short", "Traded / equity", "Cost"]]
+                         + [[r["decision_date"][:10], r["fill_date"][:10], r["n_eligible"], _esc(", ".join(r["long"][:6]) + ("…" if len(r["long"]) > 6 else "")) or "cash",
+                             _esc(", ".join(r["short"][:6]) + ("…" if len(r["short"]) > 6 else "")) or "—", pct(r.get("traded_share_of_equity"), 1), num(r["cost"])] for r in reb[-6:]],
+                         [20 * mm, 20 * mm, 15 * mm, 52 * mm, 30 * mm, 22 * mm, 17 * mm]))
+    _delisting_stress_block(st, rk.get("delisting_stress") or {})
+    _membership_block(st, membership)
+    if rk.get("excluded_symbols"):
+        st.append(Paragraph("Excluded symbols: " + _esc("; ".join(f"{k} ({v})" for k, v in rk["excluded_symbols"].items())), BODY))
 
 
 def _ic_by_year_chart(rows: list[dict[str, Any]]) -> Image | None:
@@ -408,16 +459,12 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
                                  ", ".join(w for w, f in (("starts late", x["starts_late"]), ("ends early", x["ends_early"]),
                                                              (f"delisting {pct(x.get('delisting_return'), 0)}", x.get("delisting_return") is not None)) if f) or "full"] for x in pf["sleeves"]],
                              [20 * mm, 21 * mm, 21 * mm, 13 * mm, 14 * mm, 22 * mm, 15 * mm, 17 * mm, 27 * mm]))
-            ds = pf.get("delisting_stress") or {}
-            if ds.get("available"):
-                st.append(Paragraph(f"Delisting stress test (hypothetical) for {_esc(', '.join(ds['affected_symbols']))}: {_esc(ds['note'])}", BODY))
-                st.append(_table([["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]]
-                                 + [["none (as supplied)" if r["assumed_return"] is None else pct(r["assumed_return"], 0), r["source"], pct(r["total_return"]), pct(r["cagr"]),
-                                     num(r["sharpe"]), pct(r["max_drawdown"])] for r in ds["scenarios"]],
-                                 [28 * mm, 62 * mm, 22 * mm, 20 * mm, 16 * mm, 22 * mm]))
+            _delisting_stress_block(st, pf.get("delisting_stress") or {})
             _membership_block(st, result.get("membership"))
             if pf.get("excluded_symbols"):
                 st.append(Paragraph("Excluded symbols: " + _esc("; ".join(f"{k} ({v})" for k, v in pf["excluded_symbols"].items())), BODY))
+        if result.get("ranking"):
+            _ranking_block(st, result["ranking"], result.get("membership"))
     else:
         if meta.get("workflow") == "ml_signal_audit":
             st.append(Paragraph("Supplied model predictions, realised labels and feature values. The model and its training procedure were not provided and are not evaluated.", BODY))

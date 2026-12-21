@@ -11,7 +11,7 @@ Interactive OpenAPI docs are served at `/docs`. All `/api/v1` data endpoints are
 | GET | `/health` | Liveness |
 | GET | `/health/ready` | Checks the database; returns engine and API versions |
 | GET | `/api/v1/meta` | Limits, retention, disclaimer |
-| GET | `/api/v1/strategies` | Built-in strategies with default parameters and constraints |
+| GET | `/api/v1/strategies` | Built-in strategies with `kind` (`per_symbol` or `ranking`), default parameters and integer parameters. Ranking strategies need a multi-symbol OHLCV file (the analysis fails with a reason otherwise); files may hold up to 500 symbols for ranking and 50 for per-symbol sleeve portfolios |
 | POST | `/api/v1/metrics` | `{"returns": [..], "periods_per_year"?: n, "risk_free_rate"?: x}` → summary metrics (stateless) |
 | GET | `/api/v1/stats` | Counts for the current owner |
 

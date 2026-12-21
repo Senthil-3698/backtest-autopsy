@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { AuditResult, CvProbe, Finding, MembershipResult, SeverityKey, TrialGridResult } from "@/lib/api";
+import type { AuditResult, CvProbe, DelistingStress, Finding, MembershipResult, RankingResult, SeverityKey, TrialGridResult } from "@/lib/api";
 import { SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
 import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, IcByYearChart, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
 import { Card, KV, Note, OutcomeBadge, SeverityBadge, Stat, SyntheticBanner, Table } from "./ui";
@@ -289,6 +289,7 @@ function MembershipCard({ m }: { m: MembershipResult }) {
           </div>
         </div>
       )}
+      {m.enforced && <Note><span className="mt-2 block">Membership is enforced in this audit: on each decision date only symbols that were index members could be selected.</span></Note>}
       <Note><span className="mt-2 block">{f.convention} {f.rows_excluded > 0 ? `${int(f.rows_excluded)} invalid row(s) in the file were excluded. ` : ""}{f.periods_merged > 0 ? `${int(f.periods_merged)} overlapping period(s) were merged.` : ""}</span></Note>
     </Card>
   );
@@ -304,15 +305,72 @@ function PortfolioCard({ p }: { p: NonNullable<R["portfolio"]> }) {
           [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : "", x.delisting_return != null ? `delisting ${pct(x.delisting_return, 0)}${x.delisting_pnl ? `, P&L ${money(x.delisting_pnl)}` : ", no open position"}` : ""].filter(Boolean).join(", ") || "full"])} />
       <Note><span className="mt-2 block">Share of capital = sleeve net P&L divided by total starting capital, so the column sums to the portfolio&apos;s net return. {early > 0 && `${early} symbol(s) end early. `}{p.end_of_data_valuation}</span></Note>
       {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([k, v]) => `${k} (${v})`).join("; ")}.</span></Note>}
-      {p.delisting_stress?.available && (
-        <div className="mt-4">
-          <div className="text-[13px] font-semibold">Delisting stress test (hypothetical)</div>
-          <Note><span className="mb-2 block">{p.delisting_stress.affected_symbols?.length} symbol(s) stop trading with a position open and no delisting return in your file ({p.delisting_stress.affected_symbols?.join(", ")}). {p.delisting_stress.note}</span></Note>
-          <Table head={["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]} align={["l", "l", "r", "r", "r", "r"]}
-            rows={(p.delisting_stress.scenarios ?? []).map((s) => [s.assumed_return == null ? "none (as supplied)" : pct(s.assumed_return, 0), s.source, pct(s.total_return), pct(s.cagr), num(s.sharpe), pct(s.max_drawdown)])} />
-        </div>
-      )}
+      {p.delisting_stress && <DelistingStressBlock d={p.delisting_stress} />}
     </Card>
+  );
+}
+
+function DelistingStressBlock({ d }: { d: DelistingStress }) {
+  if (!d.available) return null;
+  return (
+    <div className="mt-4">
+      <div className="text-[13px] font-semibold">Delisting stress test (hypothetical)</div>
+      <Note><span className="mb-2 block">{d.affected_symbols?.length} symbol(s) stop trading with a position open and no delisting return in your file ({d.affected_symbols?.join(", ")}). {d.note}</span></Note>
+      <Table head={["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]} align={["l", "l", "r", "r", "r", "r"]}
+        rows={(d.scenarios ?? []).map((s) => [s.assumed_return == null ? "none (as supplied)" : pct(s.assumed_return, 0), s.source, pct(s.total_return), pct(s.cagr), num(s.sharpe), pct(s.max_drawdown)])} />
+    </div>
+  );
+}
+
+function RankingCard({ k }: { k: RankingResult }) {
+  const [showAll, setShowAll] = useState(false);
+  const rows = [...k.contributions].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+  const shown = showAll ? rows : rows.slice(0, 15).concat(rows.slice(15).filter((x) => x.ends_early));
+  const ic = k.score_ic;
+  let acc = 0;
+  const cum = (ic.series ?? []).map((p) => ({ t: p.date, v: (acc += p.ic) }));
+  const eff = k.membership_effect;
+  const excluded = Object.entries(k.excluded_symbols);
+  const list = (xs: string[]) => (xs.length ? xs.slice(0, 8).join(", ") + (xs.length > 8 ? ` +${xs.length - 8}` : "") : "—");
+  return (
+    <>
+      <Card title="Ranking portfolio" subtitle={`${k.n_symbols} symbols · ${k.schedule}`} className="lg:col-span-2">
+        <KV cols={3} rows={[["Positions per rebalance", int(k.positions_per_rebalance)], ["Rebalances", `${int(k.n_rebalances)} (${int(k.n_invested_rebalances)} invested)`],
+          ["Median eligible symbols", num(k.median_eligible, 0)], ["Index membership", k.membership_enforced ? "enforced: members only" : "not supplied: every symbol eligible"],
+          ["Traded per rebalance", k.mean_traded_share_per_rebalance == null ? "—" : `${pct(k.mean_traded_share_per_rebalance, 1)} of equity`], ["Cost per rebalance", money(k.mean_cost_per_rebalance)],
+          ["Orders that could not fill", int(k.unfilled_orders)], ["Converted at end of data", int(k.delisting_conversions)],
+          ["Score rank IC", ic.available ? `${num(ic.mean_ic, 3)} (t = ${num(ic.t_stat)}, ${int(ic.n_periods)} periods)` : "not assessed"]]} />
+        <Note><span className="mt-2 block">{k.construction} {k.end_of_data_valuation}</span></Note>
+        {!ic.available && <Note><span className="mt-1 block">Score IC: {ic.reason}</span></Note>}
+        {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([s, v]) => `${s} (${v})`).join("; ")}.</span></Note>}
+        {eff && (
+          <div className="mt-4">
+            <div className="text-[13px] font-semibold">Effect of index membership</div>
+            <Note><span className="mb-2 block">{eff.note}</span></Note>
+            <Table head={["Universe", "Total return", "CAGR", "Sharpe"]} align={["l", "r", "r", "r"]}
+              rows={[["Index members only (audited)", pct(eff.members_only.total_return), pct(eff.members_only.cagr), num(eff.members_only.sharpe)],
+                ["Any symbol in the file", pct(eff.file_universe.total_return), pct(eff.file_universe.cagr), num(eff.file_universe.sharpe)]]} />
+          </div>
+        )}
+        <DelistingStressBlock d={k.delisting_stress} />
+      </Card>
+      {cum.length > 0 && (
+        <Card className="lg:col-span-2"><SeriesChart title="Cumulative rank IC of the ranking score" data={cum} ylabel="Cumulative IC"
+          caption={`Running sum of each rebalance period's Spearman rank correlation between the score and the return to the next decision date. ${ic.method ?? ""}`} /></Card>
+      )}
+      <Card title="Contributions by symbol" subtitle={`Share of starting capital; ${showAll ? "all" : `largest ${Math.min(15, rows.length)} plus every symbol that ends early`}`} className="lg:col-span-2"
+        actions={rows.length > 15 ? <button type="button" className="text-[12px] text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${rows.length}`}</button> : undefined}>
+        <Table head={["Symbol", "First bar", "Last bar", "Times selected", "Time held", "Trades", "Net P&L", "Share of capital", "History"]} align={["l", "l", "l", "r", "r", "r", "r", "r", "l"]}
+          rows={shown.map((x) => [x.symbol, x.first_bar.slice(0, 10), x.last_bar.slice(0, 10), int(x.times_selected), pct(x.exposure, 0), int(x.n_trades), money(x.net_pnl), pct(x.contribution, 2),
+            [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : "", x.delisting_return != null ? `delisting ${pct(x.delisting_return, 0)}` : "", x.open_at_end ? "held at end" : ""].filter(Boolean).join(", ") || "full"])} />
+        <Note><span className="mt-2 block">Net P&L includes open positions marked at the last close, so the share-of-capital column sums to the portfolio&apos;s net return.</span></Note>
+      </Card>
+      <Card title="Recent rebalances" subtitle={`Last ${Math.min(12, k.rebalances.length)} of ${k.n_rebalances}${k.rebalances_truncated ? " (older ones omitted from the report)" : ""}`} className="lg:col-span-2">
+        <Table head={["Decision", "Fill", "Eligible", "Long", "Short", "Traded / equity", "Cost"]} align={["l", "l", "r", "l", "l", "r", "r"]}
+          rows={k.rebalances.slice(-12).reverse().map((r) => [r.decision_date.slice(0, 10), r.fill_date.slice(0, 10), int(r.n_eligible), r.invested ? list(r.long) : "cash (too few eligible)", list(r.short),
+            pct(r.traded_share_of_equity, 1), money(r.cost)])} />
+      </Card>
+    </>
   );
 }
 
@@ -325,11 +383,13 @@ function Analytics({ r }: { r: R }) {
       {st && (
         <Card title="Strategy configuration" className="lg:col-span-2">
           <KV cols={3} rows={[["Strategy", st.name], ["Parameters", Object.entries(st.params).map(([k, v]) => `${k}=${v}`).join(", ")], ["Execution", st.execution],
-            ["Short selling", st.allow_short ? "allowed" : "long only"], ["Position fraction", num(st.position_fraction)], ["Open position at end", st.open_positions_at_end != null ? `${st.open_positions_at_end} of ${st.symbols?.length ?? 0} sleeves` : st.open_position ? String(st.open_position.direction) : "none"]]} />
+            ["Short selling", st.allow_short ? (r.ranking ? "long top, short bottom" : "allowed") : "long only"], [r.ranking ? "Gross exposure" : "Position fraction", num(st.position_fraction)],
+            ["Open position at end", r.ranking ? `${r.ranking.contributions.filter((x) => x.open_at_end).length} positions` : st.open_positions_at_end != null ? `${st.open_positions_at_end} of ${st.symbols?.length ?? 0} sleeves` : st.open_position ? String(st.open_position.direction) : "none"]]} />
           <Note><span className="mt-2 block">{st.description} {st.notes.join(" ")}</span></Note>
         </Card>
       )}
       {r.portfolio && <PortfolioCard p={r.portfolio} />}
+      {r.ranking && <RankingCard k={r.ranking} />}
       {r.membership && <MembershipCard m={r.membership} />}
       <Card title="Time-series performance" subtitle="From the equity / return series">
         <KV rows={[["Total return", pct(ts.total_return)], ["CAGR", pct(ts.cagr)], ["Arithmetic mean (annualised)", pct(ts.arithmetic_mean_annualized)], ["Geometric mean / period", pct(ts.geometric_mean_period, 4)],

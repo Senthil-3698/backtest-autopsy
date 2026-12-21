@@ -81,12 +81,13 @@ export interface AuditResult {
     score: number;
   };
   performance?: { basis: string; initial_capital: number; timeseries: Record<string, Num | string | boolean>; trades: Record<string, Num> | null; buy_and_hold?: Record<string, Num> };
-  strategy?: { name: string; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[]; symbols?: string[]; open_positions_at_end?: number };
+  strategy?: { name: string; kind?: "per_symbol" | "ranking"; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[]; symbols?: string[]; open_positions_at_end?: number };
   portfolio?: {
     n_symbols: number; allocation: string; calendar_bars: number; end_of_data_valuation: string; excluded_symbols: Record<string, string>;
     delisting_stress?: { available: boolean; reason?: string; affected_symbols?: string[]; note?: string; scenarios?: { assumed_return: number | null; source: string; total_return: Num; cagr: Num; sharpe: Num; max_drawdown: Num }[] };
     sleeves: { symbol: string; first_bar: string; last_bar: string; bars: number; ends_early: boolean; starts_late: boolean; n_trades: number; net_pnl: number; contribution: number; total_return: Num; sharpe: Num; max_drawdown: Num; exposure: number; open_at_end: boolean; delisting_return?: number | null; delisting_pnl?: number }[];
   };
+  ranking?: RankingResult;
   risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string };
   costs?: { available: boolean; reason?: string; mode?: string; scenarios?: Record<string, Num | string>[]; break_even_extra_bps_per_side?: Num; assumption?: string; square_root_impact_bps_median?: number; square_root_impact_bps_p95?: number; impact_note?: string };
   robustness?: {
@@ -288,9 +289,28 @@ export interface MembershipReport {
   n_symbols: number; n_periods: number; first_start: string; last_change: string; columns: Record<string, string | null>; convention: string;
 }
 
+export interface DelistingStress {
+  available: boolean; reason?: string; affected_symbols?: string[]; note?: string;
+  scenarios?: { assumed_return: number | null; source: string; total_return: Num; cagr: Num; sharpe: Num; max_drawdown: Num }[];
+}
+
+export interface RankingResult {
+  n_symbols: number; calendar_bars: number; excluded_symbols: Record<string, string>; construction: string; schedule: string;
+  n_decisions: number; n_rebalances: number; n_invested_rebalances: number; positions_per_rebalance: number; membership_enforced: boolean;
+  median_eligible: number | null; mean_traded_share_per_rebalance: number | null; mean_cost_per_rebalance: number | null;
+  unfilled_orders: number; delisting_conversions: number; rebalances_truncated: number; end_of_data_valuation: string;
+  rebalances: { decision_date: string; fill_date: string; n_eligible: number; invested: boolean; long: string[]; short: string[]; traded_share_of_equity: number | null; cost: number; missed_orders: number }[];
+  contributions: { symbol: string; first_bar: string; last_bar: string; bars: number; ends_early: boolean; starts_late: boolean; times_selected: number; exposure: number;
+    n_trades: number; net_pnl: number; contribution: number; delisting_return: number | null; delisting_pnl: number; open_at_end: boolean }[];
+  score_ic: { available: boolean; reason?: string; n_periods: number; mean_ic?: number; sd_ic?: number; t_stat?: number | null; share_positive?: number; series?: { date: string; ic: number }[]; method?: string };
+  delisting_stress: DelistingStress;
+  membership_effect?: { members_only: { total_return: Num; cagr: Num; sharpe: Num }; file_universe: { total_return: Num; cagr: Num; sharpe: Num }; note: string };
+}
+
 export interface MembershipResult {
   file: MembershipReport;
   note?: string;
+  enforced?: boolean;
   coverage?: { available: boolean; reason?: string; n_members?: number; n_leavers?: number; n_stayers?: number; coverage_all?: number | null; coverage_leavers?: number | null;
     coverage_stayers?: number | null; ratio?: number | null; members_never_in_data?: number; leavers_never_in_data?: string[]; stayers_never_in_data?: number };
   outside?: { available: boolean; reason?: string; what?: string; n?: number; n_outside?: number; share_outside?: number; n_unknown_symbol?: number; unknown_symbols?: string[];
@@ -300,6 +320,7 @@ export interface MembershipResult {
 
 export interface StrategyInfo {
   name: string;
+  kind: "per_symbol" | "ranking";
   description: string;
   defaults: Record<string, number>;
   integer_params: string[];

@@ -760,3 +760,55 @@ def check_universe_lookahead(out: dict[str, Any]) -> Finding:
               {"share_outside": sh, "n_outside": out["n_outside"], "n": out["n"], "n_unknown_symbol": out["n_unknown_symbol"]},
               "Stocks are usually added to an index after they have risen; trading them before inclusion uses knowledge of that later decision.",
               "Assumes the membership file is itself point-in-time and complete for the period.")
+
+
+# ------------------------------------------------------------------ ranking portfolios
+
+def check_ranking_breadth(n_eligible: list[int], needed: int, n_symbols: int) -> Finding:
+    """Is the ranking actually selecting? Holding most of the eligible universe is close to holding
+    everything, so performance says little about the score."""
+    title = "Ranking breadth (selection versus universe)"
+    inv = [k for k in n_eligible if k >= needed]
+    if not inv:
+        return _f("ranking_breadth", title, "Statistical", D.STATISTICAL_RELIABILITY, S.UNABLE,
+                  f"No rebalance date had the {needed} eligible symbols needed.", "The portfolio never had enough eligible stocks to rank.")
+    med = float(np.median(inv))
+    ratio = med / needed
+    sev = S.MODERATE if ratio < 1.5 else S.LOW if ratio < 3 else S.NONE_DETECTED
+    return _f("ranking_breadth", title, "Statistical", D.STATISTICAL_RELIABILITY, sev,
+              f"Median {med:.0f} eligible symbols per invested rebalance for {needed} positions (ratio {ratio:.1f}); {n_symbols} symbols in the file.",
+              ("The strategy holds most of the stocks it can choose from, so its results mostly reflect the universe, not the ranking."
+               if sev == S.MODERATE else
+               "The strategy selects from a universe only a few times larger than the portfolio, so the ranking has limited room to matter."
+               if sev == S.LOW else
+               "The strategy selects a small part of the eligible universe on each rebalance."),
+              {"median_eligible": med, "positions": needed, "ratio": ratio, "n_symbols": n_symbols},
+              "Cross-sectional strategies are usually tested on hundreds of stocks; a ranking among a handful is fragile.",
+              "Heuristic thresholds: ratio below 1.5 Moderate, below 3 Low.")
+
+
+def check_ranking_signal(ic: dict[str, Any], total_return: float | None) -> Finding:
+    """Does the score rank the returns that followed? Profit without a ranking signal points to
+    luck, a few names or the market rather than the stated strategy."""
+    title = "Ranking score versus subsequent returns"
+    if not ic.get("available"):
+        return _f("ranking_signal", title, "Statistical", D.STATISTICAL_RELIABILITY, S.UNABLE, ic.get("reason", ""),
+                  "There were too few rebalance periods to test whether the ranking predicts returns.")
+    m, t, n = ic["mean_ic"], ic["t_stat"], ic["n_periods"]
+    profitable = total_return is not None and total_return > 0
+    if m <= 0:
+        sev = S.MODERATE if profitable else S.LOW
+    elif t is None or t < 2:
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    return _f("ranking_signal", title, "Statistical", D.STATISTICAL_RELIABILITY, sev,
+              f"Mean Spearman rank IC of the score = {m:.3f} over {n} rebalance periods (t = {'n/a' if t is None else f'{t:.2f}'}; "
+              f"positive in {ic['share_positive']:.0%} of periods).",
+              ("The stocks ranked highest did not go on to do better than the rest, yet the backtest made money. The profit is not explained by the ranking."
+               if sev == S.MODERATE else
+               "The ranking does not reliably order the returns that followed." if sev == S.LOW else
+               "Stocks ranked higher went on to earn higher returns, consistently enough to be distinguishable from zero."),
+              {"mean_ic": m, "t_stat": t, "n_periods": n, "share_positive": ic["share_positive"]},
+              "A genuine cross-sectional strategy should show a positive rank IC between its score and the returns that follow.",
+              "Uses close-to-close returns between decision dates, not the traded fills; t-statistic assumes independent periods.")

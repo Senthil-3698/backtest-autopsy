@@ -60,6 +60,16 @@ _Last updated: 2026-12-21 · Merged to `main`_
 - **CPCV for the ML leakage probe (engine 0.7.0)**: 15 purged splits assembled into 5 backtest
   paths for the k-NN baseline (single series and panels); the leakage rating is lowered one level
   when shuffled CV does not beat every honest path. Shown in the Signal Laboratory and PDF.
+- **Rebalanced ranking portfolios (engine 0.8.0)**: cross-sectional momentum, low-volatility and
+  reversal strategies that hold the top N (and short the bottom N) on a monthly to yearly calendar
+  schedule, with shared cash, fills at the next open, per-fill costs, conversion to cash when a
+  held symbol's data ends (with its delisting return), episode-level trades, turnover and cost per
+  rebalance. New checks: ranking score IC and ranking breadth. Membership files are enforced (only
+  members selectable) and the report shows the result with every file symbol eligible beside it.
+  OHLCV files now accept up to 500 symbols for ranking strategies (50 for sleeves). Wizard groups
+  the strategies; results card, cumulative score-IC chart, contributions, rebalance log, PDF
+  section. Labelled synthetic sample "monthly momentum ranking" (40 stocks, 5 join the index after
+  a run-up, 6 delist).
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
@@ -67,10 +77,10 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 135 passed |
+| `pytest quantitative_engine/tests` | 157 passed |
 | `mypy --strict` on `quantitative_engine` (pandas-stubs) | no issues |
-| `pytest backend/tests` (SQLite) | 32 passed |
-| `pytest backend/tests` (PostgreSQL 16) | 32 passed |
+| `pytest backend/tests` (SQLite) | 34 passed |
+| `pytest backend/tests` (PostgreSQL 16) | 34 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |
 | Docker: both images build; compose stack on PostgreSQL passes the E2E journey; data survives API restart | pass |
 | `pip-audit` (runtime deps) and `npm audit` | no known vulnerabilities |
@@ -84,7 +94,9 @@ overfit-random-walk High Integrity Concerns; high-turnover High Integrity Concer
 severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence;
 multi-asset-universe High Integrity Concerns (with its membership file: universe_membership High, ratio 0.40; universe_lookahead Moderate, 4 of 217 entries); leaky-ml-signal High Integrity Concerns (composite 50:
 no held-out skill, test IC −0.018 vs train 0.879, CV inflation 0.204 without the mirroring feature);
-ml-factor-panel Strong Evidence (composite 90: mean test IC 0.051, Newey-West t 4.66, CV inflation 0.052 Moderate).
+ml-factor-panel Strong Evidence (composite 90: mean test IC 0.051, Newey-West t 4.66, CV inflation 0.052 Moderate);
+ranking-momentum High Integrity Concerns with its membership file (total return 17.6% vs 52.9% if any file symbol were eligible;
+score IC 0.016, t 0.88; trade concentration High, benchmark High) and Conditional Evidence without it.
 
 ## Not verified
 

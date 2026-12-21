@@ -1,11 +1,15 @@
 """Built-in strategy definitions.
 
-A strategy maps OHLCV bars to a TARGET POSITION per bar in {-1, 0, +1}, decided at the bar's
-close using information up to and including that close. The simulator executes the target at
-the NEXT bar's open, so no strategy can trade on information it could not have had.
+Two kinds of strategy are registered here.
 
-To add a strategy: write ``fn(bars, params, allow_short) -> np.ndarray`` and register it in
-``STRATEGIES`` with its default parameters and a description.
+- ``per_symbol``: maps one instrument's OHLCV bars to a TARGET POSITION per bar in {-1, 0, +1},
+  decided at the bar's close using information up to and including that close. The simulator
+  executes the target at the NEXT bar's open, so no strategy can trade on information it could
+  not have had. To add one: write ``fn(bars, params, allow_short) -> np.ndarray``.
+- ``ranking``: cross-sectional. A causal SCORE per symbol and bar (higher = more attractive) is
+  computed from that symbol's own bars up to the close; ``strategies/ranking.py`` ranks the
+  eligible symbols on each rebalance date and trades the top (and, if shorting is allowed, the
+  bottom) ``top_n`` at the next bar's open. To add one: write ``score(bars, params) -> pd.Series``.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import pandas as pd
 from autopsy_engine.strategies import indicators as ind
 
 SignalFn = Callable[[pd.DataFrame, dict[str, float], bool], np.ndarray]
+ScoreFn = Callable[[pd.DataFrame, dict[str, float]], pd.Series]
 
 
 def _regime(cond_long: pd.Series, cond_short: pd.Series, allow_short: bool) -> np.ndarray:
@@ -100,6 +105,31 @@ def mean_reversion_strategy(bars: pd.DataFrame, p: dict[str, float], allow_short
     return _stateful(_b(z < -e), _b(z > -x), _b(z > e), _b(z < x), allow_short)
 
 
+# ---- cross-sectional scores (higher = ranked first). Each uses closes up to and including t.
+
+def xs_momentum_score(bars: pd.DataFrame, p: dict[str, float]) -> pd.Series:
+    """Return from ``lookback`` bars ago to ``skip`` bars ago (the classic 12-1 momentum skips the
+    most recent month to avoid short-term reversal)."""
+    c = bars["close"]
+    return c.shift(int(p["skip"])) / c.shift(int(p["lookback"])) - 1.0
+
+
+def xs_low_volatility_score(bars: pd.DataFrame, p: dict[str, float]) -> pd.Series:
+    """Negative standard deviation of log returns over ``lookback`` bars (lower volatility ranks first)."""
+    lr = pd.Series(np.log(bars["close"].to_numpy(dtype=float)), index=bars.index).diff()
+    return -lr.rolling(int(p["lookback"]), min_periods=int(p["lookback"])).std(ddof=1)
+
+
+def xs_reversal_score(bars: pd.DataFrame, p: dict[str, float]) -> pd.Series:
+    """Negative trailing return over ``lookback`` bars (the biggest recent losers rank first)."""
+    c = bars["close"]
+    return -(c / c.shift(int(p["lookback"])) - 1.0)
+
+
+def _not_per_symbol(bars: pd.DataFrame, p: dict[str, float], allow_short: bool) -> np.ndarray:
+    raise ValueError("ranking strategies are cross-sectional and need a multi-symbol OHLCV file")
+
+
 @dataclass(frozen=True)
 class StrategySpec:
     fn: SignalFn
@@ -107,6 +137,25 @@ class StrategySpec:
     description: str
     integer_params: tuple[str, ...]
     constraints: Callable[[dict[str, float]], str | None] = lambda p: None
+    kind: str = "per_symbol"  # "per_symbol" or "ranking"
+    score: ScoreFn | None = None
+
+
+def _ranking_common(p: dict[str, float]) -> str | None:
+    if p["rebalance_months"] > 12:
+        return "rebalance_months must be at most 12"
+    return None
+
+
+def _momentum_params(p: dict[str, float]) -> str | None:
+    if p["skip"] < 0 or abs(p["skip"] - round(p["skip"])) > 1e-9:
+        return "skip must be a non-negative integer"
+    if p["skip"] >= p["lookback"]:
+        return "skip must be smaller than lookback"
+    return _ranking_common(p)
+
+
+_RANK_PARAMS = ("top_n", "rebalance_months", "lookback")
 
 
 def _fast_slow(p: dict[str, float]) -> str | None:
@@ -124,7 +173,18 @@ STRATEGIES: dict[str, StrategySpec] = {
     "momentum": StrategySpec(momentum_strategy, {"lookback": 126, "threshold": 0.0}, "Time-series momentum: long when trailing return > threshold.", ("lookback",)),
     "mean_reversion": StrategySpec(mean_reversion_strategy, {"window": 20, "z_entry": 2.0, "z_exit": 0.5}, "Z-score mean reversion around rolling mean.", ("window",),
                                    lambda p: "z_exit must be below z_entry" if p["z_exit"] >= p["z_entry"] else None),
+    "xs_momentum": StrategySpec(_not_per_symbol, {"top_n": 10, "rebalance_months": 1, "lookback": 252, "skip": 21},
+                                "Cross-sectional momentum: each rebalance, hold the top_n symbols by return from lookback to skip bars ago (bottom top_n short, if enabled).",
+                                _RANK_PARAMS, _momentum_params, "ranking", xs_momentum_score),
+    "xs_low_volatility": StrategySpec(_not_per_symbol, {"top_n": 10, "rebalance_months": 1, "lookback": 63},
+                                      "Low volatility: each rebalance, hold the top_n symbols with the lowest trailing volatility (most volatile short, if enabled).",
+                                      _RANK_PARAMS, _ranking_common, "ranking", xs_low_volatility_score),
+    "xs_reversal": StrategySpec(_not_per_symbol, {"top_n": 10, "rebalance_months": 1, "lookback": 21},
+                                "Short-term reversal: each rebalance, hold the top_n biggest losers over the lookback (biggest winners short, if enabled).",
+                                _RANK_PARAMS, _ranking_common, "ranking", xs_reversal_score),
 }
+
+RANKING_STRATEGIES = tuple(k for k, v in STRATEGIES.items() if v.kind == "ranking")
 
 
 def resolve_params(name: str, params: dict[str, float] | None) -> dict[str, float]:

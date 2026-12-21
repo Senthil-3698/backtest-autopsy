@@ -101,6 +101,17 @@ union of holding intervals / total span (`exposure_fraction`).
 - Delisting stress: re-run with r = −30%, −55%, −100% for dropped symbols with no supplied value
   and an open position (`delisting_stress`); hypothetical, labelled as such.
 
+## Ranking portfolios — `strategies/ranking.py`
+
+- Scores (`library.py`): momentum C_{t−skip}/C_{t−L} − 1; low volatility −sd(log returns, L);
+  reversal −(C_t/C_{t−L} − 1). Decision dates: last bar of months with (12·year + month − 1) mod k
+  = k − 1 (`decision_dates`). Eligible: bar, finite score, member (if a file is given) (`plan`).
+- Weights f/N (long) or ±f/2N (long-short); target units w·E_open/(O(1+s)(1+c)); fills at the
+  next open (`simulate_ranking`). Held symbols whose data ends: cash at P_last(1+r).
+- Episode trades: gross −ΣΔq·O, slippage Σ|Δq|·O·s, commission Σ fees.
+- Score IC: mean Spearman IC between decision-date score and next-period return, t = mean/(sd/√n)
+  (`score_ic`). Delisting stress as for sleeves (`delisting_stress`).
+
 ## ML signals — `ml.py`
 
 - Span s_i = rows from t_i to label end (inclusive), else `label_horizon`; truncated at the last

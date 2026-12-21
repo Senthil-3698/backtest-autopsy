@@ -14,7 +14,7 @@ type Tri = "unknown" | "yes" | "no";
 const KIND_LABEL: Record<Kind, string> = { trades: "Trade history", ohlcv: "OHLCV price bars + strategy", returns: "Return series", signals: "ML signals" };
 const KIND_HELP: Record<Kind, string> = {
   trades: "One row per closed trade: entry/exit time, prices, quantity, side, P&L, costs.",
-  ohlcv: "One row per bar: date, open, high, low, close, optional volume and adjusted close. Add a symbol column with up to 50 symbols for an equal-capital portfolio audit.",
+  ohlcv: "One row per bar: date, open, high, low, close, optional volume and adjusted close. Add a symbol column for a portfolio: up to 50 symbols as equal-capital sleeves, or up to 500 for a cross-sectional ranking strategy (top N by momentum, low volatility or reversal).",
   returns: "One row per period: date and strategy return (decimal or %), optional benchmark return.",
   signals: "One row per date, or per date and symbol for a cross-sectional panel: realised label (e.g. forward return), optional prediction, label end date, train/test marker, features.",
 };
@@ -112,6 +112,7 @@ export default function NewAutopsy() {
     api.strategies().then(setStrategies).catch(() => undefined);
   }, []);
   const spec = strategies.find((s) => s.name === strat);
+  const isRanking = spec?.kind === "ranking";
   useEffect(() => {
     if (!spec) return;
     setParams(Object.fromEntries(Object.entries(spec.defaults).map(([k, v]) => [k, String(v)])));
@@ -442,12 +443,24 @@ export default function NewAutopsy() {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <Field label="Strategy" hint={spec?.description}>
                       <select className={inputCls} value={strat} onChange={(e) => setStrat(e.target.value)}>
-                        {strategies.map((s) => <option key={s.name} value={s.name}>{s.name.replaceAll("_", " ")}</option>)}
+                        <optgroup label="Per-symbol signals">
+                          {strategies.filter((s) => s.kind !== "ranking").map((s) => <option key={s.name} value={s.name}>{s.name.replaceAll("_", " ")}</option>)}
+                        </optgroup>
+                        <optgroup label="Cross-sectional ranking (multi-symbol files)">
+                          {strategies.filter((s) => s.kind === "ranking").map((s) => <option key={s.name} value={s.name}>{s.name.replace("xs_", "ranking: ").replaceAll("_", " ")}</option>)}
+                        </optgroup>
                       </select>
                     </Field>
-                    <Field label="Position fraction" hint="Share of equity per position (0–1)"><input className={inputCls} inputMode="decimal" value={fraction} onChange={(e) => setFraction(e.target.value)} /></Field>
-                    <label className="flex items-center gap-2 pt-5 text-[12px]"><input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} /> Allow short positions</label>
+                    <Field label={isRanking ? "Gross exposure" : "Position fraction"} hint={isRanking ? "Share of equity across all positions (0–1), split equally" : "Share of equity per position (0–1)"}><input className={inputCls} inputMode="decimal" value={fraction} onChange={(e) => setFraction(e.target.value)} /></Field>
+                    <label className="flex items-center gap-2 pt-5 text-[12px]"><input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} /> {isRanking ? "Long top N, short bottom N" : "Allow short positions"}</label>
                   </div>
+                  {isRanking && (
+                    <Note><span className="mt-2 block">
+                      {multiSymbol
+                        ? "On the last bar of each rebalance month, eligible symbols are ranked by score at the close and the top N are bought in equal weights at the next bar's open. top_n is the number of positions per side; rebalance_months = 1 (monthly), 3 (quarterly) or 12 (yearly); lookback and skip are in bars. Upload an index membership file above to allow only members on each date."
+                        : "Ranking strategies choose between stocks, so they need a file with a symbol column mapped. Go back and map the symbol column, or pick a per-symbol strategy."}
+                    </span></Note>
+                  )}
                   <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {Object.keys(params).map((k) => (
                       <div key={k} className="space-y-1">
@@ -456,7 +469,7 @@ export default function NewAutopsy() {
                       </div>
                     ))}
                   </div>
-                  <Note><span className="mt-2 block">A parameter grid enables parameter stability, walk-forward re-optimisation, PBO and the Deflated Sharpe Ratio. Grid size: <b className="num">{gridSize > 1 ? gridSize : 0}</b> combinations (limit 400; invalid combinations such as fast ≥ slow are skipped). Signals use bar close t and fill at bar t+1 open.</span></Note>
+                  <Note><span className="mt-2 block">A parameter grid enables parameter stability, walk-forward re-optimisation, PBO and the Deflated Sharpe Ratio. Grid size: <b className="num">{gridSize > 1 ? gridSize : 0}</b> combinations (limit {isRanking ? 100 : 400}; invalid combinations such as fast ≥ slow are skipped). Signals use bar close t and fill at bar t+1 open.</span></Note>
                 </div>
               )}
 
@@ -540,7 +553,7 @@ export default function NewAutopsy() {
               )}
 
               <div className="flex items-center gap-3">
-                <Button onClick={run} disabled={busy || (kind === "ohlcv" && !spec)}>{busy ? "Starting…" : "Run autopsy"}</Button>
+                <Button onClick={run} disabled={busy || (kind === "ohlcv" && (!spec || (isRanking && !multiSymbol)))}>{busy ? "Starting…" : "Run autopsy"}</Button>
                 <Button variant="ghost" onClick={() => setReport(null)}>Back to mapping</Button>
               </div>
             </div>

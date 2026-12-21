@@ -14,7 +14,8 @@ import pandas as pd
 
 MAX_LISTED_ISSUES = 500
 PNL_RECONCILE_TOL = 0.01  # absolute currency tolerance plus relative 1e-6
-MAX_PORTFOLIO_SYMBOLS = 50  # OHLCV portfolio audits: one simulated sleeve per symbol
+MAX_PORTFOLIO_SYMBOLS = 50  # equal-capital sleeve portfolios (per-symbol strategies): one simulation per symbol
+MAX_OHLCV_SYMBOLS = 500  # any OHLCV file; cross-sectional ranking strategies may use all of them
 
 
 @dataclass
@@ -297,15 +298,17 @@ def validate_ohlcv(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd
         sym = df[mapping["symbol"]].reset_index(drop=True)
         out["symbol"] = sym.where(sym.notna(), "").astype(str).str.strip()
         nsym = out.loc[out["symbol"] != "", "symbol"].nunique()
-        if nsym > MAX_PORTFOLIO_SYMBOLS:
+        if nsym > MAX_OHLCV_SYMBOLS:
             raise ValidationError(
-                f"OHLCV file contains {nsym} symbols; the limit for a portfolio audit is {MAX_PORTFOLIO_SYMBOLS}. Split the universe into smaller files."
+                f"OHLCV file contains {nsym} symbols; the limit is {MAX_OHLCV_SYMBOLS} (ranking strategies) or {MAX_PORTFOLIO_SYMBOLS} (per-symbol strategies). "
+                "Split the universe into smaller files."
             )
         multi = nsym > 1
         if multi:
             _flag(rep, out["symbol"] == "", "symbol", "missing_symbol", "symbol missing in a multi-symbol file", True, bad)
             rep.assumptions.append(
-                f"File contains {nsym} symbols: audited as an equal-capital portfolio (one sleeve per symbol, no rebalancing between sleeves)."
+                f"File contains {nsym} symbols: audited as an equal-capital portfolio (one sleeve per symbol, no rebalancing between sleeves), "
+                "or, with a ranking strategy, as one rebalanced cross-sectional portfolio."
             )
     for f in ("open", "high", "low", "close"):
         _flag(rep, out[f].notna() & (out[f] <= 0), f, "non_positive_price", f"{f} must be positive", True, bad)

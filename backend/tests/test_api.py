@@ -433,3 +433,26 @@ def test_membership_upload_attach_rules_and_sample(client):
     assert client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf").status_code == 200
     client.cookies.clear()
     assert client.post("/api/v1/analyses", json={"dataset_id": t_id, "kind": "signals", "membership_dataset_id": mid}).status_code == 404  # another owner's files are invisible
+
+
+def test_ranking_strategies_listed_and_sample_runs_with_pdf(client):
+    st = {s["name"]: s for s in client.get("/api/v1/strategies").json()}
+    assert st["xs_momentum"]["kind"] == "ranking" and st["sma_crossover"]["kind"] == "per_symbol"
+    assert st["xs_momentum"]["defaults"]["top_n"] == 10
+    r = client.post("/api/v1/samples/ranking-momentum/run")
+    assert r.status_code == 202, r.text
+    res = wait(client, r.json()["id"], timeout=180)
+    assert res["status"] == "completed", res
+    rk = res["result"]["ranking"]
+    assert rk["n_symbols"] == 40 and rk["membership_enforced"] and "membership_effect" in rk
+    pdf = client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+
+
+def test_ranking_strategy_on_single_symbol_fails_with_reason(client):
+    rows = ["date,open,high,low,close,volume"] + [f"2020-{1 + i // 28:02d}-{1 + i % 28:02d},10,11,9,10.{i % 9},1000" for i in range(300)]
+    d = client.post("/api/v1/datasets", files={"file": ("one.csv", "\n".join(rows).encode(), "text/csv")}).json()["dataset"]["id"]
+    a = client.post("/api/v1/analyses", json={"dataset_id": d, "kind": "ohlcv", "config": {"strategy": {"name": "xs_momentum"}}})
+    assert a.status_code == 202, a.text
+    res = wait(client, a.json()["id"])
+    assert res["status"] == "failed" and "multi-symbol" in (res.get("error") or res.get("error_message") or str(res))

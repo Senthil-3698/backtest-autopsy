@@ -82,6 +82,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 
 | 2026-12-21 | Membership survivorship is graded on the leaver/stayer coverage ratio, not raw coverage; intervals are [added, removed) | A strategy may trade a deliberate subset of an index; hindsight selection shows up as leavers under-represented relative to stayers. Half-open intervals match how index providers state effective dates |
 
+| 2026-12-21 | Ranking portfolios: calendar-anchored month-end decisions, equal weights, shared cash, drift between rebalances, episode trades; membership enforced with the unrestricted result shown beside it | Matches how monthly factor portfolios are run and reported; episodes keep the canonical trade schema so every trade-level check applies; showing the unrestricted run quantifies universe look-ahead instead of only flagging it |
 | 2026-12-21 | CPCV (6 groups, 2 test, 5 paths) only lowers the CV-leakage rating, never raises it | Five paths are too few for a significance test; using them as a guard against false alarms keeps the fixed thresholds conservative without inventing precision |
 
 ## 4. Current state
@@ -94,7 +95,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
   Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
   Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids.
-  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels, then point-in-time index membership (engine 0.6.0), then CPCV for the leakage probe (engine 0.7.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels, then point-in-time index membership (engine 0.6.0), then CPCV for the leakage probe (engine 0.7.0), then rebalanced ranking portfolios (engine 0.8.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

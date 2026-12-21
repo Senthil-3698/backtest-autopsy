@@ -101,9 +101,21 @@ def test_validation_checks_each_symbol_separately():
     assert c["duplicate_timestamp"] == 1 and c["missing_symbol"] == 1 and "extreme_move" not in c
     assert rep.rows_excluded == 2 and len(clean) == 50 and clean["symbol"].value_counts().to_dict() == {"AAA": 25, "BBB": 25}
     assert any("equal-capital portfolio" in a for a in rep.assumptions)
-    too_many = pd.DataFrame([{"date": days[0], "symbol": f"S{i}", "open": 1, "high": 1, "low": 1, "close": 1} for i in range(validation.MAX_PORTFOLIO_SYMBOLS + 1)])
+    too_many = pd.DataFrame([{"date": days[0], "symbol": f"S{i}", "open": 1, "high": 1, "low": 1, "close": 1} for i in range(validation.MAX_OHLCV_SYMBOLS + 1)])
     with pytest.raises(validation.ValidationError, match="limit"):
         validation.validate_ohlcv(too_many, m)
+
+
+def test_per_symbol_strategy_limited_to_portfolio_symbols():
+    """Files may hold up to MAX_OHLCV_SYMBOLS for ranking strategies; sleeve portfolios stay at MAX_PORTFOLIO_SYMBOLS."""
+    from autopsy_engine.autopsy import run_strategy_audit
+    from autopsy_engine.schemas import AnalysisConfig
+
+    days = pd.bdate_range("2021-01-04", periods=60)
+    bars = pd.concat([_bars(np.linspace(10, 20, 60), days, f"S{i:02d}") for i in range(validation.MAX_PORTFOLIO_SYMBOLS + 1)])
+    cfg = AnalysisConfig.model_validate({"strategy": {"name": "sma_crossover", "params": {"fast": 5, "slow": 20}}})
+    with pytest.raises(ValueError, match="one simulation per symbol"):
+        run_strategy_audit(bars, {"rows_received": 0, "rows_usable": 0, "rows_excluded": 0}, cfg)
 
 
 def test_short_histories_are_excluded_and_reported():

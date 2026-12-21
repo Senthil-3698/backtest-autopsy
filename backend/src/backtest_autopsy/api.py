@@ -159,7 +159,7 @@ def _no_uploads_in_demo() -> None:
 
 @app.get("/api/v1/strategies")
 def strategies() -> list[dict[str, Any]]:
-    return [{"name": k, "description": v.description, "defaults": v.defaults, "integer_params": list(v.integer_params)} for k, v in STRATEGIES.items()]
+    return [{"name": k, "kind": v.kind, "description": v.description, "defaults": v.defaults, "integer_params": list(v.integer_params)} for k, v in STRATEGIES.items()]
 
 
 class MetricsRequest(BaseModel):

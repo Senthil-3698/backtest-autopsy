@@ -19,7 +19,7 @@ def _bars(n=600, seed=0):
     return b
 
 
-@pytest.mark.parametrize("name", list(STRATEGIES))
+@pytest.mark.parametrize("name", [k for k, v in STRATEGIES.items() if v.kind == "per_symbol"])
 def test_no_lookahead_future_changes_do_not_alter_past_signals(name):
     bars = _bars()
     params = STRATEGIES[name].defaults
@@ -128,6 +128,7 @@ EXPECTED = {
     "multi-asset-universe": "High Integrity Concerns",  # tail risk + trade concentration (delisting jumps)
     "leaky-ml-signal": "High Integrity Concerns",  # no held-out skill, OOS collapse, shuffled-CV inflation
     "ml-factor-panel": "Strong Evidence",  # genuine held-out cross-sectional edge; data still exposed to shuffled-CV leakage
+    "ranking-momentum": "Conditional Evidence",  # without its membership file; with it (as the app runs it) High Integrity Concerns, see test_ranking.py
 }
 
 

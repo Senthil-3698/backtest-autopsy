@@ -20,17 +20,18 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from autopsy_engine import ENGINE_VERSION, bias, costs, overfitting, risk, robustness, scoring
+from autopsy_engine import ENGINE_VERSION, bias, costs, overfitting, risk, robustness, scoring, validation
 from autopsy_engine.fingerprint import config_hash
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.metrics import trades as tm
 from autopsy_engine.schemas import AnalysisConfig, Finding, clean_number
-from autopsy_engine.strategies import STRATEGIES, generate_targets, portfolio, resolve_params, simulate
+from autopsy_engine.strategies import STRATEGIES, generate_targets, portfolio, ranking, resolve_params, simulate
 from autopsy_engine.strategies.simulator import SimulationResult
 
 MAX_CHART_POINTS = 1500
 MAX_GRID = 400
 MAX_PORTFOLIO_GRID_RUNS = 8000  # grid points x symbols; each is one full simulation
+MAX_RANKING_GRID = 100  # ranking strategies: each grid point is one simulation of the whole universe
 
 DISCLAIMER = (
     "Backtest Autopsy is an analytical and educational research tool. Historical and simulated results do not "
@@ -393,6 +394,13 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     params = resolve_params(sc.name, sc.params)
     result: dict[str, Any] = {"meta": _meta("strategy_audit", cfg, fingerprint, "fully_reproduced"), "data_quality": dq}
     findings: list[Finding] = [bias.check_data_quality(dq)]
+    is_rank = STRATEGIES[sc.name].kind == "ranking"
+    if is_rank and not ("symbol" in bars and bars["symbol"].nunique() > 1):
+        raise ValueError(f"{sc.name} is a cross-sectional ranking strategy and needs a multi-symbol OHLCV file (a symbol column)")
+    n_sym = int(bars["symbol"].nunique()) if "symbol" in bars else 1
+    if not is_rank and n_sym > validation.MAX_PORTFOLIO_SYMBOLS:
+        raise ValueError(f"{sc.name} runs one simulation per symbol; the limit is {validation.MAX_PORTFOLIO_SYMBOLS} symbols (this file has {n_sym}). "
+                         f"Ranking strategies accept up to {validation.MAX_OHLCV_SYMBOLS}.")
     panel = portfolio.split_panel(bars) if "symbol" in bars and bars["symbol"].nunique() > 1 else None
     index = panel.calendar if panel is not None else bars.index
     if len(index) < 50:
@@ -404,6 +412,8 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     single_dl = float(bars["delisting_return"].iloc[-1]) if panel is None and "delisting_return" in bars and pd.notna(bars["delisting_return"].iloc[-1]) else None
 
     def make_targets(p: dict[str, float]) -> Any:
+        if is_rank and panel is not None:
+            return ranking.plan(panel, sc.name, p, sc.allow_short, sc.position_fraction, members)
         if panel is None:
             return generate_targets(sc.name, bars, p, sc.allow_short)
         return {s: generate_targets(sc.name, b, p, sc.allow_short) for s, b in panel.bars.items()}
@@ -412,14 +422,20 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         """Simulate targets (one array, or one per symbol); ``delay`` adds one extra bar."""
         cc = cc if cc is not None else cfg.costs
         lag = (lambda a: np.concatenate(([0.0], a[:-1]))) if delay else (lambda a: a)
+        if is_rank and panel is not None:
+            return ranking.simulate_ranking(panel, tg, cc, cfg.initial_capital, ppy, extra_delay=1 if delay else 0).sim
         if panel is None:
             return portfolio.with_delisting(simulate(bars, lag(tg), cc, cfg.initial_capital, sc.position_fraction, ppy), float(bars["close"].iloc[-1]), single_dl)
         return portfolio.simulate_portfolio(panel, {k: lag(v) for k, v in tg.items()}, cc, cfg.initial_capital, sc.position_fraction, ppy).sim
 
     target = make_targets(params)
     sleeves: list[dict[str, Any]] = []
+    rsim: ranking.RankingSimulation | None = None
     if panel is None:
         sim = run(target)
+    elif is_rank:
+        rsim = ranking.simulate_ranking(panel, target, cfg.costs, cfg.initial_capital, ppy)
+        sim, sleeves = rsim.sim, rsim.contributions
     else:
         psim = portfolio.simulate_portfolio(panel, target, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
         sim, sleeves = psim.sim, psim.sleeves
@@ -432,7 +448,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     tstats["total_slippage"] = sim.total_slippage
     market = portfolio.buy_and_hold(panel, cfg.initial_capital) if panel is not None else bars["close"]
     bh = market.pct_change().dropna()
-    result["strategy"] = {"name": sc.name, "description": STRATEGIES[sc.name].description, "params": params, "allow_short": sc.allow_short,
+    result["strategy"] = {"name": sc.name, "kind": STRATEGIES[sc.name].kind, "description": STRATEGIES[sc.name].description, "params": params, "allow_short": sc.allow_short,
                           "position_fraction": sc.position_fraction, "execution": "signal at bar close, fill at next bar open", "open_position": sim.open_position, "notes": sim.notes}
     if panel is not None:
         result["strategy"]["symbols"] = panel.symbols
@@ -444,7 +460,9 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     conc = risk.pnl_concentration(sim.trades if panel is not None else sim.trades.assign(symbol="SIM")) if len(sim.trades) else {}
     result["risk"] = {"tails": common["tails"], "trade_concentration": conc, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"],
                       "benchmark_source": "user benchmark" if benchmark is not None else ("equal-capital buy-and-hold of the same symbols" if panel is not None else "buy-and-hold of the same instrument")}
-    if panel is not None:
+    if rsim is not None and panel is not None:
+        result["ranking"] = _ranking_block(panel, target, rsim, cfg, ppy, perf, members, params)
+    elif panel is not None:
         result["portfolio"] = {"n_symbols": len(panel.symbols), "allocation": "equal capital per symbol at the start; sleeves are not rebalanced and do not share cash",
                                "calendar_bars": len(panel.calendar), "sleeves": sleeves, "excluded_symbols": panel.excluded,
                                "delisting_stress": portfolio.delisting_stress(panel, target, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy, perf["years"], cfg.risk_free_rate),
@@ -505,7 +523,9 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         pts = _grid_points(sc.name, sc.param_grid, params)
         if len(pts) > MAX_GRID:
             raise ValueError(f"parameter grid has {len(pts)} valid combinations; the limit is {MAX_GRID}")
-        if panel is not None and len(pts) * len(panel.symbols) > MAX_PORTFOLIO_GRID_RUNS:
+        if is_rank and len(pts) > MAX_RANKING_GRID:
+            raise ValueError(f"parameter grid has {len(pts)} valid combinations; the limit for ranking strategies is {MAX_RANKING_GRID}")
+        if panel is not None and not is_rank and len(pts) * len(panel.symbols) > MAX_PORTFOLIO_GRID_RUNS:
             raise ValueError(f"parameter grid of {len(pts)} combinations x {len(panel.symbols)} symbols needs {len(pts) * len(panel.symbols)} simulations; "
                              f"the limit is {MAX_PORTFOLIO_GRID_RUNS}. Use a smaller grid or fewer symbols.")
         if params not in pts:
@@ -575,8 +595,20 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         bias.check_walk_forward(wf),
         bias.check_pbo(pbo, result["overfitting"]["pbo_reason"] or ""),
         bias.check_param_stability(ps),
-    ] + ([bias.check_universe_history(sleeves, cfg.universe_includes_delisted, result["portfolio"]["delisting_stress"])] if panel is not None else [])
-    if members is not None and panel is not None:
+    ] + ([bias.check_universe_history(sleeves, cfg.universe_includes_delisted, (result.get("portfolio") or result.get("ranking") or {})["delisting_stress"])]
+         if panel is not None else [])
+    if rsim is not None and panel is not None:
+        findings += [bias.check_ranking_breadth(target.n_eligible.tolist(), target.needed, len(panel.symbols)),
+                     bias.check_ranking_signal(result["ranking"]["score_ic"], perf["total_return"])]
+    if members is not None and panel is not None and rsim is not None:
+        from autopsy_engine import membership as mship
+
+        cov = mship.coverage(members, bars["symbol"].to_numpy(), bars.index.to_numpy(), panel.calendar)
+        r_i, c_i = np.nonzero(target.weights != 0)
+        entries = mship.outside_membership(members, np.asarray(panel.symbols, dtype=object)[c_i], panel.calendar[target.decisions[r_i]].to_numpy(), "selections")
+        result["membership"] = {"file": members.report, "coverage": cov, "outside": entries, "enforced": True}
+        findings += [bias.check_membership_coverage(cov), bias.check_universe_lookahead(entries)]
+    elif members is not None and panel is not None:
         from autopsy_engine import membership as mship
 
         cov = mship.coverage(members, bars["symbol"].to_numpy(), bars.index.to_numpy(), panel.calendar)
@@ -598,13 +630,63 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         ch["pbo_lambda_histogram"] = _hist(np.array(pbo["lambda"]), 20)
     result["charts"] = ch
     result["limitations"] = [
-        ("Equal-capital portfolio of independent single-symbol sleeves (no rebalancing, no shared cash, no cross-sectional signals) with fractional units, "
+        ("Cross-sectional ranking portfolio rebalanced on a calendar schedule with shared cash and fractional units; no leverage beyond the configured gross exposure, "
+         "no financing or borrow costs, no taxes; the universe on each date is the symbols in the file" + (" restricted to index members." if members is not None else ".")
+         if is_rank else
+         "Equal-capital portfolio of independent single-symbol sleeves (no rebalancing, no shared cash, no cross-sectional signals) with fractional units, "
          "no leverage, no financing or borrow costs, no taxes." if panel is not None else
          "Single-instrument simulation with fractional units, no leverage, no financing or borrow costs, no taxes."),
         "Fills at next bar open with flat slippage; opening gaps and queue position are not modelled.",
         "Corporate actions are handled only as well as the supplied prices are adjusted.",
     ]
     return _finish(result, findings)
+
+
+def _schedule_text(k: int) -> str:
+    if k == 1:
+        return "decision at the close of the last bar of each month"
+    names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    months = [names[i] for i in range(12) if (i + 1) % k == 0] if 12 % k == 0 else []
+    return (f"decision at the close of the last bar of every {k}th month"
+            + (f" ({', '.join(months)})" if months else " (counted from January of year 0, so the months shift from year to year)"))
+
+
+def _ranking_block(panel: Any, pl: ranking.RankingPlan, rs: ranking.RankingSimulation, cfg: AnalysisConfig, ppy: float,
+                   perf: dict[str, Any], members: Any, params: dict[str, float]) -> dict[str, Any]:
+    reb = rs.rebalances
+    invested = [r for r in reb if r["invested"]]
+    shares = [r["traded_share_of_equity"] for r in invested if r["traded_share_of_equity"] is not None]
+    out: dict[str, Any] = {
+        "n_symbols": len(panel.symbols), "calendar_bars": len(panel.calendar), "excluded_symbols": panel.excluded,
+        "construction": ("Each rebalance date ranks the eligible symbols by score at the close and holds the top N (and shorts the bottom N, if enabled) "
+                         "with equal weights from the next bar's open; weights drift between rebalances; cash is shared."),
+        "schedule": _schedule_text(int(params["rebalance_months"])),
+        "n_decisions": int(pl.decisions.size), "n_rebalances": len(reb), "n_invested_rebalances": len(invested),
+        "positions_per_rebalance": pl.needed, "membership_enforced": pl.membership_enforced,
+        "median_eligible": float(np.median(pl.n_eligible)) if pl.n_eligible.size else None,
+        "mean_traded_share_per_rebalance": float(np.mean(shares)) if shares else None,
+        "mean_cost_per_rebalance": float(np.mean([r["cost"] for r in invested])) if invested else None,
+        "unfilled_orders": rs.unfilled_orders, "delisting_conversions": rs.delisting_conversions,
+        "rebalances": [{**r, "long": r["long"][:25], "short": r["short"][:25]} for r in reb[-240:]],
+        "rebalances_truncated": max(len(reb) - 240, 0),
+        "contributions": rs.contributions,
+        "score_ic": ranking.score_ic(panel, pl),
+        "delisting_stress": ranking.delisting_stress(panel, pl, rs, cfg.costs, cfg.initial_capital, ppy, perf["years"], cfg.risk_free_rate),
+        "end_of_data_valuation": ("A position held when its symbol's data ends is converted to cash on the next calendar bar at the last close"
+                                  + (", adjusted by the supplied delisting return." if panel.delisting else "; no delisting returns were supplied, so none are applied.")),
+    }
+    if members is not None:
+        # what the same strategy shows when it may pick any symbol in the file (ignoring membership)
+        sc = cfg.strategy
+        assert sc is not None
+        free = ranking.plan(panel, sc.name, params, sc.allow_short, sc.position_fraction, None)
+        a = ranking.simulate_ranking(panel, free, cfg.costs, cfg.initial_capital, ppy).sim.returns.to_numpy()
+        out["membership_effect"] = {
+            "members_only": {"total_return": perf["total_return"], "cagr": perf["cagr"], "sharpe": perf["sharpe"]},
+            "file_universe": {"total_return": ts.total_return(a), "cagr": ts.cagr(a, perf["years"]), "sharpe": ts.sharpe_ratio(a, ppy, cfg.risk_free_rate)},
+            "note": "The audited result picks only index members on each date. 'File universe' re-runs the same rules letting it pick any symbol in the file.",
+        }
+    return out
 
 
 # ------------------------------------------------------------------ Workflow D: ML signals
@@ -725,7 +807,7 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
     ``membership_raw``: optional point-in-time membership file (see ``membership.py``) for
     multi-symbol OHLCV audits and ML-signal panels.
     """
-    from autopsy_engine import ingestion, validation
+    from autopsy_engine import ingestion
     from autopsy_engine.fingerprint import sha256_bytes
 
     cfg = config if isinstance(config, AnalysisConfig) else AnalysisConfig.model_validate(config)

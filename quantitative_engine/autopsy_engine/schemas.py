@@ -125,6 +125,9 @@ class StrategyConfig(BaseModel):
         "donchian",
         "momentum",
         "mean_reversion",
+        "xs_momentum",
+        "xs_low_volatility",
+        "xs_reversal",
     ]
     params: dict[str, float] = Field(default_factory=dict)
     allow_short: bool = False

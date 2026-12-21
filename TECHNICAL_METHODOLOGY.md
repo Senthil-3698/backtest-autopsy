@@ -398,6 +398,68 @@ per-date IC is recomputed on member rows only and shown beside the headline.
 **Limits.** The membership file is taken as point-in-time and complete; nothing can verify that.
 Coverage is measured only on dates present in the data.
 
+For ranking portfolios (section 15) membership is *enforced* rather than only measured: a
+non-member is never eligible, so `universe_lookahead` counts selections on decision dates and is
+"no issue detected" by construction. The report adds a *membership effect*: the same rules re-run
+with every symbol in the file eligible, so the user sees how much ignoring membership would
+flatter the result.
+
+## 15. Cross-sectional ranking portfolios (`strategies/ranking.py`)
+
+**Strategies** (`library.py`, kind `ranking`; parameters `top_n`, `rebalance_months` 1 to 12, and
+`lookback`; momentum also `skip` ≥ 0 and < `lookback`). Scores use only a symbol's own closes up to
+and including bar t; higher ranks first.
+- `xs_momentum`: s_t = C_{t−skip} / C_{t−lookback} − 1 (12-1 momentum is lookback 252, skip 21).
+- `xs_low_volatility`: s_t = −sd(ln C_τ − ln C_{τ−1}, τ = t−lookback+1 … t), sample sd (ddof 1).
+- `xs_reversal`: s_t = −(C_t / C_{t−lookback} − 1).
+
+**Calendar and schedule.** Union of all symbols' timestamps. Let m = 12·year + month − 1. A
+decision date is the last calendar bar of a month with m mod k = k − 1 (k = `rebalance_months`;
+k = 3 gives March, June, September, December), excluding the final bar.
+
+**Eligibility and weights.** Eligible on decision date d: a bar on d, a finite score, and (with a
+membership file) membership on d. Sort by score descending, ties by symbol name. Long-only: top N
+get w = f / N (f = gross exposure, `position_fraction`). Long-short: top N get +f / 2N and bottom
+N get −f / 2N. With fewer than N (2N) eligible symbols the portfolio holds cash until the next
+decision; dates before enough scores exist are reported as warm-up.
+
+**Execution.** Orders fill at the open of bar d + 1 (d + 2 for the one-bar delay test). Equity at
+the open E_o = cash + Σ q_i · P_i, with P_i the open, or the last close for a symbol with no bar.
+Target units q*_i = w_i · E_o / (O_i (1 + s)(1 + c)), s = slippage, c = commission, so a buy from
+cash uses exactly the equity before the fixed fee. A fill of Δq pays price O(1 ± s) and fee
+|Δq|·O(1 ± s)·c + F. A symbol with no bar at the fill keeps its units (counted as unfilled).
+Weights drift between rebalances. Equity is marked at each close with the last close carried
+forward.
+
+**End of data.** If a held symbol's data ends before the calendar does, the position becomes cash
+on the next calendar bar at P_last (1 + r), r = the supplied delisting return or 0, without costs.
+The delisting stress test re-runs with r = −30%, −55%, −100% for symbols that end early while held
+and have no supplied r (same published sources as section 12).
+
+**Trades.** A trade is a holding episode of one symbol: it opens when the position leaves zero and
+closes when it returns to zero or changes sign. Gross P&L = −Σ Δq·O over its fills (delisting
+conversion at P_last (1 + r)), slippage = Σ |Δq|·O·s, commission = Σ fees, net = gross − commission
+− slippage. Entry/exit prices are size-weighted fill prices of increasing/decreasing fills;
+entry notional = Σ increasing fill notional; return = net / entry notional. Identity tested: Σ
+per-symbol net P&L (closed episodes + open positions at the last close) = final equity − initial
+capital.
+
+**Diagnostics.**
+- `ranking_signal`: Spearman rank IC on each decision date between s_d and the close-to-close
+  return to the next decision date (delisting return applied if the data ends inside the period),
+  over eligible symbols (≥ 5); at least 6 periods. t = mean / (sd / √n), periods do not overlap.
+  Mean ≤ 0 with a profitable backtest: Moderate; mean ≤ 0 otherwise or t < 2: Low; else no issue.
+- `ranking_breadth`: median eligible symbols on invested dates / positions. < 1.5 Moderate,
+  < 3 Low, else no issue.
+- All per-strategy checks (cost stress by re-simulation, parameter grid with PBO, DSR,
+  walk-forward, one-bar delay, trade concentration, universe history, membership) run on the
+  ranking simulation. Toy checks: `tests/test_ranking.py` (one holding with zero cost; a switch
+  with commission, slippage and a fixed fee, all by hand).
+
+**Limits.** Fractional units, no borrow or financing costs on shorts, no market-impact model beyond
+the indicative square-root estimate, and the universe is the symbols in the file (or index members
+when a membership file is supplied). Up to 500 symbols per file; grids of up to 100 combinations.
+
 ## References
 
 - Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.

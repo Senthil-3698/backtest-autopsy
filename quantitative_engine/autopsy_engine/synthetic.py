@@ -205,6 +205,58 @@ def regime_dependent_returns(seed: int = 9, n: int = 2520) -> pd.DataFrame:
     return pd.DataFrame({"date": _bdays(n).strftime("%Y-%m-%d"), "strategy_return": r.round(6), "benchmark_return": bench.round(6)})
 
 
+RANK_N, RANK_SYMBOLS = 2000, 40
+RANK_JOINERS = {5: 500, 12: 800, 19: 1100, 26: 1300, 33: 1500}  # symbol number -> bar it joins the index
+RANK_DELISTERS = {8: (900, -0.40), 15: (1150, -0.30), 22: (1400, -0.50), 29: (1600, -0.35), 36: (1750, -0.30), 40: (1850, -0.45)}
+
+
+def ranking_universe(seed: int = 61, n: int = RANK_N, n_symbols: int = RANK_SYMBOLS) -> pd.DataFrame:
+    """Long-format OHLCV panel of 40 synthetic stocks (SYN-R01 ...) for a monthly momentum ranking.
+    Stock-specific drift regimes that persist for about 200 bars give a weak, genuine momentum
+    effect. Five stocks rally strongly in the 180 bars before they join the index (see
+    ``ranking_membership``), the way index additions often follow a run-up, and six decline and
+    stop trading with a (synthetic) delisting return on their last bar."""
+    rng = np.random.default_rng(seed)
+    idx = _bdays(n)
+    market = rng.normal(0.0002, 0.007, n)
+    frames = []
+    for k in range(1, n_symbols + 1):
+        state = np.empty(n)
+        st = 1.0 if rng.random() < 0.5 else -1.0
+        for t in range(n):
+            if rng.random() < 1 / 200:
+                st = -st
+            state[t] = st
+        r = market + 0.0005 * state + rng.normal(0, 0.014, n)
+        if k in RANK_JOINERS:
+            j = RANK_JOINERS[k]
+            r[j - 180:j] += 0.0035  # pre-inclusion run-up
+        end = n
+        if k in RANK_DELISTERS:
+            end = RANK_DELISTERS[k][0]
+            r[end - 200:end] -= 0.003
+        f = ohlcv_from_returns(r[:end], rng, start_price=float(rng.uniform(20, 150)), idx=idx[:end])
+        f.insert(1, "symbol", f"SYN-R{k:02d}")
+        f["delisting_return"] = np.nan
+        if k in RANK_DELISTERS:
+            f.loc[f.index[-1], "delisting_return"] = RANK_DELISTERS[k][1]
+        frames.append(f)
+    return pd.concat(frames, ignore_index=True)
+
+
+def ranking_membership(n: int = RANK_N, n_symbols: int = RANK_SYMBOLS) -> pd.DataFrame:
+    """Synthetic point-in-time index history for ``ranking_universe``: 35 stocks are members from the
+    start; five join later (after their run-up); the six that stop trading are removed on the
+    calendar bar after their last bar. Every member is present in the price file."""
+    idx = _bdays(n)
+    rows = []
+    for k in range(1, n_symbols + 1):
+        start = idx[RANK_JOINERS[k]] if k in RANK_JOINERS else idx[0]
+        end = idx[RANK_DELISTERS[k][0]] if k in RANK_DELISTERS else None
+        rows.append({"symbol": f"SYN-R{k:02d}", "date_added": start.strftime("%Y-%m-%d"), "date_removed": end.strftime("%Y-%m-%d") if end is not None else ""})
+    return pd.DataFrame(rows)
+
+
 @dataclass(frozen=True)
 class Sample:
     id: str
@@ -247,6 +299,17 @@ SAMPLES: dict[str, Sample] = {
          "strategy": {"name": "donchian", "params": {"entry": 55, "exit": 20}, "allow_short": True,
                       "param_grid": {"entry": [20, 40, 55, 80], "exit": [10, 20, 30]}}},
         membership=multi_asset_membership,
+    ),
+    "ranking-momentum": Sample(
+        "ranking-momentum", "Synthetic: monthly momentum ranking",
+        "40 synthetic stocks: each month-end, hold the 8 with the best 6-month return (skipping the last month), rebalanced at the next open with 5 bps commission + 5 bps slippage. "
+        "A synthetic point-in-time index file shows five stocks joining only after a strong rally and six leaving when they delist; the audit picks only members on each date. Parameter grid over lookback and portfolio size.",
+        "The momentum in the data is weak: the ranking score barely predicts the next month (rank IC near zero), profit rests on a few large winners and trails buy-and-hold. Letting the same rules pick stocks before they joined the index would flatter the result considerably.",
+        "ohlcv", "synthetic_ranking_momentum_ohlcv.csv", ranking_universe,
+        {"costs": {"commission_bps": 5, "slippage_bps": 5}, "prices_adjusted": True, "universe_includes_delisted": True,
+         "strategy": {"name": "xs_momentum", "params": {"top_n": 8, "rebalance_months": 1, "lookback": 126, "skip": 21},
+                      "param_grid": {"top_n": [4, 8, 12], "lookback": [63, 126, 252]}}},
+        membership=ranking_membership,
     ),
     "leaky-ml-signal": Sample(
         "leaky-ml-signal", "Synthetic: leaky ML signal",
