@@ -1,7 +1,7 @@
 // Typed client for the Backtest Autopsy API (proxied through Next.js at /api).
 
 export type Kind = "trades" | "ohlcv" | "returns" | "signals";
-export type DatasetKind = Kind | "trials";
+export type DatasetKind = Kind | "trials" | "membership";
 export type SeverityKey = "critical" | "high" | "moderate" | "low" | "none_detected" | "unable_to_assess";
 
 export interface Finding {
@@ -103,6 +103,7 @@ export interface AuditResult {
     walk_forward?: Dict | null;
   };
   ml?: MlResult;
+  membership?: MembershipResult;
   overfitting?: { psr: Num; min_track_record_length: Num; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null; trial_grid?: TrialGridResult | null };
   verification?: { metric: string; claimed: Num; recalculated: Num; difference: Num; status: string }[];
   findings: Finding[];
@@ -146,6 +147,7 @@ export interface CvProbe {
 }
 
 export interface MlResult {
+  membership?: MembershipResult;
   panel?: boolean;
   n_symbols?: number;
   n_dates?: number;
@@ -276,6 +278,22 @@ export interface Sample {
   kind: Kind;
   filename: string;
   synthetic: true;
+  has_membership?: boolean;
+}
+
+export interface MembershipReport {
+  rows_received: number; rows_usable: number; rows_excluded: number; issue_counts: Record<string, number>; periods_merged: number;
+  n_symbols: number; n_periods: number; first_start: string; last_change: string; columns: Record<string, string | null>; convention: string;
+}
+
+export interface MembershipResult {
+  file: MembershipReport;
+  note?: string;
+  coverage?: { available: boolean; reason?: string; n_members?: number; n_leavers?: number; n_stayers?: number; coverage_all?: number | null; coverage_leavers?: number | null;
+    coverage_stayers?: number | null; ratio?: number | null; members_never_in_data?: number; leavers_never_in_data?: string[]; stayers_never_in_data?: number };
+  outside?: { available: boolean; reason?: string; what?: string; n?: number; n_outside?: number; share_outside?: number; n_unknown_symbol?: number; unknown_symbols?: string[];
+    top_outside_symbols?: { symbol: string; count: number }[] };
+  skill_members_only?: { rank_ic?: number; p_value?: number | null; n?: number; scope?: string; available?: boolean; reason?: string };
 }
 
 export interface StrategyInfo {
@@ -342,6 +360,11 @@ export const api = {
   deleteDataset: (id: string) => call<void>(`/api/v1/datasets/${id}`, { method: "DELETE" }),
   validate: (id: string, kind: Kind, mapping: Record<string, string | null>, percent?: boolean | null) =>
     call<{ mapping: Record<string, string | null>; report: AuditResult["data_quality"] & { span: { start: string | null; end: string | null } } }>(`/api/v1/datasets/${id}/validate`, json({ kind, mapping, percent })),
+  uploadMembership: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return call<{ dataset: DatasetInfo; report: MembershipReport }>("/api/v1/membership-files", { method: "POST", body: fd });
+  },
   createAnalysis: (body: Dict) => call<AnalysisSummary>("/api/v1/analyses", json(body)),
   analyses: () => call<AnalysisSummary[]>("/api/v1/analyses"),
   analysis: (id: string) => call<AnalysisDetail>(`/api/v1/analyses/${id}`),

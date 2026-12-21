@@ -30,7 +30,7 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [ ] CPCV path distributions for ML signals.
 - [x] Multi-asset portfolio audits (up to 50 symbols, equal-capital sleeves) with survivorship evidence from where each history ends.
 - [x] Delisting returns (optional column on the last bar) applied to open positions; survivorship check uses them.
-- [ ] Point-in-time index membership files for survivorship checks.
+- [x] Point-in-time index membership files: leaver-vs-stayer coverage and universe look-ahead for portfolio and ML-panel audits.
 - [x] Audit comparison view (2 to 4 audits side by side).
 - [x] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
 - [ ] Shared queue (Redis/RQ) for multi-instance scaling.

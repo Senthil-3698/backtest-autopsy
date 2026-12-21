@@ -565,6 +565,7 @@ def check_grid_selection(grid: dict[str, Any]) -> Finding:
 
 MIRROR_RHO = 0.8  # same threshold as ml.MIRROR_RHO (feature treated as mirroring the label)
 KNN_LABEL = "k-NN baseline (k = 20)"
+MIN_LEAVERS_MEMBERSHIP = 3  # same as membership.MIN_LEAVERS
 
 
 def check_ml_skill(sk: dict[str, Any]) -> Finding:
@@ -686,3 +687,60 @@ def check_ml_lookahead() -> Finding:
               "Feature construction code and data-availability timestamps were not supplied; only values per date were.",
               "We can't see when each feature value actually became available, so we can't confirm none used future data. The feature-leakage screen catches only the most blatant cases.",
               {}, "Look-ahead is the most common cause of ML backtests that fail live.")
+
+
+# ------------------------------------------------------------------ point-in-time membership
+
+
+def check_membership_coverage(cov: dict[str, Any]) -> Finding:
+    """Survivorship evidence from a point-in-time membership file: are members that later left the
+    index covered by the data as well as members that stayed?"""
+    title = "Index membership coverage (survivorship)"
+    if not cov.get("available"):
+        return _f("universe_membership", title, "Survivorship", D.BIAS_EXPOSURE, S.UNABLE, cov.get("reason", ""),
+                  "Upload a point-in-time membership file (symbol, date added, date removed) to test the universe for survivorship bias.")
+    cl, cs, r = cov["coverage_leavers"], cov["coverage_stayers"], cov["ratio"]
+    ev = {k: cov[k] for k in ("n_members", "n_leavers", "n_stayers", "coverage_all", "coverage_leavers", "coverage_stayers", "ratio", "members_never_in_data")}
+    def pct(v: float | None) -> str:
+        return "n/a" if v is None else f"{v:.0%}"
+
+    base = (f"{cov['n_members']} symbols were index members during the data's dates: {cov['n_leavers']} left the index before the data ends, "
+            f"{cov['n_stayers']} stayed. The data covers {pct(cl)} of the leavers' member-days and {pct(cs)} of the stayers'"
+            + (f" (ratio {r:.2f})." if r is not None else ".")
+            + (f" Leavers missing entirely: {', '.join(cov['leavers_never_in_data'][:10])}{'…' if len(cov['leavers_never_in_data']) > 10 else ''}." if cov["leavers_never_in_data"] else ""))
+    if cov["n_leavers"] < MIN_LEAVERS_MEMBERSHIP or r is None:
+        return _f("universe_membership", title, "Survivorship", D.BIAS_EXPOSURE, S.UNABLE,
+                  base + f" At least {MIN_LEAVERS_MEMBERSHIP} leavers and some stayer coverage are needed to compare them.",
+                  "Too few stocks left the index during your sample to tell whether the data favours the ones that survived.", ev)
+    sev = S.HIGH if r < 0.5 else S.MODERATE if r < 0.8 else S.LOW if r < 0.95 else S.NONE_DETECTED
+    return _f("universe_membership", title, "Survivorship", D.BIAS_EXPOSURE, sev, base,
+              ("Stocks that later dropped out of the index are under-represented in your data compared with stocks that stayed. "
+               "That is the signature of a universe built from today's survivors, which flatters results."
+               if sev in (S.HIGH, S.MODERATE) else
+               "Stocks that later left the index are represented about as well as those that stayed, as a point-in-time universe should be."),
+              ev, "Survivorship bias typically adds 1 to 4 percentage points a year to equity backtests (Elton, Gruber & Blake 1996).",
+              "Coverage is measured on the dates present in your file and only for symbols the membership file names; it cannot check the membership file itself.")
+
+
+def check_universe_lookahead(out: dict[str, Any]) -> Finding:
+    """Uses of a symbol on dates when it was not an index member (for example before it joined)."""
+    title = "Universe look-ahead (use outside membership)"
+    if not out.get("available"):
+        return _f("universe_lookahead", title, "Look-ahead", D.BIAS_EXPOSURE, S.UNABLE, out.get("reason", ""),
+                  "Upload a point-in-time membership file to check that only index members were used on each date.")
+    sh = out["share_outside"]
+    sev = S.HIGH if sh > 0.05 else S.MODERATE if sh > 0.01 else S.LOW if sh > 0 else S.NONE_DETECTED
+    unknown_share = out["n_unknown_symbol"] / out["n"] if out["n"] else 0.0
+    if sev == S.NONE_DETECTED and unknown_share > 0.2:
+        sev = S.LOW
+    top = ", ".join(f"{d['symbol']} ({d['count']})" for d in out["top_outside_symbols"][:6])
+    return _f("universe_lookahead", title, "Look-ahead", D.BIAS_EXPOSURE, sev,
+              f"{out['n_outside']:,} of {out['n']:,} {out['what']} ({sh:.1%}) use a symbol on a date when it was not an index member"
+              + (f"; most often {top}" if top else "") + ". "
+              + (f"{out['n_unknown_symbol']:,} {out['what']} use symbols the membership file does not mention." if out["n_unknown_symbol"] else ""),
+              ("Some of your data uses stocks on dates when they were not in the index, typically before they were added. "
+               "Index additions often follow strong performance, so this can import future information." if sh > 0 else
+               "Every symbol is used only while it was an index member."),
+              {"share_outside": sh, "n_outside": out["n_outside"], "n": out["n"], "n_unknown_symbol": out["n_unknown_symbol"]},
+              "Stocks are usually added to an index after they have risen; trading them before inclusion uses knowledge of that later decision.",
+              "Assumes the membership file is itself point-in-time and complete for the period.")

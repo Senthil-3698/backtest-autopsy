@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { SampleGrid } from "@/components/SampleRunner";
 import { Button, Card, ErrorBox, KV, Note, Table } from "@/components/ui";
-import { api, type DatasetInfo, type Kind, type Preview, type StrategyInfo, type TrialGridUpload } from "@/lib/api";
+import { api, type DatasetInfo, type Kind, type MembershipReport, type Preview, type StrategyInfo, type TrialGridUpload } from "@/lib/api";
 import { int, num } from "@/lib/format";
 
 type Report = Awaited<ReturnType<typeof api.validate>>["report"];
@@ -97,6 +97,9 @@ export default function NewAutopsy() {
   const [gridErr, setGridErr] = useState<string | null>(null);
   const [selectedTrial, setSelectedTrial] = useState("");
   const [demo, setDemo] = useState(false);
+  const [memUp, setMemUp] = useState<{ dataset: DatasetInfo; report: MembershipReport } | null>(null);
+  const [memBusy, setMemBusy] = useState(false);
+  const [memErr, setMemErr] = useState<string | null>(null);
   const [horizon, setHorizon] = useState("1");
   const [folds, setFolds] = useState("5");
   const isMl = kind === "signals";
@@ -166,6 +169,8 @@ export default function NewAutopsy() {
     setGridUp(null);
     setSelectedTrial("");
     setGridErr(null);
+    setMemUp(null);
+    setMemErr(null);
   };
 
   const missingRequired = preview ? preview.required[kind].filter((f) => !mapping[f]) : [];
@@ -228,6 +233,21 @@ export default function NewAutopsy() {
     }
   };
 
+  const uploadMembership = async (f: File | null) => {
+    setMemUp(null);
+    setMemErr(null);
+    if (!f) return;
+    setMemBusy(true);
+    try {
+      setMemUp(await api.uploadMembership(f));
+    } catch (e) {
+      setMemErr((e as Error).message);
+    } finally {
+      setMemBusy(false);
+    }
+  };
+  const multiSymbol = !!mapping.symbol;
+
   const run = async () => {
     if (!ds) return;
     setBusy(true);
@@ -239,7 +259,8 @@ export default function NewAutopsy() {
         benchId = b.dataset.id;
       }
       const a = await api.createAnalysis({ dataset_id: ds.id, kind, name: name || "Untitled audit", mapping, config, benchmark_dataset_id: benchId,
-        trial_dataset_id: kind !== "ohlcv" && !isMl && gridUp ? gridUp.dataset.id : null });
+        trial_dataset_id: kind !== "ohlcv" && !isMl && gridUp ? gridUp.dataset.id : null,
+        membership_dataset_id: (kind === "ohlcv" || isMl) && multiSymbol && memUp ? memUp.dataset.id : null });
       router.push(`/audits/${a.id}`);
     } catch (e) {
       setErr((e as Error).message);
@@ -384,6 +405,30 @@ export default function NewAutopsy() {
                 <Field label="Periods per year" hint="Blank = infer from timestamps"><input className={inputCls} inputMode="decimal" value={ppy} onChange={(e) => setPpy(e.target.value)} placeholder="auto" /></Field>
                 </>)}
               </div>
+              {(kind === "ohlcv" || isMl) && multiSymbol && (
+                <div className="rounded border border-line p-3">
+                  <div className="text-[13px] font-semibold">Index membership history (optional)</div>
+                  <p className="mt-1 text-[12px] text-muted">
+                    Upload which stocks were in the index or investable universe, and when: one row per membership period with a symbol, the date it was added and, if it left, the date it was removed (blank if still a member).
+                    The audit then checks whether stocks that later left the index are missing from your data (survivorship), and whether any stock was used before it joined (universe look-ahead).
+                  </p>
+                  <div className="mt-3 max-w-md">
+                    <Field label="Membership CSV" hint={memBusy ? "Validating…" : "Columns like symbol, date_added, date_removed"}>
+                      <input type="file" accept=".csv,.tsv,.txt" aria-label="Membership CSV" disabled={memBusy}
+                        className="block w-full text-[12px] text-muted file:mr-2 file:rounded file:border file:border-line file:bg-panel2 file:px-2 file:py-1 file:text-ink"
+                        onChange={(e) => uploadMembership(e.target.files?.[0] ?? null)} />
+                    </Field>
+                  </div>
+                  {memErr && <div className="mt-2"><ErrorBox>{memErr}</ErrorBox></div>}
+                  {memUp && (
+                    <div className="mt-3 text-[12px]">
+                      <KV cols={2} rows={[["Symbols", int(memUp.report.n_symbols)], ["Membership periods", int(memUp.report.n_periods)], ["Rows excluded", int(memUp.report.rows_excluded)], ["Overlapping periods merged", int(memUp.report.periods_merged)]]} />
+                      {Object.entries(memUp.report.issue_counts).map(([k, v]) => <Note key={k}><span className="mt-1 block">• {k.replaceAll("_", " ")}: {int(v)} row(s) excluded</span></Note>)}
+                      <Note><span className="mt-1 block">{memUp.report.convention}</span></Note>
+                    </div>
+                  )}
+                </div>
+              )}
               {isMl && (
                 <Note>
                   Every numeric column you did not map is treated as a feature that was known at its row&apos;s date. The audit cannot verify that; a feature that mirrors the label is flagged.

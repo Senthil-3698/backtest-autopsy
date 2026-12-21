@@ -118,6 +118,8 @@ await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ time
 await page.getByRole("tab", { name: "Strategy Analytics" }).click();
 await page.getByRole("heading", { name: "Portfolio sleeves" }).waitFor();
 await page.getByRole("cell", { name: "SYN-04" }).waitFor();
+await page.getByRole("heading", { name: "Point-in-time index membership" }).waitFor();
+await page.getByText("SYN-11, SYN-12, SYN-13, SYN-14").first().waitFor();
 await page.getByRole("tab", { name: "Bias Diagnostics" }).click();
 await page.getByText("Universe history (survivorship evidence)").first().waitFor();
 await shot("06e-portfolio");

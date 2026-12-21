@@ -408,3 +408,28 @@ def test_ml_panel_sample_runs_with_pdf(client):
     assert ml["panel"] and ml["n_symbols"] == 60 and res["result"]["meta"]["synthetic"] is True
     pdf = client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+
+
+def test_membership_upload_attach_rules_and_sample(client):
+    bad = client.post("/api/v1/membership-files", files={"file": ("m.csv", b"name,value\nA,1\n", "text/csv")})
+    assert bad.status_code == 422
+    good = client.post("/api/v1/membership-files", files={"file": ("m.csv", b"ticker,added,removed\nAAA,2020-01-01,\nBBB,2020-01-01,2021-01-01\n", "text/csv")})
+    assert good.status_code == 201, good.text
+    mid = good.json()["dataset"]["id"]
+    assert good.json()["report"]["n_symbols"] == 2
+    # a membership file cannot be audited alone, and does not apply to trade audits
+    assert client.post("/api/v1/analyses", json={"dataset_id": mid, "kind": "signals"}).status_code == 422
+    t_id = client.post("/api/v1/datasets", files={"file": ("t.csv", TRADES, "text/csv")}).json()["dataset"]["id"]
+    assert client.post("/api/v1/analyses", json={"dataset_id": t_id, "kind": "trades", "membership_dataset_id": mid}).status_code == 422
+    # the multi-asset sample ships with a synthetic membership file
+    samples = {s["id"]: s for s in client.get("/api/v1/samples").json()}
+    assert samples["multi-asset-universe"]["has_membership"] is True
+    assert client.get("/api/v1/samples/multi-asset-universe/membership.csv").status_code == 200
+    r = client.post("/api/v1/samples/multi-asset-universe/run")
+    res = wait(client, r.json()["id"], timeout=180)
+    assert res["status"] == "completed", res
+    sev = {f["check_id"]: f["severity"] for f in res["result"]["findings"]}
+    assert sev["universe_membership"] == "high" and "universe_lookahead" in sev
+    assert client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf").status_code == 200
+    client.cookies.clear()
+    assert client.post("/api/v1/analyses", json={"dataset_id": t_id, "kind": "signals", "membership_dataset_id": mid}).status_code == 404  # another owner's files are invisible

@@ -80,6 +80,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 
 | 2026-12-21 | ML panels: skill = mean per-date rank IC with Newey-West (lag = span − 1) inference; probe folds are whole dates; above 20,000 rows the probe samples whole symbols | Standard factor-research practice; NW handles overlap-induced autocorrelation of IC_t; whole-symbol sampling keeps each asset's overlap structure while bounding the O(n²) k-NN cost |
 
+| 2026-12-21 | Membership survivorship is graded on the leaver/stayer coverage ratio, not raw coverage; intervals are [added, removed) | A strategy may trade a deliberate subset of an index; hindsight selection shows up as leavers under-represented relative to stayers. Half-open intervals match how index providers state effective dates |
+
 ## 4. Current state
 
 - **2026-12-21:** Engine, API, web UI, PDF, sharing, Docker, CI and docs implemented on branch
@@ -90,7 +92,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
   Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
   Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids.
-  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels, then point-in-time index membership (engine 0.6.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

@@ -219,6 +219,35 @@ def _finding_block(f: dict[str, Any]) -> KeepTogether:
     return KeepTogether(parts)
 
 
+def _membership_block(st: list[Any], mem: dict[str, Any] | None) -> None:
+    """Point-in-time membership evidence (portfolio and ML-panel audits)."""
+    if not mem:
+        return
+    st.append(Paragraph("Point-in-time index membership", H2))
+    f = mem.get("file") or {}
+    st.append(Paragraph(f"Membership file: {f.get('n_symbols')} symbols, {f.get('n_periods')} membership periods, {f.get('rows_excluded', 0)} invalid rows excluded, "
+                        f"{f.get('periods_merged', 0)} overlapping periods merged. {_esc(f.get('convention', ''))}", SMALL))
+    if mem.get("note"):
+        st.append(Paragraph(_esc(mem["note"]), BODY))
+        return
+    cov = mem.get("coverage") or {}
+    if cov.get("available"):
+        st.append(_kv([("Members during the data's dates", num(cov.get("n_members"), 0)), ("Left the index (leavers)", num(cov.get("n_leavers"), 0)),
+                       ("Coverage of leavers' member-days", pct(cov.get("coverage_leavers"), 0)), ("Coverage of stayers' member-days", pct(cov.get("coverage_stayers"), 0)),
+                       ("Leaver / stayer coverage ratio", num(cov.get("ratio"), 2)), ("Members never in the data", num(cov.get("members_never_in_data"), 0))]))
+        if cov.get("leavers_never_in_data"):
+            st.append(Paragraph("Leavers missing from the data: " + _esc(", ".join(cov["leavers_never_in_data"][:30])), SMALL))
+    else:
+        st.append(Paragraph(f"Coverage not assessed: {_esc(cov.get('reason', ''))}", BODY))
+    out = mem.get("outside") or {}
+    if out.get("available"):
+        st.append(Paragraph(f"{num(out['n_outside'], 0)} of {num(out['n'], 0)} {_esc(out['what'])} ({pct(out['share_outside'], 1)}) use a symbol on a date when it was not a member; "
+                            f"{num(out['n_unknown_symbol'], 0)} use symbols the membership file does not list.", BODY))
+    sm = mem.get("skill_members_only")
+    if sm and sm.get("rank_ic") is not None:
+        st.append(Paragraph(f"Mean rank IC using index members only: {num(sm['rank_ic'], 3)} over {sm['n']} dates (Newey-West p = {num(sm.get('p_value'), 4)}).", BODY))
+
+
 def _ic_by_year_chart(rows: list[dict[str, Any]]) -> Image | None:
     rows = [r for r in rows if r.get("rank_ic") is not None]
     if not rows:
@@ -271,6 +300,8 @@ def _ml_sections(st: list[Any], result: dict[str, Any], findings: list[dict[str,
     st.append(_kv([(f"Mean label span ({u})", num(ov.get("mean_span"), 1)), (f"Longest span ({u})", num(ov.get("max_span"), 0)), ("Mean concurrency", num(ov.get("mean_concurrency"), 2)),
                    ("Average uniqueness", num(ov.get("average_uniqueness"), 3)), (f"Effective sample size ({u})", num(ov.get("effective_n"), 1)),
                    ("Rows" if not ml.get("panel") else "Dates", num(ml.get("n_rows") if not ml.get("panel") else ml.get("n_dates"), 0))]))
+
+    _membership_block(st, ml.get("membership"))
 
     st.append(Paragraph("7. Train / test comparison", H1))
     sp = ml.get("split") or {}
@@ -379,6 +410,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
                                  + [["none (as supplied)" if r["assumed_return"] is None else pct(r["assumed_return"], 0), r["source"], pct(r["total_return"]), pct(r["cagr"]),
                                      num(r["sharpe"]), pct(r["max_drawdown"])] for r in ds["scenarios"]],
                                  [28 * mm, 62 * mm, 22 * mm, 20 * mm, 16 * mm, 22 * mm]))
+            _membership_block(st, result.get("membership"))
             if pf.get("excluded_symbols"):
                 st.append(Paragraph("Excluded symbols: " + _esc("; ".join(f"{k} ({v})" for k, v in pf["excluded_symbols"].items())), BODY))
     else:

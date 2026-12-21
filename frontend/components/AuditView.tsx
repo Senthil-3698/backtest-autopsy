@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { AuditResult, CvProbe, Finding, SeverityKey, TrialGridResult } from "@/lib/api";
+import type { AuditResult, CvProbe, Finding, MembershipResult, SeverityKey, TrialGridResult } from "@/lib/api";
 import { SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
 import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, IcByYearChart, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
 import { Card, KV, Note, OutcomeBadge, SeverityBadge, Stat, SyntheticBanner, Table } from "./ui";
@@ -207,6 +207,7 @@ function SignalLab({ r }: { r: R }) {
           ["Average uniqueness", num(ov.average_uniqueness, 3)], [`Effective sample size (${u})`, num(ov.effective_n, 1)]]} />
         <Note><span className="mt-2 block">Overlapping labels share the same future returns, so neighbouring {u} are not independent. {ml.panel ? "The panel's significance tests use Newey-West errors with a lag of the longest span minus one." : "Significance tests above use the effective sample size (López de Prado 2018, ch. 4)."}</span></Note>
       </Card>
+      {ml.membership && <MembershipCard m={ml.membership} />}
       <Card title="Train / test comparison">
         {sp.available ? (
           <KV cols={1} rows={[["Train rank IC", num(sp.train_ic, 3)], ["Test rank IC", num(sp.test_ic, 3)], ["Retention (test ÷ train)", num(sp.retention, 2)],
@@ -249,6 +250,40 @@ function SignalLab({ r }: { r: R }) {
   );
 }
 
+function MembershipCard({ m }: { m: MembershipResult }) {
+  const f = m.file;
+  const cov = m.coverage;
+  const out = m.outside;
+  return (
+    <Card title="Point-in-time index membership" subtitle={`${int(f.n_symbols)} symbols, ${int(f.n_periods)} membership periods in your file`} className="lg:col-span-2">
+      {m.note ? <Note>{m.note}</Note> : (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <div className="mb-1 text-[12.5px] font-medium">Survivorship coverage</div>
+            {cov?.available ? (
+              <KV cols={1} rows={[["Members during your data's dates", int(cov.n_members)], ["Left the index (leavers) / stayed", `${int(cov.n_leavers)} / ${int(cov.n_stayers)}`],
+                ["Coverage of leavers' member-days", pct(cov.coverage_leavers, 0)], ["Coverage of stayers' member-days", pct(cov.coverage_stayers, 0)],
+                ["Leaver ÷ stayer coverage", num(cov.ratio, 2)], ["Members never in your data", int(cov.members_never_in_data)]]} />
+            ) : <Note>Not assessed: {cov?.reason}</Note>}
+            {(cov?.leavers_never_in_data?.length ?? 0) > 0 && <Note><span className="mt-2 block">Leavers missing from your data: {cov!.leavers_never_in_data!.join(", ")}.</span></Note>}
+          </div>
+          <div>
+            <div className="mb-1 text-[12.5px] font-medium">Use outside membership</div>
+            {out?.available ? (
+              <>
+                <KV cols={1} rows={[[`${(out.what ?? "").charAt(0).toUpperCase()}${(out.what ?? "").slice(1)} checked`, int(out.n)], ["Outside membership", `${int(out.n_outside)} (${pct(out.share_outside, 1)})`], ["Symbols not in the membership file", int(out.n_unknown_symbol)]]} />
+                {(out.top_outside_symbols?.length ?? 0) > 0 && <Note><span className="mt-2 block">Most often: {out.top_outside_symbols!.map((d) => `${d.symbol} (${d.count})`).join(", ")}.</span></Note>}
+              </>
+            ) : <Note>Not assessed: {out?.reason}</Note>}
+            {m.skill_members_only?.rank_ic != null && <Note><span className="mt-2 block">Mean rank IC using index members only: <b className="num">{num(m.skill_members_only.rank_ic, 3)}</b> (p = {num(m.skill_members_only.p_value, 4)}).</span></Note>}
+          </div>
+        </div>
+      )}
+      <Note><span className="mt-2 block">{f.convention} {f.rows_excluded > 0 ? `${int(f.rows_excluded)} invalid row(s) in the file were excluded. ` : ""}{f.periods_merged > 0 ? `${int(f.periods_merged)} overlapping period(s) were merged.` : ""}</span></Note>
+    </Card>
+  );
+}
+
 function PortfolioCard({ p }: { p: NonNullable<R["portfolio"]> }) {
   const early = p.sleeves.filter((x) => x.ends_early).length;
   const excluded = Object.entries(p.excluded_symbols);
@@ -285,6 +320,7 @@ function Analytics({ r }: { r: R }) {
         </Card>
       )}
       {r.portfolio && <PortfolioCard p={r.portfolio} />}
+      {r.membership && <MembershipCard m={r.membership} />}
       <Card title="Time-series performance" subtitle="From the equity / return series">
         <KV rows={[["Total return", pct(ts.total_return)], ["CAGR", pct(ts.cagr)], ["Arithmetic mean (annualised)", pct(ts.arithmetic_mean_annualized)], ["Geometric mean / period", pct(ts.geometric_mean_period, 4)],
           ["Annualised volatility", pct(ts.annualized_volatility)], ["Sharpe ratio", num(ts.sharpe)], ["Sortino ratio", num(ts.sortino)], ["Calmar ratio", num(ts.calmar)],

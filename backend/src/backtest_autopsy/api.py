@@ -21,12 +21,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from autopsy_engine import ENGINE_VERSION, ingestion, trials, validation
+from autopsy_engine import ENGINE_VERSION, ingestion, membership, trials, validation
 from autopsy_engine.fingerprint import sha256_bytes
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.schemas import AnalysisConfig
 from autopsy_engine.strategies import STRATEGIES
-from autopsy_engine.synthetic import SAMPLES, sample_csv
+from autopsy_engine.synthetic import SAMPLES, sample_csv, sample_membership_csv
 
 from backtest_autopsy import __version__
 from backtest_autopsy.config import Settings, get_settings
@@ -280,6 +280,29 @@ async def upload_trial_grid(file: UploadFile = File(...), owner_h: str = Depends
     return {"dataset": _dataset_out(ds), "summary": tm.summary(), "report": tm.report.to_dict(), "all_variants": [str(c) for c in tm.returns.columns]}
 
 
+@app.post("/api/v1/membership-files", status_code=201)
+async def upload_membership(file: UploadFile = File(...), owner_h: str = Depends(owner)) -> dict[str, Any]:
+    """Upload a point-in-time index membership history (symbol, date added, date removed)."""
+    _no_uploads_in_demo()
+    max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
+    raw = await file.read(max_bytes + 1)
+    check_upload(file.filename, file.content_type, raw, max_bytes)
+    try:
+        mem = membership.parse_membership(raw)
+    except membership.MembershipError as e:
+        raise HTTPException(422, str(e)) from e
+    ds_id = new_id()
+    key = f"{ds_id}.csv"
+    state.storage.put(key, raw)
+    ds = Dataset(id=ds_id, owner_hash=owner_h, display_name=safe_display_name(file.filename), kind="membership", sha256=sha256_bytes(raw), size_bytes=len(raw),
+                 n_rows=mem.report["rows_received"], n_columns=3, storage_path=key, expires_at=utcnow() + timedelta(days=state.settings.retention_days))
+    with state.db.Session() as s:
+        s.add(ds)
+        s.add(AuditLog(owner_hash=owner_h, action="membership_uploaded", object_id=ds_id, detail=f"{len(raw)} bytes, {mem.report['n_symbols']} symbols"))
+        s.commit()
+    return {"dataset": _dataset_out(ds), "report": mem.report}
+
+
 class ValidateRequest(BaseModel):
     kind: Literal["trades", "ohlcv", "returns", "signals"]
     mapping: dict[str, str | None] = Field(default_factory=dict)
@@ -294,6 +317,8 @@ def validate_dataset(ds_id: str, body: ValidateRequest, owner_h: str = Depends(o
             raise HTTPException(410, "The raw file has been deleted under the retention policy.")
         if ds.kind == "trials":
             raise HTTPException(422, "Trial grids are validated when uploaded; attach them to an audit with trial_dataset_id.")
+        if ds.kind == "membership":
+            raise HTTPException(422, "Membership files are validated when uploaded; attach them to an audit with membership_dataset_id.")
         raw = _read(ds)
     try:
         ing = ingestion.ingest(raw, body.kind)
@@ -342,6 +367,7 @@ class AnalysisRequest(BaseModel):
     config: AnalysisConfig = Field(default_factory=AnalysisConfig)
     benchmark_dataset_id: str | None = None
     trial_dataset_id: str | None = None
+    membership_dataset_id: str | None = None
     percent: bool | None = None
 
 
@@ -359,6 +385,16 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Anal
             raise HTTPException(403, DEMO_UPLOAD_MESSAGE)
         if ds.kind == "trials":
             raise HTTPException(422, "A trial grid cannot be audited on its own; attach it to a trade or returns audit with trial_dataset_id.")
+        if ds.kind == "membership":
+            raise HTTPException(422, "A membership file cannot be audited on its own; attach it to a multi-symbol OHLCV or ML-signal audit with membership_dataset_id.")
+        if body.membership_dataset_id:
+            if body.kind not in ("ohlcv", "signals"):
+                raise HTTPException(422, "A membership file applies to multi-symbol OHLCV audits and ML-signal panels.")
+            mds = _get_dataset(s, body.membership_dataset_id, owner_h)
+            if mds.kind != "membership":
+                raise HTTPException(422, "membership_dataset_id must refer to an uploaded membership file.")
+            if not mds.storage_path:
+                raise HTTPException(410, "The membership file has been deleted under the retention policy.")
         if not ds.storage_path:
             raise HTTPException(410, "The raw file has been deleted under the retention policy.")
         if body.benchmark_dataset_id:
@@ -517,7 +553,15 @@ def shared_pdf(token: str) -> Response:
 
 @app.get("/api/v1/samples")
 def list_samples() -> list[dict[str, Any]]:
-    return [{"id": s.id, "title": s.title, "description": s.description, "expected_story": s.expected_story, "kind": s.kind, "filename": s.filename, "synthetic": True} for s in SAMPLES.values()]
+    return [{"id": s.id, "title": s.title, "description": s.description, "expected_story": s.expected_story, "kind": s.kind, "filename": s.filename, "synthetic": True, "has_membership": s.membership is not None} for s in SAMPLES.values()]
+
+
+@app.get("/api/v1/samples/{sid}/membership.csv")
+def sample_membership_file(sid: str) -> Response:
+    raw = sample_membership_csv(sid) if sid in SAMPLES else None
+    if raw is None:
+        raise HTTPException(404, "This sample has no membership file.")
+    return Response(raw, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{SAMPLES[sid].filename.replace(".csv", "_membership.csv")}"'})
 
 
 @app.get("/api/v1/samples/{sid}/csv")
@@ -533,7 +577,18 @@ def run_sample(sid: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
         raise HTTPException(404, "Unknown sample.")
     smp = SAMPLES[sid]
     ds, _ = _store(owner_h, smp.filename, sample_csv(sid), smp.kind, synthetic=True)
-    body = AnalysisRequest(dataset_id=ds.id, kind=smp.kind, name=smp.title, config=AnalysisConfig.model_validate(smp.config))  # type: ignore[arg-type]
+    mem_id = None
+    mraw = sample_membership_csv(sid)
+    if mraw is not None:
+        mem_id = new_id()
+        key = f"{mem_id}.csv"
+        state.storage.put(key, mraw)
+        mds = Dataset(id=mem_id, owner_hash=owner_h, display_name=smp.filename.replace(".csv", "_membership.csv"), kind="membership", sha256=sha256_bytes(mraw), size_bytes=len(mraw),
+                      n_rows=mraw.count(b"\n") - 1, n_columns=3, storage_path=key, synthetic=True, expires_at=utcnow() + timedelta(days=state.settings.retention_days))
+        with state.db.Session() as s:
+            s.add(mds)
+            s.commit()
+    body = AnalysisRequest(dataset_id=ds.id, kind=smp.kind, name=smp.title, config=AnalysisConfig.model_validate(smp.config), membership_dataset_id=mem_id)  # type: ignore[arg-type]
     return summarize(_queue(owner_h, body, synthetic=True))
 
 

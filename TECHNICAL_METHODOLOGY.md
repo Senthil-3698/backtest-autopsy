@@ -359,12 +359,42 @@ excluded and reported, at most 5,000 symbols.
   above 0.1, and i.i.d. features with span 1 give less than 0.05.
 - **Feature screen.** Mean per-date rank correlation of each feature with the label.
 
+## 14. Point-in-time index membership (`membership.py`)
+
+**Input.** An optional companion file with one row per membership period: symbol, date added and,
+if it left, date removed. Column names are matched by common synonyms. A symbol is a member on
+dates in [added, removed). A blank removal date means it is still a member. Rows with no symbol, an
+invalid date, or a removal on or before the addition are excluded and counted. Overlapping or
+touching periods of one symbol are merged and counted. The file applies to multi-symbol OHLCV
+audits and ML-signal panels; for other workflows it is ignored with a warning.
+
+**Coverage** (`universe_membership`, survivorship). Calendar = the dates present in the user's
+data. For each member, member-days = calendar dates inside its periods; covered days = those on
+which the data has a row for that symbol. A *leaver* is a member removed on or before the last
+calendar date and not a member at the end. Coverage of a group = Σ covered / Σ member-days.
+Ratio = coverage(leavers) / coverage(stayers). Grading: ratio < 0.5 High, < 0.8 Moderate,
+< 0.95 Low, else no issue detected. "Unable to assess" is used when fewer than 3 leavers exist or
+when stayers have no coverage. Toy check: stayer covered on 10 of 10 days, leaver a member for 4
+days and present on 2 → ratio 0.5.
+The ratio rather than raw coverage is graded because a strategy may legitimately trade a subset
+of an index; a subset chosen with hindsight under-represents leavers.
+
+**Universe look-ahead** (`universe_lookahead`). Share of uses outside membership: trade entries
+(portfolio audits) or rows (ML panels) whose symbol was not a member on that date. > 5% High,
+> 1% Moderate, > 0 Low, else no issue detected, raised to Low if more than 20% of uses are of
+symbols absent from the membership file. For ML panels with uses outside membership, the mean
+per-date IC is recomputed on member rows only and shown beside the headline.
+
+**Limits.** The membership file is taken as point-in-time and complete; nothing can verify that.
+Coverage is measured only on dates present in the data.
+
 ## References
 
 - Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.
 - Bailey, D. & López de Prado, M. (2014). The Deflated Sharpe Ratio. *Journal of Portfolio Management*.
 - Bailey, Borwein, López de Prado & Zhu (2014). The Probability of Backtest Overfitting. *Journal of Computational Finance*.
 - López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley (ch. 4 sample uniqueness, ch. 7 purged cross-validation).
+- Elton, E., Gruber, M. & Blake, C. (1996). Survivorship Bias and Mutual Fund Performance. *Review of Financial Studies*.
 - Shumway, T. (1997). The Delisting Bias in CRSP Data. *Journal of Finance*.
 - Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data and Its Implications for the Size Effect. *Journal of Finance*.
 - Politis, D. & Romano, J. (1994). The Stationary Bootstrap. *JASA*.

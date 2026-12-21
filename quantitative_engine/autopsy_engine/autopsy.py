@@ -386,7 +386,7 @@ def _grid_points(name: str, grid: dict[str, list[float]], base: dict[str, float]
 
 
 def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
-                       benchmark: pd.Series | None = None) -> dict[str, Any]:
+                       benchmark: pd.Series | None = None, members: Any = None) -> dict[str, Any]:
     if cfg.strategy is None:
         raise ValueError("strategy configuration is required for the OHLCV workflow")
     sc = cfg.strategy
@@ -576,6 +576,17 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         bias.check_pbo(pbo, result["overfitting"]["pbo_reason"] or ""),
         bias.check_param_stability(ps),
     ] + ([bias.check_universe_history(sleeves, cfg.universe_includes_delisted, result["portfolio"]["delisting_stress"])] if panel is not None else [])
+    if members is not None and panel is not None:
+        from autopsy_engine import membership as mship
+
+        cov = mship.coverage(members, bars["symbol"].to_numpy(), bars.index.to_numpy(), panel.calendar)
+        t = sim.trades
+        entries = mship.outside_membership(members, t["symbol"].to_numpy() if len(t) else np.array([], dtype=object),
+                                       pd.DatetimeIndex(t["entry_time"]).to_numpy() if len(t) else np.array([], dtype="datetime64[ns]"), "trade entries")
+        result["membership"] = {"file": members.report, "coverage": cov, "outside": entries}
+        findings += [bias.check_membership_coverage(cov), bias.check_universe_lookahead(entries)]
+    elif members is not None:
+        result["membership"] = {"file": members.report, "note": "A membership file applies to multi-symbol files only; this file has one symbol."}
     ch = _charts(returns, sim.equity, cfg, ppy, bench)
     ch["benchmark_label"] = "Buy & hold" if benchmark is None else "Benchmark"
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in scen if r["extra_bps_per_side"] is not None]
@@ -598,7 +609,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
 
 # ------------------------------------------------------------------ Workflow D: ML signals
 
-def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None) -> dict[str, Any]:
+def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None, members: Any = None) -> dict[str, Any]:
     """Audit model predictions against realised labels, and the feature set for leakage. A file
     with a symbol column is a cross-sectional panel (one row per date and symbol)."""
     from autopsy_engine import ml, ml_panel
@@ -672,6 +683,22 @@ def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fing
         bias.check_ml_feature_leakage(screen),
         bias.check_ml_lookahead(),
     ]
+    if members is not None and panel:
+        from autopsy_engine import membership as mship
+
+        syms = df["symbol"].to_numpy()
+        cov = mship.coverage(members, syms, idx, dates)
+        outside = mship.outside_membership(members, syms, idx, "rows")
+        mem: dict[str, Any] = {"file": members.report, "coverage": cov, "outside": outside}
+        if outside.get("n_outside") and sk.get("available"):
+            keep = members.is_member(syms, idx)
+            sub = ml_panel.panel_skill(df[keep], ov["average_uniqueness"], ov["max_span"], cfg.n_simulations, cfg.seed)
+            mem["skill_members_only"] = ({"rank_ic": sub["rank_ic"], "p_value": sub["p_value"], "n": sub["n"], "scope": sub["scope"]}
+                                         if sub.get("available") else {"available": False, "reason": sub.get("reason")})
+        result["ml"]["membership"] = mem
+        findings += [bias.check_membership_coverage(cov), bias.check_universe_lookahead(outside)]
+    elif members is not None:
+        result["ml"]["membership"] = {"file": members.report, "note": "A membership file applies to cross-sectional panels (files with a symbol column) only."}
     result["charts"] = {"ic_by_year": sk.get("by_year", []) if sk.get("available") else []}
     if panel and sk.get("available"):
         series = sk.pop("ic_series")
@@ -690,11 +717,13 @@ def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fing
 # ------------------------------------------------------------------ pipeline from raw bytes
 
 def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | None, config: dict[str, Any] | AnalysisConfig,
-                 benchmark_raw: bytes | None = None, trials_raw: bytes | None = None) -> dict[str, Any]:
+                 benchmark_raw: bytes | None = None, trials_raw: bytes | None = None, membership_raw: bytes | None = None) -> dict[str, Any]:
     """Ingest, validate and audit one uploaded file. ``mapping`` overrides the auto-mapping.
 
     ``trials_raw``: optional trial-grid CSV (see ``trials.py``) for PBO / DSR on trade and
     returns audits. Ignored for OHLCV audits, which build their own grid by re-simulation.
+    ``membership_raw``: optional point-in-time membership file (see ``membership.py``) for
+    multi-symbol OHLCV audits and ML-signal panels.
     """
     from autopsy_engine import ingestion, validation
     from autopsy_engine.fingerprint import sha256_bytes
@@ -716,15 +745,22 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
     elif trials_raw:
         ing.warnings.append(f"A trial-grid file was supplied but is not used for {ing.kind} audits"
                             + (" (the grid is rebuilt by re-simulation)." if ing.kind == "ohlcv" else "."))
+    members = None
+    if membership_raw and ing.kind in ("ohlcv", "signals"):
+        from autopsy_engine import membership
+
+        members = membership.parse_membership(membership_raw)
+    elif membership_raw:
+        ing.warnings.append(f"A membership file was supplied but is not used for {ing.kind} audits.")
     if ing.kind == "trades":
         clean, rep = validation.validate_trades(ing.frame, m)
         out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid)
     elif ing.kind == "ohlcv":
         clean, rep = validation.validate_ohlcv(ing.frame, m)
-        out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench)
+        out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, members=members)
     elif ing.kind == "signals":
         clean, rep = validation.validate_signals(ing.frame, m)
-        out = run_ml_audit(clean, rep.to_dict(), cfg, fp)
+        out = run_ml_audit(clean, rep.to_dict(), cfg, fp, members=members)
     else:
         clean, rep = validation.validate_returns(ing.frame, m)
         if bench is not None:

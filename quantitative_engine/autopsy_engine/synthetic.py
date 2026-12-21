@@ -86,6 +86,24 @@ def multi_asset_universe(seed: int = 31, n: int = 2000, n_symbols: int = 10) -> 
     return pd.concat(frames, ignore_index=True)
 
 
+def multi_asset_membership(n: int = 2000, n_symbols: int = 10) -> pd.DataFrame:
+    """Synthetic point-in-time index history for the multi-asset sample. The index has 14 members
+    over the period: the 10 symbols in the price file, of which SYN-04 and SYN-08 are removed when
+    their data ends and SYN-10 only joins after 400 bars, plus SYN-11 to SYN-14, which leave the
+    index part-way through and are missing from the price file, as they would be from a universe
+    built from today's survivors."""
+    idx = _bdays(n)
+    rows = []
+    ends = {4: int(n * 0.6), 8: int(n * 0.75)}
+    for k in range(1, n_symbols + 1):
+        start = idx[400] if k == 10 else idx[0]
+        end = idx[ends[k]] if k in ends else None
+        rows.append({"symbol": f"SYN-{k:02d}", "date_added": start.strftime("%Y-%m-%d"), "date_removed": end.strftime("%Y-%m-%d") if end is not None else ""})
+    for k, frac in zip(range(11, 15), (0.3, 0.45, 0.55, 0.7)):
+        rows.append({"symbol": f"SYN-{k:02d}", "date_added": idx[0].strftime("%Y-%m-%d"), "date_removed": idx[int(n * frac)].strftime("%Y-%m-%d")})
+    return pd.DataFrame(rows)
+
+
 def leaky_ml_signals(seed: int = 41, n: int = 2000, horizon: int = 10) -> pd.DataFrame:
     """Daily rows of a synthetic ML signal with 10-day forward-return labels (overlapping, with a
     label-end column), two legitimate features, one feature that accidentally uses the next 8 days
@@ -197,6 +215,7 @@ class Sample:
     filename: str
     build: Callable[[], pd.DataFrame]
     config: dict[str, Any]
+    membership: Callable[[], pd.DataFrame] | None = None  # optional point-in-time index membership file
 
 
 SAMPLES: dict[str, Sample] = {
@@ -220,12 +239,14 @@ SAMPLES: dict[str, Sample] = {
     ),
     "multi-asset-universe": Sample(
         "multi-asset-universe", "Synthetic: multi-asset trend portfolio",
-        "Donchian breakout on 10 synthetic stocks as an equal-capital portfolio; two stocks stop trading part-way through with a delisting return, as delisted members would. 5 bps commission + 5 bps slippage per side, with a parameter grid.",
-        "Delisting returns are applied (the strategy was short both dropped stocks, so they add profit); profit depends on a few large moves, which the audit flags.",
+        "Donchian breakout on 10 synthetic stocks as an equal-capital portfolio; two stocks stop trading part-way through with a delisting return, as delisted members would. "
+        "A synthetic index membership file shows 4 more members that left the index and are missing from the prices, and one stock traded before it joined. 5 bps commission + 5 bps slippage per side, with a parameter grid.",
+        "Delisting returns are applied (the strategy was short both dropped stocks, so they add profit); profit depends on a few large moves; and the membership file exposes the missing leavers and trades before index inclusion.",
         "ohlcv", "synthetic_multi_asset_universe_ohlcv.csv", multi_asset_universe,
         {"costs": {"commission_bps": 5, "slippage_bps": 5}, "prices_adjusted": True, "universe_includes_delisted": True,
          "strategy": {"name": "donchian", "params": {"entry": 55, "exit": 20}, "allow_short": True,
                       "param_grid": {"entry": [20, 40, 55, 80], "exit": [10, 20, 30]}}},
+        membership=multi_asset_membership,
     ),
     "leaky-ml-signal": Sample(
         "leaky-ml-signal", "Synthetic: leaky ML signal",
@@ -269,4 +290,13 @@ def sample_csv(sample_id: str) -> bytes:
     s = SAMPLES[sample_id]
     buf = io.StringIO()
     s.build().to_csv(buf, index=False)
+    return buf.getvalue().encode()
+
+
+def sample_membership_csv(sample_id: str) -> bytes | None:
+    s = SAMPLES[sample_id]
+    if s.membership is None:
+        return None
+    buf = io.StringIO()
+    s.membership().to_csv(buf, index=False)
     return buf.getvalue().encode()

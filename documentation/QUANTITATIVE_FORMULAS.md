@@ -125,6 +125,14 @@ union of holding intervals / total span (`exposure_fraction`).
 - Probe: date-blocked purged folds, label demeaned per date, score = mean per-date IC; whole-symbol
   subsample up to 20,000 rows (`probe_sample`).
 
+## Index membership — `membership.py`
+
+- Member on [added, removed); periods merged per symbol (`parse_membership`, `Membership.is_member`).
+- Coverage(group) = Σ covered member-days / Σ member-days on the data's calendar; ratio =
+  coverage(leavers) / coverage(stayers) (`coverage`).
+- Share outside = uses (trade entries or rows) by known symbols on non-member dates / all uses
+  (`outside_membership`).
+
 ## Simulator — `strategies/simulator.py`
 
 Target from bar $t$ close, fill at bar $t+1$ open with price $O_{t+1}(1 \pm s)$; commission

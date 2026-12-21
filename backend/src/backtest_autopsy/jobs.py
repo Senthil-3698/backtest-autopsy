@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
-from autopsy_engine import ingestion, trials, validation
+from autopsy_engine import ingestion, membership, trials, validation
 from autopsy_engine.autopsy import run_ml_audit, run_returns_audit, run_strategy_audit, run_trade_audit
 from autopsy_engine.schemas import AnalysisConfig
 
@@ -57,6 +57,10 @@ class JobRunner:
                 if req.get("trial_dataset_id") and (trial_ds is None or not trial_ds.storage_path):
                     raise JobInputError("The attached trial grid is no longer available (deleted or expired).")
                 trial_key = trial_ds.storage_path if trial_ds else None
+                mem_ds = s.get(Dataset, req["membership_dataset_id"]) if req.get("membership_dataset_id") else None
+                if req.get("membership_dataset_id") and (mem_ds is None or not mem_ds.storage_path):
+                    raise JobInputError("The attached membership file is no longer available (deleted or expired).")
+                mem_key = mem_ds.storage_path if mem_ds else None
             self._stage(analysis_id, "reading file", 0.1)
             raw = self.storage.get(key)
             cfg = AnalysisConfig.model_validate(req.get("config") or {})
@@ -71,6 +75,10 @@ class JobRunner:
             if trial_key:
                 self._stage(analysis_id, "validating trial grid", 0.2)
                 grid = trials.parse_trial_matrix(self.storage.get(trial_key))
+            members = None
+            if mem_key:
+                self._stage(analysis_id, "reading index membership", 0.22)
+                members = membership.parse_membership(self.storage.get(mem_key))
             self._stage(analysis_id, "validating data", 0.25)
             if kind == "trades":
                 clean, rep = validation.validate_trades(ing.frame, mapping)
@@ -79,11 +87,11 @@ class JobRunner:
             elif kind == "ohlcv":
                 clean, rep = validation.validate_ohlcv(ing.frame, mapping)
                 self._stage(analysis_id, "simulating strategy and parameter grid", 0.45)
-                out = run_strategy_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench)
+                out = run_strategy_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench, members=members)
             elif kind == "signals":
                 clean, rep = validation.validate_signals(ing.frame, mapping)
                 self._stage(analysis_id, "measuring skill and probing for leakage", 0.45)
-                out = run_ml_audit(clean, rep.to_dict(), cfg, sha)
+                out = run_ml_audit(clean, rep.to_dict(), cfg, sha, members=members)
             else:
                 clean, rep = validation.validate_returns(ing.frame, mapping, req.get("percent"))
                 if bench is not None:
