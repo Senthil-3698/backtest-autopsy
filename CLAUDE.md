@@ -18,19 +18,16 @@ probability of future returns.
 
 ```
 backtest-autopsy/
-├── CLAUDE.md                  # this file: rules for agents working in the repo
-├── MEMORY.md                  # durable project memory: decisions, state, context
-├── ROADMAP.md                 # phased plan and backlog
-├── DEVELOPMENT_STATUS.md      # what is done / in progress / broken, test results
-├── ARCHITECTURE.md            # system design, module boundaries, data flow
-├── TECHNICAL_METHODOLOGY.md   # formulas, statistical methods, assumptions
-├── SECURITY.md                # threat model, controls, privacy & retention
-├── frontend/                  # Next.js + React + TypeScript + Tailwind UI
-├── backend/                   # FastAPI service: API, jobs, persistence, reports
-├── quantitative_engine/       # pure-Python analytics package (no web dependencies)
-├── tests/                     # cross-cutting integration, e2e, validation fixtures
-├── documentation/             # user/API docs, formula reference, guides
-└── deployment/                # Docker, compose, CI, environment templates
+├── CLAUDE.md · MEMORY.md · DEVELOPMENT_STATUS.md · ROADMAP.md
+├── ARCHITECTURE.md · TECHNICAL_METHODOLOGY.md · SECURITY.md · CONTRIBUTING.md
+├── quantitative_engine/       # package `autopsy_engine`: pure-Python analytics + tests/
+├── backend/                   # package `backtest_autopsy`: FastAPI, jobs, DB, PDF + tests/
+├── frontend/                  # Next.js 16 + React 19 + TypeScript + Tailwind 4 + Recharts
+├── tests/e2e/                 # Playwright smoke test of the full journey
+├── documentation/             # formulas, API, deployment, testing guides
+├── deployment/                # deployment notes (Dockerfiles and compose live at the root)
+├── Dockerfile · compose.yaml · .env.example
+└── .github/workflows/ci.yml
 ```
 
 ## Non-negotiable rules
@@ -56,7 +53,7 @@ backtest-autopsy/
 
 ## Engineering conventions
 
-- Python ≥ 3.11, type hints everywhere, `mypy --strict` target for `quantitative_engine`.
+- Python ≥ 3.11, type hints everywhere (`mypy --strict` is a target, not yet enforced in CI).
 - `quantitative_engine` is importable and testable without FastAPI, a database or a network.
 - Deterministic analytics: every stochastic routine takes an explicit `seed`; seeds are stored in
   the analysis configuration and printed in the report.

@@ -1,0 +1,250 @@
+// Typed client for the Backtest Autopsy API (proxied through Next.js at /api).
+
+export type Kind = "trades" | "ohlcv" | "returns";
+export type SeverityKey = "critical" | "high" | "moderate" | "low" | "none_detected" | "unable_to_assess";
+
+export interface Finding {
+  check_id: string;
+  title: string;
+  category: string;
+  dimension: string;
+  severity: SeverityKey;
+  severity_label: string;
+  technical: string;
+  plain_english: string;
+  evidence: Record<string, unknown>;
+  significance: string;
+  limitations: string;
+}
+
+export interface Point {
+  t: string;
+  v: number | null;
+}
+
+export interface Hist {
+  counts: number[];
+  edges: number[];
+}
+
+export interface Dimension {
+  dimension: string;
+  label: string;
+  score: number | null;
+  checks: number;
+  assessed: number;
+  coverage: number;
+  worst: SeverityKey | null;
+}
+
+export interface Scores {
+  dimensions: Dimension[];
+  composite: number | null;
+  coverage: number;
+  outcome_label: string;
+  outcome_reason: string;
+  counts: Record<SeverityKey, number>;
+  methodology: string;
+}
+
+export type Num = number | null | undefined;
+export type Dict = Record<string, unknown>;
+
+export interface AuditResult {
+  meta: {
+    engine_version: string;
+    workflow: string;
+    verification_level: string;
+    generated_at: string;
+    dataset_fingerprint_sha256: string | null;
+    config_hash_sha256: string;
+    config: Dict;
+    seed: number;
+    disclaimer: string;
+    analysis_id?: string;
+    synthetic?: boolean;
+    dataset_name?: string;
+    column_mapping?: Record<string, string | null>;
+  };
+  data_quality: {
+    kind: string;
+    rows_received: number;
+    rows_usable: number;
+    rows_excluded: number;
+    issue_counts: Record<string, number>;
+    issues: { row: number | null; field: string | null; code: string; message: string; blocking: boolean }[];
+    issues_truncated: boolean;
+    missing_by_field: Record<string, number>;
+    derived_fields: string[];
+    assumptions: string[];
+    score: number;
+  };
+  performance?: { basis: string; initial_capital: number; timeseries: Record<string, Num | string | boolean>; trades: Record<string, Num> | null; buy_and_hold?: Record<string, Num> };
+  strategy?: { name: string; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[] };
+  risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string };
+  costs?: { available: boolean; reason?: string; mode?: string; scenarios?: Record<string, Num | string>[]; break_even_extra_bps_per_side?: Num; assumption?: string; square_root_impact_bps_median?: number; square_root_impact_bps_p95?: number; impact_note?: string };
+  robustness?: {
+    subperiods?: Record<string, Num | string>[];
+    split_sample?: Dict;
+    regimes?: { available: boolean; reason?: string; volatility_regimes?: Record<string, Num | string>[]; trend_regimes?: Record<string, Num | string>[] };
+    rolling_consistency?: Record<string, Num | boolean>;
+    bootstrap_sharpe?: Record<string, Num | boolean | string>;
+    monte_carlo?: Dict;
+    price_perturbation?: Dict;
+    execution_delay?: Record<string, Num>;
+    parameter_grid?: { available: boolean; reason?: string; n_variants?: number; varying_params?: string[]; results?: Record<string, Num | string>[]; heatmap?: { x: string; y: string | null; cells: { x: number; y: number | null; sharpe: number | null }[] } };
+    parameter_stability?: Dict | null;
+    walk_forward?: Dict | null;
+  };
+  overfitting?: { psr: Num; min_track_record_length: Num; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null };
+  verification?: { metric: string; claimed: Num; recalculated: Num; difference: Num; status: string }[];
+  findings: Finding[];
+  scores: Scores;
+  unable_to_assess: { check_id: string; title: string; reason: string }[];
+  limitations: string[];
+  charts: {
+    equity?: Point[];
+    benchmark_equity?: Point[];
+    benchmark_label?: string;
+    drawdown?: Point[];
+    rolling_sharpe?: Point[];
+    rolling_volatility?: Point[];
+    return_histogram?: Hist;
+    trade_pnl_histogram?: Hist;
+    monthly_returns?: { year: number; month: number; return: number }[];
+    cost_curve?: { bps: number; net_profit: Num; sharpe: Num; cagr: Num }[];
+    walk_forward?: { fold: number; is_sharpe: number; oos_sharpe: number }[];
+    pbo_lambda_histogram?: Hist;
+  };
+}
+
+export interface AnalysisSummary {
+  id: string;
+  name: string;
+  workflow: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  outcome_label: string | null;
+  composite_score: number | null;
+  coverage: number | null;
+  n_concerns: number | null;
+  data_quality_score: number | null;
+  created_at: string;
+  finished_at: string | null;
+  error: string | null;
+  dataset_id: string;
+  synthetic: boolean;
+}
+
+export interface AnalysisDetail extends AnalysisSummary {
+  result: AuditResult | null;
+  request: Dict;
+}
+
+export interface Preview {
+  columns: string[];
+  rows: Record<string, string>[];
+  n_rows: number;
+  detected_kind: Kind;
+  kind_scores: Record<Kind, number>;
+  mapping: Record<string, string | null>;
+  confidence: Record<string, number>;
+  fields: Record<Kind, string[]>;
+  required: Record<Kind, string[]>;
+  delimiter: string;
+  encoding: string;
+  warnings: string[];
+}
+
+export interface DatasetInfo {
+  id: string;
+  name: string;
+  kind: Kind;
+  sha256: string;
+  size_bytes: number;
+  n_rows: number;
+  n_columns: number;
+  synthetic: boolean;
+  created_at: string;
+  expires_at: string;
+  file_available: boolean;
+}
+
+export interface Sample {
+  id: string;
+  title: string;
+  description: string;
+  expected_story: string;
+  kind: Kind;
+  filename: string;
+  synthetic: true;
+}
+
+export interface StrategyInfo {
+  name: string;
+  description: string;
+  defaults: Record<string, number>;
+  integer_params: string[];
+}
+
+export interface Stats {
+  total_audits: number;
+  completed_audits: number;
+  datasets: number;
+  strategies_analyzed: number;
+  average_data_quality: number | null;
+  major_findings: number;
+  outcomes: Record<string, number>;
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { credentials: "same-origin", ...init });
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try {
+      const j = await res.json();
+      if (typeof j.detail === "string") msg = j.detail;
+      else if (Array.isArray(j.detail)) msg = j.detail.map((d: { loc?: string[]; msg: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg}`).join("; ");
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, msg);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export const api = {
+  meta: () => call<{ max_upload_mb: number; max_rows: number; retention_days: number; result_retention_days: number; processing: string; engine_version: string }>("/api/v1/meta"),
+  stats: () => call<Stats>("/api/v1/stats"),
+  samples: () => call<Sample[]>("/api/v1/samples"),
+  runSample: (id: string) => call<AnalysisSummary>(`/api/v1/samples/${id}/run`, { method: "POST" }),
+  strategies: () => call<StrategyInfo[]>("/api/v1/strategies"),
+  upload: (file: File, kind?: Kind) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (kind) fd.append("kind", kind);
+    return call<{ dataset: DatasetInfo; preview: Preview }>("/api/v1/datasets", { method: "POST", body: fd });
+  },
+  datasets: () => call<DatasetInfo[]>("/api/v1/datasets"),
+  deleteDataset: (id: string) => call<void>(`/api/v1/datasets/${id}`, { method: "DELETE" }),
+  validate: (id: string, kind: Kind, mapping: Record<string, string | null>, percent?: boolean | null) =>
+    call<{ mapping: Record<string, string | null>; report: AuditResult["data_quality"] & { span: { start: string | null; end: string | null } } }>(`/api/v1/datasets/${id}/validate`, json({ kind, mapping, percent })),
+  createAnalysis: (body: Dict) => call<AnalysisSummary>("/api/v1/analyses", json(body)),
+  analyses: () => call<AnalysisSummary[]>("/api/v1/analyses"),
+  analysis: (id: string) => call<AnalysisDetail>(`/api/v1/analyses/${id}`),
+  deleteAnalysis: (id: string) => call<void>(`/api/v1/analyses/${id}`, { method: "DELETE" }),
+  share: (id: string) => call<{ token: string; url: string; expires_at: string; note: string }>(`/api/v1/analyses/${id}/share`, { method: "POST" }),
+  revokeShare: (id: string) => call<void>(`/api/v1/analyses/${id}/share`, { method: "DELETE" }),
+  shared: (token: string) => call<{ id: string; name: string; workflow: string; result: AuditResult }>(`/api/v1/shared/${token}`),
+  deleteAll: () => call<void>("/api/v1/me", { method: "DELETE" }),
+};

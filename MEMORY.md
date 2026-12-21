@@ -1,6 +1,6 @@
 # MEMORY.md — Backtest Autopsy Project Memory
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-21_
 
 This file carries durable context between work sessions. Keep entries short and dated.
 Detailed status lives in `DEVELOPMENT_STATUS.md`; the plan lives in `ROADMAP.md`.
@@ -48,27 +48,38 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-20 | Outcome labels: Strong Evidence / Conditional Evidence / Weak Evidence / High Integrity Concerns / Insufficient Evidence | From product spec; describe evidence quality, not future returns |
 | 2026-12-20 | Bias severity scale: Critical / High / Moderate / Low / No issue detected within tested scope / Unable to assess | From product spec |
 | 2026-12-20 | No paid APIs or third-party AI in core functionality; synthetic datasets for demos | Zero-budget, privacy-first requirement |
+| 2026-12-21 | Canonical repo is github.com/Senthil-3698/backtest-autopsy; work lands on branch `build/audit-platform` | Owner's instruction; branch keeps `main` reviewable |
+| 2026-12-21 | Package names: engine `autopsy_engine` (dir `quantitative_engine/`), API `backtest_autopsy` (dir `backend/src/`) | Importable names distinct from folder names; existing repo already used `backtest_autopsy` |
+| 2026-12-21 | Upgraded frontend from the scaffold's Next 15 to Next 16.5 / React 19.3 / Recharts 3 | Current stable versions at build time |
+| 2026-12-21 | No accounts: anonymous random owner cookie, only its SHA-256 stored, all queries owner-scoped | Privacy-first and zero-setup; accounts deferred to the roadmap |
+| 2026-12-21 | Rate limit keyed by owner cookie hash, IP fallback; `BA_TRUSTED_PROXY_HOPS` only for proxies that append X-Forwarded-For | Verified that the Next.js rewrite proxy passes client X-Forwarded-For through unchanged and adds nothing, so trusting it would allow spoofing and keying on peer IP would pool all users |
+| 2026-12-21 | Jobs: in-process ThreadPoolExecutor, interrupted jobs marked failed on restart | Single free-tier instance; no Redis |
+| 2026-12-21 | Results stored as one JSON blob per analysis | Immutable, read whole; avoids premature schema |
+| 2026-12-21 | PBO Moderate+ is downgraded to Low when P(OOS loss of selected variant) < 5% | High PBO with near-equivalent profitable variants is not evidence of a fitted winner (Bailey et al. read PBO with OOS-loss probability) |
+| 2026-12-21 | Split-sample (70/30) check can never be "No issue detected" | We don't know when the strategy was designed, so it is not true OOS |
+| 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
 
 ## 4. Current state
 
-- **2026-12-20:** Project folder `D:\backtest-autopsy` was empty. Created project memory docs and the
-  top-level folder skeleton. **No application code exists yet.** Next step is Phase 1 completion
-  (schemas) and Phase 2 (quantitative core). See `ROADMAP.md`.
+- **2026-12-21:** Engine, API, web UI, PDF, sharing, Docker, CI and docs implemented on branch
+  `build/audit-platform`. Tests: engine 55 passed, API 16 passed, frontend typecheck and build
+  pass, Playwright smoke passes. Docker builds, PostgreSQL and the CI workflow are **not yet
+  verified**. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 
-- Primary working copy: `D:\backtest-autopsy` on the owner's Windows machine.
-- No Git repository or remote attached yet. **Recommended:** initialise Git and push to a private
-  GitHub repository so work is versioned and reviewable.
-- No deployment credentials available yet; deliverable target is a locally runnable app plus
-  deployment-ready Docker configuration.
+- Owner's working copy: `D:\backtest-autopsy` (Windows). Canonical source: the GitHub repo above.
+- No deployment credentials. Deliverable is a locally runnable app plus Docker/compose config.
+- Free tiers checked 2026-12-21 (re-check before deploying): Render free web services spin down
+  after 15 min idle (about 1 min to wake), 750 instance hours/month, ephemeral filesystem, no
+  persistent disk; Render free Postgres expires after 30 days (14-day grace), 1 GB, no backups.
+  Vercel Hobby: free, functions up to 300 s, 100 GB transfer, 4 active CPU-hours, 1M invocations.
+  Sources: https://render.com/docs/free, https://vercel.com/docs/plans/hobby
 
 ## 6. Open questions
 
-- Where should the canonical repository live (private GitHub repo vs. local only)?
-- Target free-tier hosts to verify at deployment time (candidates: Render, Fly.io, Railway for the
-  API; Vercel for the frontend; Neon/Supabase for PostgreSQL). Free-tier limits must be re-checked
-  when deploying, not assumed.
+- Merge `build/audit-platform` into `main` (owner decision).
+- Which host for a public demo, and whether to add object storage for uploads.
 
 ## 7. Glossary
 

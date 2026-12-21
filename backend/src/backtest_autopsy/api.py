@@ -33,7 +33,7 @@ from backtest_autopsy.config import Settings, get_settings
 from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ShareLink, new_id, utcnow
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
-from backtest_autopsy.security import SECURITY_HEADERS, RateLimiter, check_upload, hash_token, new_token, owner_hash, safe_display_name
+from backtest_autopsy.security import SECURITY_HEADERS, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, safe_display_name
 
 logging.basicConfig(level=logging.INFO, format='{"t":"%(asctime)s","lvl":"%(levelname)s","log":"%(name)s","msg":"%(message)s"}')
 log = logging.getLogger("backtest_autopsy.api")
@@ -99,7 +99,8 @@ app.add_middleware(
 @app.middleware("http")
 async def security_mw(request: Request, call_next):
     if request.method in ("POST", "DELETE") and request.url.path.startswith("/api/"):
-        client = request.client.host if request.client else "unknown"
+        ip = client_ip(request.client.host if request.client else None, request.headers.get("x-forwarded-for"), state.settings.trusted_proxy_hops)
+        client = rate_limit_key(request.cookies.get(OWNER_COOKIE), ip)
         try:
             state.limiter.check(client)
         except HTTPException as e:

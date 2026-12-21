@@ -1,15 +1,109 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
-  background: #020617;
-  color: #f8fafc;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel2: var(--panel2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-critical: var(--critical);
+  --color-high: var(--high);
+  --color-moderate: var(--moderate);
+  --color-low: var(--low);
+  --color-ok: var(--ok);
+  --color-na: var(--na);
 }
 
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0e13;
+  --panel: #10161d;
+  --panel2: #151d26;
+  --line: #222c38;
+  --ink: #e6edf3;
+  --muted: #8b98a7;
+  --accent: #2bb6c9;
+  --accent-ink: #04161a;
+  --critical: #f05252;
+  --high: #f59e0b;
+  --moderate: #e3c14d;
+  --low: #8fbf5a;
+  --ok: #34c28a;
+  --na: #6b7785;
+  --chart-grid: #1d2631;
+  --chart-1: #338ced;
+  --chart-ctx: #6f7b88;
+  --chart-neg: #eb6263;
+  --div-pos: #338ced;
+  --div-neg: #eb6263;
+  --div-mid: #383838;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f7fa;
+  --panel: #ffffff;
+  --panel2: #eef2f6;
+  --line: #d9e0e8;
+  --ink: #0f1720;
+  --muted: #566372;
+  --accent: #0b7d8c;
+  --accent-ink: #ffffff;
+  --critical: #c42b2b;
+  --high: #b45f06;
+  --moderate: #8a6d00;
+  --low: #4c7a1e;
+  --ok: #157a55;
+  --na: #6b7785;
+  --chart-grid: #e3e8ee;
+  --chart-1: #257de0;
+  --chart-ctx: #8a96a3;
+  --chart-neg: #dc3c3d;
+  --div-pos: #257de0;
+  --div-neg: #ec4647;
+  --div-mid: #efefef;
+}
+
+html,
 body {
-  margin: 0;
-  min-height: 100vh;
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.recharts-cartesian-axis-tick-value {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.recharts-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

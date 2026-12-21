@@ -81,6 +81,33 @@ class RateLimiter:
             q.append(now)
 
 
+def rate_limit_key(cookie: str | None, ip: str) -> str:
+    """Bucket for the rate limiter.
+
+    Requests carrying a well-formed owner cookie are limited per owner, so users behind a shared
+    proxy (including the Next.js frontend, which does not add X-Forwarded-For) do not share one
+    bucket. Requests without a cookie fall back to the client IP, which also throttles clients
+    that discard cookies to obtain fresh buckets.
+    """
+    if cookie and re.fullmatch(r"[A-Za-z0-9_\-]{40,64}", cookie):
+        return "owner:" + hash_token(cookie)
+    return "ip:" + ip
+
+
+def client_ip(peer: str | None, forwarded_for: str | None, trusted_hops: int) -> str:
+    """Client address for rate limiting.
+
+    Each trusted proxy appends the address it received the request from, so with N trusted
+    proxies the real client is the N-th entry from the right. Entries further left are
+    client-controlled and are ignored.
+    """
+    if trusted_hops > 0 and forwarded_for:
+        parts = [p.strip() for p in forwarded_for.split(",") if p.strip()]
+        if len(parts) >= trusted_hops:
+            return parts[-trusted_hops]
+    return peer or "unknown"
+
+
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",

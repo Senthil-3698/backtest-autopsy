@@ -1,0 +1,87 @@
+# QUANTITATIVE_FORMULAS.md
+
+Formula reference with the function that implements each one. Method and thresholds:
+`../TECHNICAL_METHODOLOGY.md`. Paths are relative to `quantitative_engine/autopsy_engine/`.
+
+## Conventions
+
+- Simple returns $r_t = V_t/V_{t-1} - 1$. Sample statistics use ddof = 1.
+- Periods per year $P$ is inferred from the median spacing of timestamps
+  (`metrics/timeseries.py: infer_periods_per_year`) and can be overridden.
+- Per-period risk-free rate $r_f = (1+R_f)^{1/P} - 1$.
+- VaR and ES are reported as **positive losses**.
+
+## Performance — `metrics/timeseries.py`
+
+| Quantity | Formula | Function |
+|---|---|---|
+| Total return | $\prod_t (1+r_t) - 1$ | `total_return` |
+| CAGR | $(1+R)^{1/Y} - 1$, $Y$ = elapsed calendar days / 365.25; None if $1+R \le 0$ | `cagr`, `elapsed_years` |
+| Sharpe | $\overline{(r-r_f)} / s(r-r_f) \cdot \sqrt P$ | `sharpe_ratio` |
+| Downside deviation | $\sqrt{\tfrac1n \sum_t \min(r_t-\tau,0)^2}$ over all $n$ | `downside_deviation` |
+| Sortino | $\overline{(r-\tau)} / DD \cdot \sqrt P$ | `sortino` |
+| Drawdown | $V_t / \max_{s\le t} V_s - 1$, with $V_0$ = initial capital included as a peak | `drawdown_series`, `drawdown_stats` |
+| Calmar | CAGR / \|MDD\| | `calmar` |
+| Skew, excess kurtosis | bias-corrected sample estimators | `skewness`, `excess_kurtosis` |
+
+## Trades — `metrics/trades.py`
+
+Win rate = wins / non-zero trades; profit factor = gross profit / \|gross loss\| (None if no
+losses); expectancy = mean net P&L; payoff = mean win / \|mean loss\|; exposure = length of the
+union of holding intervals / total span (`exposure_fraction`).
+
+## Risk — `risk.py`
+
+| Quantity | Formula |
+|---|---|
+| Historical VaR$_\alpha$ | $-Q_{1-\alpha}(r)$, linear interpolation |
+| Historical ES$_\alpha$ | $-\mathbb E[r \mid r \le Q_{1-\alpha}]$ |
+| Gaussian VaR | $-(\mu + z_{1-\alpha}\sigma)$ |
+| Cornish–Fisher VaR | $-(\mu + z_{cf}\sigma)$, $z_{cf} = z + \tfrac{(z^2-1)S}{6} + \tfrac{(z^3-3z)K}{24} - \tfrac{(2z^3-5z)S^2}{36}$ |
+| Jarque–Bera | $\tfrac n6\left(S^2 + \tfrac{K^2}{4}\right) \sim \chi^2_2$ |
+| Herfindahl | $\sum_i w_i^2$, $w_i$ = share of absolute P&L |
+| Beta, alpha | OLS of strategy on benchmark excess returns; alpha annualised $\times P$ |
+| Tracking error, IR | $s(r-b)\sqrt P$; $\overline{(r-b)}P / TE$ |
+
+## Costs — `costs.py`
+
+- Re-pricing: each side pays an extra $c$ bps of its notional; net P&L falls by
+  $(|N_{entry}| + |N_{exit}|) \cdot c / 10^4$ (`reprice_trades`).
+- Break-even: bisection for the smallest $c$ with net result ≤ 0 (`bisect_break_even`).
+- Square-root impact: $I_{bps} = Y \sigma_{daily}\sqrt{Q/ADV} \cdot 10^4$, $Y$ = 1 by default
+  (`square_root_impact_bps`). An approximation, not a fill model.
+
+## Overfitting — `overfitting.py`
+
+- **PSR**: $\Phi\!\left(\frac{(\widehat{SR}-SR^*)\sqrt{n-1}}{\sqrt{1-\gamma_3\widehat{SR}+\frac{\gamma_4-1}{4}\widehat{SR}^2}}\right)$,
+  non-annualised SR, raw kurtosis $\gamma_4$ (`psr_from_stats`).
+- **Expected max Sharpe** of $N$ trials: $\sqrt{V}\left((1-\gamma)\Phi^{-1}(1-\tfrac1N) + \gamma\Phi^{-1}(1-\tfrac1{Ne})\right)$, $\gamma$ = 0.5772156649 (`expected_max_sharpe`).
+- **DSR** = PSR with $SR^*$ = expected max Sharpe (`deflated_sharpe_ratio`). Needs $N$ and the
+  variance of trial Sharpes; never imputed. In Workflow B both come from the parameter grid.
+- **MinTRL** = $1 + \left(1-\gamma_3\widehat{SR}+\frac{\gamma_4-1}{4}\widehat{SR}^2\right)\left(\frac{z_{conf}}{\widehat{SR}-SR^*}\right)^2$ (`min_track_record_length`).
+- **PBO (CSCV)**: split the $T\times N$ matrix into $S$ blocks; for each combination of $S/2$
+  in-sample blocks pick the best IS Sharpe, compute its OOS rank $\omega = \text{rank}/(N+1)$,
+  $\lambda = \ln\frac{\omega}{1-\omega}$; PBO = share of $\lambda \le 0$. Also reports
+  P(OOS Sharpe < 0 \| selected) and the IS→OOS degradation slope. At most 5000 combinations,
+  sampled with the seed when $\binom{S}{S/2}$ is larger (`pbo_cscv`).
+- **Purged k-fold** with label span and embargo; **CPCV** splits (`purged_kfold_splits`, `cpcv_splits`).
+
+## Robustness — `robustness.py`
+
+- **Stationary bootstrap** (Politis & Romano 1994): blocks with geometric length of mean $b$,
+  $b$ from Politis & White (2004) with the Patton, Politis & White (2009) correction
+  (`politis_white_block_length`, `stationary_bootstrap_indices`). Percentile CIs (`bootstrap_ci`).
+- **Monte Carlo trades**: permutation of trade order (path-dependent drawdown) and bootstrap with
+  replacement (`monte_carlo_trades`).
+- **Walk-forward**: choose the best in-sample Sharpe variant per fold, stitch the next fold's OOS
+  returns; efficiency = OOS Sharpe / mean IS Sharpe (`walk_forward`).
+- **Parameter stability**: share of grid points with positive Sharpe; neighbour retention =
+  mean Sharpe of adjacent grid points / chosen Sharpe (`parameter_stability`).
+- **Regimes**: volatility terciles of the lagged 63-bar rolling volatility, and trend vs
+  non-trend from the lagged 200-bar SMA (`regime_table`).
+
+## Simulator — `strategies/simulator.py`
+
+Target from bar $t$ close, fill at bar $t+1$ open with price $O_{t+1}(1 \pm s)$; commission
+$= |N|\,c + f$; units = position_fraction × equity / fill price. Identity tested:
+final equity = initial capital + Σ net trade P&L + open-position mark-to-market.

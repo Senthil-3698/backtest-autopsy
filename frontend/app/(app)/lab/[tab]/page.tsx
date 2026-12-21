@@ -1,0 +1,38 @@
+"use client";
+
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { PageHeader } from "@/components/PageHeader";
+import { Button, EmptyState, ErrorBox } from "@/components/ui";
+import { api } from "@/lib/api";
+
+const TITLES: Record<string, { title: string; body: string }> = {
+  analytics: { title: "Strategy Analytics", body: "Time-series and trade-level performance, equity curves and monthly returns for your most recent completed audit." },
+  risk: { title: "Risk Laboratory", body: "Tail risk, VaR/ES, drawdowns, concentration, Monte Carlo and benchmark exposure for your most recent completed audit." },
+  robustness: { title: "Robustness Laboratory", body: "Cost survival, bootstrap intervals, walk-forward, parameter stability, PBO and regimes for your most recent completed audit." },
+  bias: { title: "Bias Diagnostics", body: "Every evidence-based finding, from look-ahead to survivorship, for your most recent completed audit." },
+};
+
+export default function Lab() {
+  const { tab } = useParams<{ tab: string }>();
+  const router = useRouter();
+  const [none, setNone] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const meta = TITLES[tab] ?? TITLES.analytics;
+  useEffect(() => {
+    api.analyses().then((l) => {
+      const latest = l.find((a) => a.status === "completed");
+      if (latest) router.replace(`/audits/${latest.id}?tab=${tab in TITLES ? tab : "analytics"}`);
+      else setNone(true);
+    }).catch((e: Error) => setErr(e.message));
+  }, [tab, router]);
+  return (
+    <>
+      <PageHeader title={meta.title} subtitle={meta.body} />
+      {err && <ErrorBox>{err}</ErrorBox>}
+      {none ? (
+        <EmptyState title="No completed audit yet" body="This laboratory opens your most recent completed audit. Run an autopsy on your own data or on a synthetic sample first." action={<Button href="/autopsy/new">Start an autopsy</Button>} />
+      ) : !err && <div className="text-[13px] text-muted">Opening your most recent audit…</div>}
+    </>
+  );
+}

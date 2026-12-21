@@ -27,3 +27,6 @@ coverage/
 backend/data/
 *.db
 *.sqlite3
+tests/e2e/node_modules/
+frontend/next-env.d.ts
+*.tsbuildinfo

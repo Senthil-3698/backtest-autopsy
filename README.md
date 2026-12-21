@@ -1,128 +1,104 @@
 # Backtest Autopsy
 
-> **Don't Trust the Backtest. Audit It.**
+**Don't trust the backtest. Audit it.**
 
-[![CI](https://github.com/Senthil-3698/backtest-autopsy/actions/workflows/ci.yml/badge.svg)](https://github.com/Senthil-3698/backtest-autopsy/actions/workflows/ci.yml)
+Backtest Autopsy is an open-source quantitative strategy auditing platform. You upload a trade
+history, an OHLCV price series (and pick a built-in strategy), or a return series. It recalculates
+the performance, stress-tests costs, runs overfitting and out-of-sample checks, screens for common
+biases and produces an explainable **Strategy Integrity Report**, both as an interactive dashboard
+and as a 16-section PDF.
 
-Backtest Autopsy is an independent quantitative research platform for auditing trading strategies, validating backtest integrity, detecting statistical biases, evaluating risk, and testing strategy robustness.
+It is **not** a trading platform. It never executes trades, gives signals or personalised advice,
+and its outcome labels describe the quality of the supplied evidence, not future returns.
 
-**Status: early development.** This repository is a foundation, not a finished auditing product. The current backend provides a health endpoint and a small, tested performance-metrics baseline. Capabilities listed as planned are not yet available; no trading performance is represented or implied.
+> Status: working end-to-end locally (engine, API, web UI, PDF, sharing). Not yet deployed. See
+> [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for verified test results and known gaps.
 
-## Problem
+## What it does
 
-A profitable historical simulation is not, by itself, evidence of a robust strategy. Data quality, execution assumptions, repeated experimentation, look-ahead and survivorship bias, and regime changes can all make backtests misleading. Backtest Autopsy aims to make the assumptions, checks, and limitations behind strategy results inspectable and reproducible.
+| Workflow | Input | What is verified |
+|---|---|---|
+| A. Trade history audit | Trade-level CSV (flexible column mapping) | P&L reconciliation, trade statistics, realised equity, cost re-pricing, concentration, claimed-metric check |
+| B. Strategy audit | OHLCV CSV + one of 8 built-in strategies | Full re-simulation (signal at close *t*, fill at open *t+1*), cost grid, break-even cost, parameter grid, walk-forward, PBO, DSR |
+| C. Returns / research audit | Periodic return series, optional benchmark, optional trial matrix | Risk, tails, bootstrap CIs, PSR/DSR, PBO when trial returns exist, regime and subperiod analysis |
 
-## Current capabilities
+Analytics include CAGR, Sharpe, Sortino, Calmar, drawdown episodes, historical / Gaussian /
+Cornish–Fisher VaR and ES, Jarque–Bera, rolling volatility and Sharpe, beta / alpha / information
+ratio, Probabilistic and Deflated Sharpe Ratio, Minimum Track Record Length, PBO via CSCV, purged
+k-fold and CPCV splits, stationary bootstrap (Politis–White block length), Monte Carlo trade
+permutation, walk-forward analysis, parameter-neighbour stability, and a square-root market-impact
+estimate.
 
-- FastAPI health endpoint and JSON endpoint for basic metrics from periodic simple returns.
-- Tested total return, annualized return, annualized volatility, Sharpe ratio, and maximum drawdown calculations, with input validation.
-- Python and Next.js starter applications, Docker Compose with PostgreSQL, and CI workflows.
+About 25 bias and integrity checks emit findings with a severity (Critical, High, Moderate, Low,
+No issue detected within tested scope, Unable to assess), technical and plain-English explanations,
+evidence and limitations. Findings roll up into eight dimensions and one of five outcomes:
+**Strong Evidence, Conditional Evidence, Weak Evidence, High Integrity Concerns, Insufficient
+Evidence**. The rules are documented in [TECHNICAL_METHODOLOGY.md](TECHNICAL_METHODOLOGY.md).
 
-## Planned capabilities
+Five **synthetic** sample datasets (clearly labelled as synthetic everywhere) demonstrate each
+outcome: a robust trend, an overfit random walk, a high-turnover strategy, a severe-drawdown
+strategy with inflated claims, and a regime-dependent strategy.
 
-Walk-forward and out-of-sample validation, transaction-cost sensitivity, Monte Carlo and parameter sensitivity analysis, overfitting diagnostics, look-ahead and survivorship-bias diagnostics, PBO and DSR where inputs permit, interactive dashboards, and PDF integrity reports. These are roadmap items, not implemented features.
+## Stack
 
-## Architecture
+- `quantitative_engine/` : the `autopsy_engine` Python package (numpy, pandas, scipy, pydantic). No web or DB dependencies.
+- `backend/` : the `backtest_autopsy` FastAPI service (SQLAlchemy, SQLite or PostgreSQL, ReportLab + Matplotlib PDFs, in-process job runner).
+- `frontend/` : Next.js 16, React 19, TypeScript, Tailwind CSS 4, Recharts 3. Proxies `/api/*` to the backend.
+- `tests/e2e/` : Playwright smoke test of the full user journey.
 
-```text
-frontend/             Next.js + React + TypeScript + Tailwind CSS
-backend/              FastAPI service and API tests
-quantitative-engine/  Reserved for modular research and validation components
-  src/backtest_autopsy/metrics.py  Initial, tested return-series metrics
-  tests/                            Unit tests
-.github/workflows/    Continuous integration
-Docker Compose        API, frontend, and PostgreSQL development services
-```
+## Run locally
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for boundaries and [TECHNICAL_METHODOLOGY.md](TECHNICAL_METHODOLOGY.md) for metric definitions and assumptions.
-
-## Technology stack
-
-- **Frontend:** Next.js, React, TypeScript, Tailwind CSS.
-- **Backend and research:** Python, FastAPI, NumPy (used by the current metrics module); Pandas, SciPy, and Statsmodels are candidates for future research modules and are intentionally not installed yet.
-- **Persistence and operations:** PostgreSQL, Docker, GitHub Actions, Pytest.
-
-Dependency ranges and rationale are declared in `frontend/package.json` and `backend/pyproject.toml`. Commit generated lockfiles when stabilizing dependency updates; avoid unreviewed transitive dependency changes.
-
-## Getting started
-
-### Prerequisites
-
-Python 3.11+, Node.js 20+, npm, and (optionally) Docker with Compose.
-
-### Backend
+Requirements: Python 3.11+ and Node.js 22+.
 
 ```bash
-cd backend
-python -m venv .venv
-# Activate the virtual environment for your shell, then:
-python -m pip install -e '.[dev]'
-uvicorn backtest_autopsy.api:app --reload
-```
+# 1. Engine + API
+python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e quantitative_engine[test] -e backend[dev]
+uvicorn backtest_autopsy.api:app --port 8000              # data goes to ./data by default
 
-The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
-
-### Frontend
-
-In another terminal:
-
-```bash
+# 2. Web UI (second terminal)
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev                                               # http://localhost:3000
 ```
 
-Open `http://localhost:3000`. The initial page is a status/roadmap shell, not a functioning analytics dashboard.
-
-### Docker Compose
-
-From the repository root, copy `.env.example` to `.env` and run:
+Or with Docker (API + UI + PostgreSQL):
 
 ```bash
-docker compose up --build
+cp .env.example .env
+docker compose up --build                                 # UI on http://127.0.0.1:3000
 ```
 
-The API is at `http://localhost:8000`, the frontend at `http://localhost:3000`, and PostgreSQL is exposed on `localhost:5432` for local development. Do not expose the database port or use the example credentials in a public or production environment. The current API does not connect to or persist data in PostgreSQL.
-
-## Usage example
-
-Submit periodic simple returns to the current metrics endpoint:
+## Test
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/metrics \
-  -H 'Content-Type: application/json' \
-  -d '{"returns": [0.01, -0.02, 0.015], "periods_per_year": 252, "risk_free_rate": 0.0}'
+pytest quantitative_engine/tests backend/tests            # 71 tests
+cd frontend && npx tsc --noEmit && npm run build
+node tests/e2e/smoke.mjs                                  # needs API on :8000, UI on :3000, Playwright installed
 ```
 
-Returns are decimal simple returns for equally spaced periods (for example, `0.01` means 1%). This endpoint is a calculation primitive, not a complete backtest verifier. See the methodology document for definitions and caveats.
+## Privacy
 
-## Testing
+Files are processed **on the server running the API**, not in your browser. Nothing is sent to
+third-party AI services. Uploads are scoped to an anonymous browser cookie, raw files are deleted
+after 30 days and results after 180 days by default, and you can delete everything from Settings.
+Share links are opt-in, expire, can be revoked, and show a redacted report. See
+[SECURITY.md](SECURITY.md).
 
-```bash
-cd backend
-python -m pip install -e '.[dev]'
-pytest
-```
+## Documentation
 
-```bash
-cd frontend
-npm install
-npm run typecheck
-npm run build
-```
-
-## Screenshots
-
-No product screenshots are available yet. Screenshots will be added when a functional dashboard exists.
-
-## Contributing
-
-Please read [CONTRIBUTING.md](CONTRIBUTING.md). Contributions should include focused tests, document statistical assumptions, and avoid presenting unvalidated analysis as a financial conclusion.
-
-## Security and data handling
-
-Read [SECURITY.md](SECURITY.md) before reporting a vulnerability. Do not submit confidential account data or credentials in issues. The starter API processes request data in memory and does not persist or transmit it to third parties; the repository is not yet a hardened service for sensitive or production data.
+[ARCHITECTURE](ARCHITECTURE.md) · [TECHNICAL_METHODOLOGY](TECHNICAL_METHODOLOGY.md) ·
+[QUANTITATIVE_FORMULAS](documentation/QUANTITATIVE_FORMULAS.md) ·
+[API](documentation/API_DOCUMENTATION.md) · [DEPLOYMENT](documentation/DEPLOYMENT.md) ·
+[TESTING](documentation/TESTING.md) · [SECURITY](SECURITY.md) · [CONTRIBUTING](CONTRIBUTING.md) ·
+[ROADMAP](ROADMAP.md)
 
 ## Disclaimer
 
-Backtest Autopsy is an open-source research and educational project. It is not investment, legal, tax, or accounting advice, and it does not recommend or execute trades. Historical simulations and statistical estimates do not guarantee future results. Users are responsible for validating their data, assumptions, calculations, and compliance obligations. See [LICENSE](LICENSE).
+Backtest Autopsy is an analytical and educational research tool. Historical and simulated results
+do not guarantee future performance. Integrity assessments describe the quality of the supplied
+backtest evidence, not the likelihood of future profitability. Nothing produced is investment advice.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

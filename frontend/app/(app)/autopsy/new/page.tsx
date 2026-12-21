@@ -1,0 +1,394 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PageHeader } from "@/components/PageHeader";
+import { Button, Card, ErrorBox, KV, Note, Table } from "@/components/ui";
+import { api, type DatasetInfo, type Kind, type Preview, type StrategyInfo } from "@/lib/api";
+import { int, num } from "@/lib/format";
+
+type Report = Awaited<ReturnType<typeof api.validate>>["report"];
+type Tri = "unknown" | "yes" | "no";
+
+const KIND_LABEL: Record<Kind, string> = { trades: "Trade history", ohlcv: "OHLCV price bars + strategy", returns: "Return series" };
+const KIND_HELP: Record<Kind, string> = {
+  trades: "One row per closed trade: entry/exit time, prices, quantity, side, P&L, costs.",
+  ohlcv: "One row per bar for a single instrument: date, open, high, low, close, optional volume and adjusted close.",
+  returns: "One row per period: date and strategy return (decimal or %), optional benchmark return.",
+};
+const FIELD_LABEL: Record<string, string> = {
+  trade_id: "Trade ID", symbol: "Symbol", entry_time: "Entry time", exit_time: "Exit time", entry_price: "Entry price", exit_price: "Exit price", quantity: "Quantity",
+  direction: "Direction / side", gross_pnl: "Gross P&L", net_pnl: "Net P&L", commission: "Commission", slippage: "Slippage", strategy: "Strategy name",
+  timestamp: "Date / time", open: "Open", high: "High", low: "Low", close: "Close", adj_close: "Adjusted close", volume: "Volume", return: "Return", benchmark: "Benchmark return",
+};
+
+function Step({ n, title, active, done, children }: { n: number; title: string; active: boolean; done: boolean; children: React.ReactNode }) {
+  return (
+    <section className={`rounded-md border ${active ? "border-accent/60" : "border-line"} bg-panel`} aria-current={active ? "step" : undefined}>
+      <header className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+        <span className={`num flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${done ? "bg-ok text-accent-ink" : active ? "bg-accent text-accent-ink" : "bg-panel2 text-muted"}`}>{done ? "✓" : n}</span>
+        <h2 className="text-[13px] font-semibold">{title}</h2>
+      </header>
+      {(active || done) && <div className="p-4">{children}</div>}
+    </section>
+  );
+}
+
+const inputCls = "w-full rounded border border-line bg-panel2 px-2 py-1.5 text-[13px] text-ink";
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block text-[12px]">
+      <span className="mb-1 block text-muted">{label}</span>
+      {children}
+      {hint && <span className="mt-0.5 block text-[11px] text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+function numOrNull(s: string): number | null {
+  if (s.trim() === "") return null;
+  const v = Number(s);
+  return Number.isFinite(v) ? v : null;
+}
+
+export default function NewAutopsy() {
+  const router = useRouter();
+  const [kind, setKind] = useState<Kind>("trades");
+  const [file, setFile] = useState<File | null>(null);
+  const [drag, setDrag] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [ds, setDs] = useState<DatasetInfo | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string | null>>({});
+  const [report, setReport] = useState<Report | null>(null);
+  const [limits, setLimits] = useState<{ mb: number; rows: number; days: number } | null>(null);
+  const [strategies, setStrategies] = useState<StrategyInfo[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // configuration
+  const [name, setName] = useState("");
+  const [capital, setCapital] = useState("100000");
+  const [rf, setRf] = useState("0");
+  const [ppy, setPpy] = useState("");
+  const [comm, setComm] = useState("0");
+  const [slip, setSlip] = useState("0");
+  const [fixed, setFixed] = useState("0");
+  const [varLevel, setVarLevel] = useState("0.95");
+  const [window_, setWindow] = useState("63");
+  const [sims, setSims] = useState("1000");
+  const [seed, setSeed] = useState("20261221");
+  const [nTrials, setNTrials] = useState("");
+  const [trialVar, setTrialVar] = useState("");
+  const [delisted, setDelisted] = useState<Tri>("unknown");
+  const [adjusted, setAdjusted] = useState<Tri>("unknown");
+  const [claimed, setClaimed] = useState<Record<string, string>>({});
+  const [strat, setStrat] = useState("sma_crossover");
+  const [params, setParams] = useState<Record<string, string>>({});
+  const [grid, setGrid] = useState<Record<string, string>>({});
+  const [allowShort, setAllowShort] = useState(false);
+  const [fraction, setFraction] = useState("1");
+  const [benchFile, setBenchFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    api.meta().then((m) => setLimits({ mb: m.max_upload_mb, rows: m.max_rows, days: m.retention_days })).catch(() => undefined);
+    api.strategies().then(setStrategies).catch(() => undefined);
+  }, []);
+  const spec = strategies.find((s) => s.name === strat);
+  useEffect(() => {
+    if (!spec) return;
+    setParams(Object.fromEntries(Object.entries(spec.defaults).map(([k, v]) => [k, String(v)])));
+    setGrid({});
+  }, [spec]);
+
+  const step = !preview ? 1 : !report ? 2 : 3;
+
+  const upload = async (f: File) => {
+    setErr(null);
+    if (limits && f.size > limits.mb * 1024 * 1024) {
+      setErr(`File is ${(f.size / 1048576).toFixed(1)} MB; the limit is ${limits.mb} MB.`);
+      return;
+    }
+    if (!/\.(csv|tsv|txt)$/i.test(f.name)) {
+      setErr("Please upload a .csv, .tsv or .txt file.");
+      return;
+    }
+    setFile(f);
+    setBusy(true);
+    try {
+      const r = await api.upload(f, kind);
+      setDs(r.dataset);
+      setPreview(r.preview);
+      setMapping(r.preview.mapping);
+      setName(f.name.replace(/\.(csv|tsv|txt)$/i, ""));
+      setReport(null);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const validate = async () => {
+    if (!ds) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.validate(ds.id, kind, mapping);
+      setReport(r.report);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reset = () => {
+    setPreview(null);
+    setReport(null);
+    setDs(null);
+    setFile(null);
+    setErr(null);
+  };
+
+  const missingRequired = preview ? preview.required[kind].filter((f) => !mapping[f]) : [];
+  const pnlProblem = kind === "trades" && preview && !mapping.net_pnl && !mapping.gross_pnl && !(mapping.entry_price && mapping.exit_price && mapping.quantity);
+
+  const config = useMemo(() => {
+    const c: Record<string, unknown> = {
+      initial_capital: numOrNull(capital) ?? 100000,
+      risk_free_rate: (numOrNull(rf) ?? 0) / 100,
+      periods_per_year: numOrNull(ppy),
+      costs: { commission_bps: numOrNull(comm) ?? 0, slippage_bps: numOrNull(slip) ?? 0, fixed_per_trade: numOrNull(fixed) ?? 0 },
+      var_level: numOrNull(varLevel) ?? 0.95,
+      rolling_window: Math.round(numOrNull(window_) ?? 63),
+      n_simulations: Math.round(numOrNull(sims) ?? 1000),
+      seed: Math.round(numOrNull(seed) ?? 0),
+      n_trials_tested: numOrNull(nTrials),
+      trial_sharpe_variance: numOrNull(trialVar),
+      universe_includes_delisted: delisted === "unknown" ? null : delisted === "yes",
+      prices_adjusted: adjusted === "unknown" ? null : adjusted === "yes",
+      claimed: Object.fromEntries(Object.entries(claimed).map(([k, v]) => {
+        const x = numOrNull(v);
+        if (x == null) return [k, null];
+        return [k, ["total_return", "cagr", "max_drawdown", "win_rate"].includes(k) ? x / 100 : x];
+      })),
+    };
+    if (kind === "ohlcv") {
+      const g = Object.fromEntries(Object.entries(grid).map(([k, v]) => [k, v.split(/[,\s]+/).map(Number).filter((x) => Number.isFinite(x) && v.trim() !== "")]).filter(([, v]) => (v as number[]).length > 0));
+      c.strategy = {
+        name: strat,
+        params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Number(v)])),
+        allow_short: allowShort,
+        position_fraction: numOrNull(fraction) ?? 1,
+        param_grid: Object.keys(g).length ? g : null,
+      };
+    }
+    return c;
+  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction]);
+
+  const gridSize = Object.values(grid).map((v) => v.split(/[,\s]+/).filter((x) => x.trim() !== "").length).filter((n) => n > 0).reduce((a, b) => a * b, 1);
+
+  const run = async () => {
+    if (!ds) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      let benchId: string | null = null;
+      if (benchFile) {
+        const b = await api.upload(benchFile, "returns");
+        benchId = b.dataset.id;
+      }
+      const a = await api.createAnalysis({ dataset_id: ds.id, kind, name: name || "Untitled audit", mapping, config, benchmark_dataset_id: benchId });
+      router.push(`/audits/${a.id}`);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader title="New Autopsy" subtitle="Upload data, confirm the column mapping, review data quality, configure assumptions, run." />
+      <div className="mb-4 rounded border border-line bg-panel px-3 py-2 text-[12px] text-muted">
+        <b className="text-ink">Privacy:</b> your file is transmitted to the Backtest Autopsy server for analysis. It is visible only to this browser, never shared with third parties or AI services, and its raw contents are deleted after {limits?.days ?? 30} days or when you delete it in Settings.
+      </div>
+      {err && <div className="mb-4"><ErrorBox>{err}</ErrorBox></div>}
+      <div className="space-y-4">
+        <Step n={1} title="Choose workflow and upload" active={step === 1} done={step > 1}>
+          {step === 1 ? (
+            <>
+              <div className="mb-4 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Workflow">
+                {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
+                  <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+                    className={`rounded border px-3 py-2 text-left ${kind === k ? "border-accent bg-panel2" : "border-line hover:bg-panel2/60"}`}>
+                    <div className="text-[13px] font-semibold">{KIND_LABEL[k]}</div>
+                    <div className="mt-0.5 text-[11.5px] text-muted">{KIND_HELP[k]}</div>
+                  </button>
+                ))}
+              </div>
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+                onDragLeave={() => setDrag(false)}
+                onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) upload(f); }}
+                className={`flex flex-col items-center justify-center rounded-md border-2 border-dashed px-6 py-10 text-center ${drag ? "border-accent bg-accent/5" : "border-line"}`}
+              >
+                <div className="text-sm font-semibold">{busy ? `Uploading ${file?.name}…` : "Drag and drop a CSV file here"}</div>
+                <div className="mt-1 text-[12px] text-muted">or</div>
+                <Button variant="ghost" className="mt-2" onClick={() => inputRef.current?.click()} disabled={busy}>Choose file</Button>
+                <input ref={inputRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" aria-label="Upload file" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+                <div className="mt-3 text-[11px] text-muted">CSV / TSV / TXT · up to {limits?.mb ?? 50} MB and {int(limits?.rows ?? 2000000)} rows · any common delimiter</div>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <span><b>{ds?.name}</b> · {KIND_LABEL[kind]} · {int(ds?.n_rows)} rows · SHA-256 <span className="num text-[11px] text-muted">{ds?.sha256.slice(0, 16)}…</span></span>
+              <Button variant="ghost" onClick={reset}>Start over</Button>
+            </div>
+          )}
+        </Step>
+
+        <Step n={2} title="Map columns and check data quality" active={step === 2} done={step > 2}>
+          {preview && (
+            <div className="space-y-4">
+              {preview.detected_kind !== kind && (
+                <div className="rounded border border-high/40 bg-high/10 px-3 py-2 text-[12px] text-high">
+                  This file looks more like a {KIND_LABEL[preview.detected_kind].toLowerCase()} file. Check the workflow, or start over and pick “{KIND_LABEL[preview.detected_kind]}”.
+                </div>
+              )}
+              <div className="text-[12px] text-muted">Detected delimiter “{preview.delimiter === "\t" ? "tab" : preview.delimiter}”, encoding {preview.encoding}. Suggested mappings show a confidence score; correct anything that is wrong.</div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {preview.fields[kind].map((f) => {
+                  const req = preview.required[kind].includes(f);
+                  const conf = preview.confidence[f] ?? 0;
+                  return (
+                    <Field key={f} label={`${FIELD_LABEL[f] ?? f}${req ? " *" : ""}`} hint={mapping[f] && mapping[f] === preview.mapping[f] && conf > 0 ? `auto-mapped · confidence ${Math.round(conf * 100)}%` : undefined}>
+                      <select className={inputCls} value={mapping[f] ?? ""} disabled={step > 2} onChange={(e) => { setMapping({ ...mapping, [f]: e.target.value || null }); setReport(null); }}>
+                        <option value="">— not mapped —</option>
+                        {preview.columns.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </Field>
+                  );
+                })}
+              </div>
+              <div>
+                <div className="mb-1 text-[12px] text-muted">Preview (first {preview.rows.length} of {int(preview.n_rows)} rows)</div>
+                <div className="max-h-64 overflow-auto rounded border border-line">
+                  <table className="w-full text-[11.5px]">
+                    <thead className="sticky top-0 bg-panel2"><tr>{preview.columns.map((c) => <th key={c} className="whitespace-nowrap px-2 py-1 text-left font-medium">{c}{Object.entries(mapping).filter(([, v]) => v === c).map(([k]) => <span key={k} className="ml-1 rounded bg-accent/20 px-1 text-[10px] text-accent">{k}</span>)}</th>)}</tr></thead>
+                    <tbody>{preview.rows.map((r, i) => <tr key={i} className="border-t border-line/60">{preview.columns.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-0.5">{r[c]}</td>)}</tr>)}</tbody>
+                  </table>
+                </div>
+              </div>
+              {step === 2 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button onClick={validate} disabled={busy || missingRequired.length > 0 || !!pnlProblem}>{busy ? "Validating…" : "Validate data"}</Button>
+                  {missingRequired.length > 0 && <span className="text-[12px] text-critical">Map required fields: {missingRequired.map((f) => FIELD_LABEL[f]).join(", ")}</span>}
+                  {pnlProblem && <span className="text-[12px] text-critical">Map a P&L column, or entry price, exit price and quantity.</span>}
+                </div>
+              )}
+            </div>
+          )}
+        </Step>
+
+        {report && (
+          <Card title="Data-quality report" subtitle="Rows with blocking problems are excluded and listed. Nothing is dropped silently.">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <KV cols={1} rows={[["Quality score", `${num(report.score, 1)} / 100`], ["Rows received", int(report.rows_received)], ["Rows usable", int(report.rows_usable)], ["Rows excluded", int(report.rows_excluded)],
+                ["Period", `${report.span.start?.slice(0, 10) ?? "—"} to ${report.span.end?.slice(0, 10) ?? "—"}`]]} />
+              <div>
+                {Object.keys(report.issue_counts).length ? <Table head={["Issue", "Rows"]} align={["l", "r"]} rows={Object.entries(report.issue_counts).map(([k, v]) => [k.replaceAll("_", " "), int(v)])} /> : <Note>No issues found.</Note>}
+                {[...report.assumptions, ...report.derived_fields.map((d) => `Derived: ${d}`)].map((a) => <Note key={a}><span className="mt-1 block">• {a}</span></Note>)}
+              </div>
+            </div>
+            {report.issues.length > 0 && (
+              <details className="mt-3 text-[12px]">
+                <summary className="cursor-pointer text-muted">Show row-level issues ({report.issues.length}{report.issues_truncated ? "+" : ""})</summary>
+                <div className="mt-2 max-h-56 overflow-auto"><Table head={["Row", "Field", "Issue", "Handling"]} rows={report.issues.map((i) => [i.row ?? "dataset", i.field ?? "—", i.message, i.blocking ? "excluded" : "kept"])} /></div>
+              </details>
+            )}
+            {report.rows_usable === 0 && <div className="mt-3"><ErrorBox>No usable rows. Fix the mapping or the file before continuing.</ErrorBox></div>}
+          </Card>
+        )}
+
+        <Step n={3} title="Configure the audit" active={step === 3} done={false}>
+          {report && report.rows_usable > 0 && (
+            <div className="space-y-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Audit name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} /></Field>
+                <Field label="Initial capital" hint="Base for returns and drawdowns"><input className={inputCls} inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></Field>
+                <Field label="Risk-free rate (% per year)"><input className={inputCls} inputMode="decimal" value={rf} onChange={(e) => setRf(e.target.value)} /></Field>
+                <Field label="Periods per year" hint="Blank = infer from timestamps"><input className={inputCls} inputMode="decimal" value={ppy} onChange={(e) => setPpy(e.target.value)} placeholder="auto" /></Field>
+              </div>
+
+              {kind === "ohlcv" && (
+                <div className="rounded border border-line p-3">
+                  <div className="mb-2 text-[13px] font-semibold">Strategy</div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field label="Strategy" hint={spec?.description}>
+                      <select className={inputCls} value={strat} onChange={(e) => setStrat(e.target.value)}>
+                        {strategies.map((s) => <option key={s.name} value={s.name}>{s.name.replaceAll("_", " ")}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Position fraction" hint="Share of equity per position (0–1)"><input className={inputCls} inputMode="decimal" value={fraction} onChange={(e) => setFraction(e.target.value)} /></Field>
+                    <label className="flex items-center gap-2 pt-5 text-[12px]"><input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} /> Allow short positions</label>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {Object.keys(params).map((k) => (
+                      <div key={k} className="space-y-1">
+                        <Field label={`${k}${spec?.integer_params.includes(k) ? " (integer)" : ""}`}><input className={inputCls} inputMode="decimal" value={params[k]} onChange={(e) => setParams({ ...params, [k]: e.target.value })} /></Field>
+                        <Field label={`Grid values for ${k}`} hint="Optional, comma-separated"><input className={inputCls} value={grid[k] ?? ""} onChange={(e) => setGrid({ ...grid, [k]: e.target.value })} placeholder="e.g. 10, 20, 50" /></Field>
+                      </div>
+                    ))}
+                  </div>
+                  <Note><span className="mt-2 block">A parameter grid enables parameter stability, walk-forward re-optimisation, PBO and the Deflated Sharpe Ratio. Grid size: <b className="num">{gridSize > 1 ? gridSize : 0}</b> combinations (limit 400; invalid combinations such as fast ≥ slow are skipped). Signals use bar close t and fill at bar t+1 open.</span></Note>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {kind === "ohlcv" && (
+                  <>
+                    <Field label="Commission (bps/side)"><input className={inputCls} inputMode="decimal" value={comm} onChange={(e) => setComm(e.target.value)} /></Field>
+                    <Field label="Slippage (bps/side)"><input className={inputCls} inputMode="decimal" value={slip} onChange={(e) => setSlip(e.target.value)} /></Field>
+                    <Field label="Fixed cost per fill"><input className={inputCls} inputMode="decimal" value={fixed} onChange={(e) => setFixed(e.target.value)} /></Field>
+                  </>
+                )}
+                <Field label="VaR confidence"><select className={inputCls} value={varLevel} onChange={(e) => setVarLevel(e.target.value)}><option value="0.95">95%</option><option value="0.975">97.5%</option><option value="0.99">99%</option></select></Field>
+                <Field label="Rolling window (periods)"><input className={inputCls} inputMode="numeric" value={window_} onChange={(e) => setWindow(e.target.value)} /></Field>
+                <Field label="Simulations"><input className={inputCls} inputMode="numeric" value={sims} onChange={(e) => setSims(e.target.value)} /></Field>
+              </div>
+              {kind !== "ohlcv" && <Note>Trade and return audits use the costs already recorded in your data. The cost stress test adds extra cost on top of them.</Note>}
+
+              <details className="rounded border border-line p-3" open>
+                <summary className="cursor-pointer text-[13px] font-semibold">Claims to verify and research context</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  {[["sharpe", "Claimed Sharpe"], ["cagr", "Claimed CAGR (%)"], ["total_return", "Claimed total return (%)"], ["max_drawdown", "Claimed max DD (%, negative)"], ["win_rate", "Claimed win rate (%)"], ["profit_factor", "Claimed profit factor"]].map(([k, l]) => (
+                    <Field key={k} label={l}><input className={inputCls} inputMode="decimal" value={claimed[k] ?? ""} onChange={(e) => setClaimed({ ...claimed, [k]: e.target.value })} /></Field>
+                  ))}
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Strategy variants tried before this one" hint="Needed for the Deflated Sharpe Ratio"><input className={inputCls} inputMode="numeric" value={nTrials} onChange={(e) => setNTrials(e.target.value)} /></Field>
+                  <Field label="Variance of trial Sharpe ratios (per period)" hint="Needed with the count above"><input className={inputCls} inputMode="decimal" value={trialVar} onChange={(e) => setTrialVar(e.target.value)} /></Field>
+                  <Field label="Universe includes delisted assets?"><select className={inputCls} value={delisted} onChange={(e) => setDelisted(e.target.value as Tri)}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
+                  <Field label="Prices adjusted for splits/dividends?"><select className={inputCls} value={adjusted} onChange={(e) => setAdjusted(e.target.value as Tri)}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Random seed" hint="Recorded for reproducibility"><input className={inputCls} inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} /></Field>
+                  <Field label="Benchmark returns file (optional)" hint="CSV with date and return columns">
+                    <input type="file" accept=".csv,.tsv,.txt" className="block w-full text-[12px] text-muted file:mr-2 file:rounded file:border file:border-line file:bg-panel2 file:px-2 file:py-1 file:text-ink" onChange={(e) => setBenchFile(e.target.files?.[0] ?? null)} />
+                  </Field>
+                </div>
+                <Note><span className="mt-2 block">Leave anything you don&apos;t know blank. Missing context is reported as “Unable to assess”; it is never guessed.</span></Note>
+              </details>
+
+              <div className="flex items-center gap-3">
+                <Button onClick={run} disabled={busy || (kind === "ohlcv" && !spec)}>{busy ? "Starting…" : "Run autopsy"}</Button>
+                <Button variant="ghost" onClick={() => setReport(null)}>Back to mapping</Button>
+              </div>
+            </div>
+          )}
+        </Step>
+      </div>
+    </>
+  );
+}

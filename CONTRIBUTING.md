@@ -1,25 +1,31 @@
 # Contributing
 
-Thanks for helping build Backtest Autopsy. The project is in early development; check `DEVELOPMENT_STATUS.md` and `ROADMAP.md` before proposing work.
+Read `CLAUDE.md` (rules), `DEVELOPMENT_STATUS.md` and `ROADMAP.md` before proposing work.
 
-## Development principles
+## Principles
 
 - Do not claim a capability works until it is implemented and tested.
-- Make calculations explicit, independently verifiable, and reproducible.
-- Include units, return conventions, annualization assumptions, and limitations in metric changes.
-- Prefer small, reviewable changes and focused tests. Never use real or confidential financial data in fixtures.
-- Do not add a dependency without documenting its purpose and reviewing its maintenance and security posture.
+- Every metric needs a definition in `TECHNICAL_METHODOLOGY.md` / `documentation/QUANTITATIVE_FORMULAS.md`,
+  a unit test, and preferably a hand-calculated check.
+- Keep the engine free of web, database and network dependencies.
+- Never use real or confidential financial data in fixtures. Synthetic data must be labelled synthetic.
+- Never edit expected values just to make a test pass. Record the defect instead.
+- New dependencies need a recorded reason in `MEMORY.md`.
 
-## Local checks
+## Setup and checks
 
-Backend: `cd backend && python -m pip install -e '.[dev]' && pytest`
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e quantitative_engine[test] -e backend[dev]
+pytest quantitative_engine/tests backend/tests
 
-Frontend: `cd frontend && npm install && npm run typecheck && npm run build`
+cd frontend && npm ci && npm run typecheck && npm run build
+```
+
+End-to-end: start the API on :8000 and `npm start` on :3000, install Playwright with Chromium,
+then `node tests/e2e/smoke.mjs`. See `documentation/TESTING.md`.
 
 ## Pull requests
 
-Describe the problem, implementation, assumptions, and validation performed. Include sample inputs and expected outputs for quantitative changes. Explain limitations and any migration or security implications. Do not include secrets, personal financial data, or claims of investment performance.
-
-## Issues
-
-Use minimal synthetic examples. Security vulnerabilities should be reported according to `SECURITY.md`, not in public issues.
+Describe the problem, the change, assumptions and how you validated it. For quantitative changes
+include a small input and its expected output. Report security issues per `SECURITY.md`.

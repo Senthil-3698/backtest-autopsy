@@ -420,8 +420,16 @@ def check_pbo(pbo: dict[str, Any] | None, reason: str = "") -> Finding:
                   "To estimate overfitting we need the results of all the variants that were tried, not just the winner.")
     p = pbo["pbo"]
     sev = S.CRITICAL if p > 0.75 else S.HIGH if p > 0.5 else S.MODERATE if p > 0.25 else S.LOW if p > 0.1 else S.NONE_DETECTED
+    note = ""
+    # PBO measures whether picking the best variant beats picking a random one. When every
+    # variant performs similarly and the selected one stays profitable out of sample, a high
+    # PBO reflects near-equivalent variants rather than a fitted one (Bailey et al. 2017 read
+    # PBO together with the probability of OOS loss and degradation).
+    if sev in (S.CRITICAL, S.HIGH, S.MODERATE) and pbo["prob_oos_loss"] < 0.05:
+        sev = S.LOW
+        note = " Variants rank almost interchangeably, but the selected variant was profitable out of sample in more than 95% of splits, so selection risk is limited."
     return _f("pbo", "Probability of Backtest Overfitting (CSCV)", "Overfitting", D.PARAMETER_STABILITY, sev,
-              f"PBO = {p:.1%} over {pbo['n_combinations']} CSCV splits ({pbo['n_variants']} variants, {pbo['n_blocks']} blocks). P(OOS Sharpe < 0 | selected) = {pbo['prob_oos_loss']:.1%}; IS→OOS degradation slope = {pbo['degradation_slope']}.",
+              f"PBO = {p:.1%} over {pbo['n_combinations']} CSCV splits ({pbo['n_variants']} variants, {pbo['n_blocks']} blocks). P(OOS Sharpe < 0 | selected) = {pbo['prob_oos_loss']:.1%}; IS→OOS degradation slope = {pbo['degradation_slope']}." + note,
               "We repeatedly picked the best variant on one half of history and checked how it ranked on the other half. PBO is how often the 'best' variant turned out below median when it mattered.",
               {"pbo": p, "prob_oos_loss": pbo["prob_oos_loss"], "degradation_slope": pbo["degradation_slope"], "n_variants": pbo["n_variants"]},
               "High PBO means choosing the best backtest is about as good as choosing at random.", "Only the variants supplied are considered.")

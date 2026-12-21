@@ -139,7 +139,7 @@ def _bar_hist(h: dict[str, list[float]], title: str, xlabel: str, scale: float =
     fig, ax = plt.subplots(figsize=(7.2, 2.3))
     mids = [(e[i] + e[i + 1]) / 2 * scale for i in range(len(c))]
     w = (e[1] - e[0]) * scale * 0.95
-    ax.bar(mids, c, width=w, color="#0e7490", alpha=0.85)
+    ax.bar(mids, c, width=w, color="#257de0")
     ax.axvline(0, color="#0f172a", linewidth=0.6)
     _style_ax(ax, title, xlabel, "Frequency (count)")
     return _fig_to_img(fig, height_mm=55)
@@ -151,16 +151,12 @@ def _cost_chart(curve: list[dict[str, Any]], be: float | None) -> Image | None:
         return None
     fig, ax = plt.subplots(figsize=(7.2, 2.4))
     x = [c["bps"] for c in pts]
-    ax.plot(x, [c.get("net_profit") or 0 for c in pts], marker="o", markersize=3, color="#0e7490", linewidth=1.2, label="Net profit")
+    ax.plot(x, [c.get("net_profit") or 0 for c in pts], marker="o", markersize=3, color="#257de0", linewidth=1.2, label="Net profit")
     ax.axhline(0, color="#b91c1c", linewidth=0.7)
     if be is not None and be > 0:
         ax.axvline(be, color="#c2410c", linestyle="--", linewidth=0.8, label=f"Break-even ≈ {be:.1f} bps")
         ax.legend(fontsize=7, frameon=False)
     _style_ax(ax, "Net profit vs additional cost per side", "Additional cost per side (basis points)", "Net profit (currency)")
-    ax2 = ax.twinx()
-    ax2.plot(x, [c.get("sharpe") or 0 for c in pts], color="#64748b", linewidth=0.8, linestyle=":")
-    ax2.set_ylabel("Sharpe (dotted)", fontsize=7.5, color="#475569")
-    ax2.tick_params(labelsize=7, colors="#475569")
     return _fig_to_img(fig)
 
 
@@ -178,7 +174,7 @@ def _heatmap(hm: dict[str, Any]) -> Image | None:
             z[ys.index(c["y"]), xs.index(c["x"])] = c["sharpe"]
     fig, ax = plt.subplots(figsize=(5.2, 2.9))
     lim = np.nanmax(np.abs(z)) if np.isfinite(z).any() else 1
-    im = ax.imshow(z, cmap="RdYlGn", vmin=-lim, vmax=lim, aspect="auto", origin="lower")
+    im = ax.imshow(z, cmap="RdBu", vmin=-lim, vmax=lim, aspect="auto", origin="lower")
     ax.set_xticks(range(len(xs)), [f"{v:g}" for v in xs])
     ax.set_yticks(range(len(ys)), [f"{v:g}" for v in ys])
     for i in range(len(ys)):
@@ -199,7 +195,7 @@ def _wf_chart(wf: list[dict[str, Any]]) -> Image | None:
     fig, ax = plt.subplots(figsize=(7.2, 2.3))
     x = [f["fold"] for f in wf]
     ax.bar([i - 0.2 for i in x], [f["is_sharpe"] for f in wf], width=0.4, color="#94a3b8", label="In-sample (selected)")
-    ax.bar([i + 0.2 for i in x], [f["oos_sharpe"] for f in wf], width=0.4, color="#0e7490", label="Out-of-sample")
+    ax.bar([i + 0.2 for i in x], [f["oos_sharpe"] for f in wf], width=0.4, color="#257de0", label="Out-of-sample")
     ax.axhline(0, color="#0f172a", linewidth=0.6)
     ax.legend(fontsize=7, frameon=False)
     _style_ax(ax, "Walk-forward: in-sample vs out-of-sample Sharpe", "Fold", "Annualised Sharpe")
@@ -302,7 +298,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         st.append(Paragraph("Claimed vs recalculated", H2))
         st.append(_table([["Metric", "Claimed", "Recalculated", "Difference", "Status"]] + [[v["metric"], num(v["claimed"], 4), num(v["recalculated"], 4), num(v["difference"], 4), v["status"]] for v in ver], [40 * mm, 30 * mm, 35 * mm, 35 * mm, 40 * mm]))
     ch = result.get("charts", {})
-    img = _line_chart([("Strategy", ch.get("equity", []), "#0e7490")] + ([(ch.get("benchmark_label", "Benchmark"), ch["benchmark_equity"], "#94a3b8")] if ch.get("benchmark_equity") else []), "Equity curve", "Equity (currency)")
+    img = _line_chart([("Strategy", ch.get("equity", []), "#257de0")] + ([(ch.get("benchmark_label", "Benchmark"), ch["benchmark_equity"], "#94a3b8")] if ch.get("benchmark_equity") else []), "Equity curve", "Equity (currency)")
     if img:
         st.append(img)
 
@@ -316,7 +312,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     img = _bar_hist(ch.get("return_histogram", {}), "Distribution of period returns", "Period return (%)")
     if img:
         st.append(img)
-    img = _line_chart([("Rolling Sharpe", ch.get("rolling_sharpe", []), "#0e7490")], "Rolling annualised Sharpe ratio", "Sharpe")
+    img = _line_chart([("Rolling Sharpe", ch.get("rolling_sharpe", []), "#257de0")], "Rolling annualised Sharpe ratio", "Sharpe")
     if img:
         st.append(img)
 
@@ -340,7 +336,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     st.append(Paragraph("8. Drawdown analysis", H1))
     st.append(_kv([("Max drawdown", pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
                    ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")]))
-    img = _line_chart([("Drawdown", ch.get("drawdown", []), "#b91c1c")], "Drawdown from running peak", "Drawdown (%)", percent=True, fill=True)
+    img = _line_chart([("Drawdown", ch.get("drawdown", []), "#dc3c3d")], "Drawdown from running peak", "Drawdown (%)", percent=True, fill=True)
     if img:
         st.append(img)
     mc = (result.get("robustness") or {}).get("monte_carlo") or {}

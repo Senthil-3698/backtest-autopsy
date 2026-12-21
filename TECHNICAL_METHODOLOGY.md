@@ -1,19 +1,192 @@
-# Technical Methodology
+# TECHNICAL_METHODOLOGY.md — Backtest Autopsy
 
-This document describes only the metrics currently implemented and the assumptions future research features must make explicit. The current API accepts a sequence of equally spaced **simple periodic returns** as decimal values.
+_Last updated: 2026-12-21 · Status: implemented in `quantitative_engine/autopsy_engine` (engine 0.1.0).
+Sections 0–9 are the method; section 10 lists the exact thresholds the code applies. Formula-level
+detail with code references is in `documentation/QUANTITATIVE_FORMULAS.md`._
 
-## Implemented measures
+## 0. Conventions
 
-Let `r_t` be periodic simple returns, `n` the observation count, and `A` periods per year.
+- Simple period returns $r_t = V_t / V_{t-1} - 1$; log returns $\ell_t = \ln(1+r_t)$.
+- $P$ = periods per year, inferred from the median timestamp spacing and confirmed by the user
+  (daily equities 252, crypto daily 365, weekly 52, monthly 12, intraday = bars/day × trading days).
+  Irregular sampling is flagged; annualised figures are then marked approximate.
+- Risk-free rate $R_f$ (annual, user-configurable, default 0) converted per period as
+  $r_f = (1+R_f)^{1/P} - 1$.
+- Sample standard deviation uses $\text{ddof}=1$.
+- **Time-series metrics** (from an equity/return series) and **trade-level metrics** (from closed
+  trades) are reported in separate tables and never mixed without explanation.
 
-- **Total return:** `prod(1 + r_t) - 1`.
-- **Annualized return:** `(prod(1 + r_t)) ** (A / n) - 1`. A total loss maps to `-1`. This geometric annualization assumes equal period spacing and does not imply the observed rate will persist.
-- **Annualized volatility:** sample standard deviation of periodic returns (`ddof=1`) multiplied by `sqrt(A)`. It is undefined for fewer than two observations.
-- **Sharpe ratio:** mean of periodic returns minus the per-period risk-free rate, divided by sample standard deviation, multiplied by `sqrt(A)`. Risk-free input must already use the same period convention. Undefined when fewer than two observations or zero sample deviation.
-- **Maximum drawdown:** minimum of `equity_t / running_peak_t - 1`, where equity starts at 1 and compounds each return; the initial equity is included as a peak.
+## 1. Performance (time-series)
 
-## Validation and limitations
+| Metric | Definition |
+|--------|-----------|
+| Total return | $V_T/V_0 - 1 = \prod(1+r_t) - 1$ |
+| CAGR | $(V_T/V_0)^{1/Y} - 1$, $Y$ = elapsed calendar years (days/365.25); undefined if $V_T \le 0$ |
+| Arithmetic mean | $\bar r = \frac1n\sum r_t$; annualised $\bar r \cdot P$ (labelled as such) |
+| Geometric mean | $\left(\prod(1+r_t)\right)^{1/n} - 1$ |
+| Annualised volatility | $\sigma \sqrt{P}$ (i.i.d. assumption disclosed) |
+| Sharpe | $\dfrac{\text{mean}(r_t - r_f)}{\text{std}(r_t - r_f)}\sqrt{P}$; undefined when std = 0 |
+| Downside deviation | $\sqrt{\frac1n\sum \min(r_t - \tau, 0)^2}$ over **all** $n$ observations, $\tau$ = MAR per period |
+| Sortino | $\dfrac{\text{mean}(r_t-\tau)}{DD}\sqrt{P}$ |
+| Max drawdown | $\min_t (V_t / \max_{s\le t} V_s - 1)$ |
+| Calmar | $\text{CAGR} / |\text{MDD}|$ (full sample unless stated) |
+| Drawdown duration | bars/days from peak to recovery to a new peak; open drawdowns reported as unrecovered |
+| Skewness / kurtosis | bias-corrected sample estimators; kurtosis reported as **excess** |
+| Exposure | fraction of bars with non-zero position |
+| Turnover | $\sum |\Delta w_t| / 2$ per year |
 
-Inputs must be finite simple returns, each at least `-1`; `periods_per_year` must be positive; risk-free rate must be finite. These metrics do not validate timestamps, trade execution, data provenance, benchmark alignment, taxes, market impact, or the absence of look-ahead/survivorship bias. They are sensitive to sampling frequency and return construction. A single sequence cannot establish statistical significance or robustness.
+## 2. Trade-level statistics
 
-No PBO, Deflated Sharpe Ratio, Monte Carlo, walk-forward, cost, or bias diagnostic is currently implemented. Such results require sufficient data and explicit methodological choices; they must never be fabricated or silently inferred. Future methods should cite primary references, document assumptions, and include independently checked formulas and edge-case tests.
+Win rate = wins / trades with non-zero P&L (zero-P&L trades counted separately); profit factor =
+gross profit / |gross loss| (∞ reported as "undefined: no losing trades"); expectancy = mean net P&L
+per trade; payoff ratio = avg win / |avg loss|; best/worst trade; max consecutive wins/losses;
+average holding period. Gross vs. net P&L reconciled: $\text{net} = \text{gross} - \text{commission}
+- \text{slippage}$, mismatches beyond tolerance become data-quality findings.
+
+## 3. Risk
+
+- **Historical VaR$_\alpha$**: $-Q_{1-\alpha}(r)$ (empirical quantile, linear interpolation).
+- **Historical ES$_\alpha$**: $-\text{mean}(r \mid r \le Q_{1-\alpha})$.
+- **Parametric (Gaussian) VaR**: $-(\mu + z_{1-\alpha}\sigma)$; shown only alongside a normality test
+  (Jarque–Bera) and labelled as model-dependent.
+- **Cornish–Fisher VaR**: skew/kurtosis-adjusted quantile; flagged unreliable for extreme moments.
+- Rolling volatility and rolling Sharpe with user window (default 63 bars).
+- Concentration: Herfindahl index of P&L by symbol and by month; long/short P&L contribution.
+
+## 4. Transaction-cost stress testing
+
+- Scenarios: zero-cost baseline, user costs, commission grid, slippage grid (bps), half-spread grid.
+- Trades re-priced: buy fill × (1 + c), sell fill × (1 − c), with c in fractional terms.
+- **Break-even cost**: smallest per-side cost $c^*$ where net total return (or Sharpe) ≤ 0, found by
+  bisection; reported as "not reached within tested range" if applicable.
+- **Market impact** (only when volume/ADV and volatility exist): square-root model
+  $I = Y \sigma_{daily}\sqrt{Q/ADV}$ with $Y$ user-set (default 1.0). Disclosed as an approximation.
+  A flat cost is never described as a market-impact model.
+
+## 5. Robustness
+
+- Parameter sensitivity grid + stability metric (dispersion of Sharpe across neighbouring params).
+- Walk-forward: rolling or anchored train/test windows; parameters chosen in-sample only.
+- IS vs. OOS degradation ratio $SR_{OOS}/SR_{IS}$.
+- Monte Carlo trade-order reshuffle (seeded) → distribution of MDD and final equity.
+- **Stationary bootstrap** (Politis–Romano) for metric confidence intervals; block length via
+  Politis–White; i.i.d. bootstrap only as a labelled comparison.
+- Execution perturbation: random fill delay / price noise within user bounds.
+- Subperiod and regime analysis (volatility terciles, trend vs. range via benchmark, user dates).
+
+## 6. Overfitting statistics
+
+- **PSR** (Bailey & López de Prado 2012), non-annualised $\widehat{SR}$, $n$ observations,
+  skew $\gamma_3$, raw kurtosis $\gamma_4$:
+  $PSR(SR^*) = \Phi\!\left(\dfrac{(\widehat{SR}-SR^*)\sqrt{n-1}}{\sqrt{1-\gamma_3\widehat{SR}+\frac{\gamma_4-1}{4}\widehat{SR}^2}}\right)$
+- **DSR** (Bailey & López de Prado 2014): PSR with
+  $SR^* = \sqrt{V[\widehat{SR}_k]}\left((1-\gamma)\Phi^{-1}\!\left(1-\tfrac1N\right)+\gamma\Phi^{-1}\!\left(1-\tfrac1{Ne}\right)\right)$,
+  $\gamma \approx 0.5772$. **Requires** the number of trials $N$ and the variance of trial Sharpes;
+  without them DSR is "Unable to assess" — never imputed.
+- **Minimum Track Record Length** from the PSR inversion.
+- **PBO via CSCV** (Bailey, Borwein, López de Prado, Zhu 2014): $T\times N$ trial-return matrix
+  split into $S$ (even) blocks; for each of $\binom{S}{S/2}$ IS/OOS splits select best IS trial,
+  compute its OOS relative rank $\omega = \text{rank}/(N+1)$, logit $\lambda=\ln(\omega/(1-\omega))$;
+  $PBO = \Pr[\lambda \le 0]$. **Requires** the full trial matrix.
+- **Purged k-fold with embargo** and **CPCV** (López de Prado 2018) for label-based strategies.
+
+## 7. Bias diagnostics
+
+Each check outputs a `Finding`: severity ∈ {Critical, High, Moderate, Low, No issue detected within
+tested scope, Unable to assess}, technical explanation, plain-English interpretation, evidence
+(numbers/charts), financial significance, limitations.
+
+| Bias | Example evidence |
+|------|------------------|
+| Look-ahead | fills at prices outside the bar's [low, high]; entries at the signal bar's close; fills before signal timestamps |
+| Survivorship | universe contains only currently-listed symbols; no delisted tickers; user declaration |
+| Data snooping | number of trials reported; DSR; PBO |
+| Overfitting | parameter-cliff sensitivity, OOS degradation, PBO |
+| Leakage | feature timestamps ≥ label timestamps; overlapping labels without purging |
+| Execution | fills at extreme prices, zero slippage on large sizes vs. volume, trading on zero-volume bars |
+| Corporate actions | unadjusted vs. adjusted price gaps around splits/dividends |
+| Benchmark | correlation/beta to chosen benchmark, asset-class mismatch |
+| Regime | share of total P&L from top 5% of months; subperiod Sharpe dispersion |
+
+## 8. Integrity scoring
+
+Dimensions: data integrity, reproducibility, statistical reliability, risk quality, execution
+realism, out-of-sample robustness, parameter stability, bias exposure. Each scored on a coarse
+ordinal scale with **evidence coverage** (share of applicable checks actually run). Missing evidence
+lowers coverage, not the score. Outcome label (Strong / Conditional / Weak Evidence, High Integrity
+Concerns, Insufficient Evidence) follows documented rules: e.g. any Critical finding → High
+Integrity Concerns; coverage below threshold → Insufficient Evidence. A composite number, if shown,
+is rounded to avoid false precision and always shown with its components.
+
+## 9. Reproducibility
+
+Every report lists: dataset SHA-256, config JSON hash, engine version, all seeds, analysis ID and
+UTC timestamp. Re-running with the same triple must reproduce identical numbers.
+
+## 10. Implemented execution model and thresholds
+
+### 10.1 Strategy simulator (Workflow B)
+
+- Target position is computed from data up to and including the close of bar *t*; the fill happens
+  at the **open of bar t+1**. A test shifts every input after *t* and asserts identical signals
+  for all 8 strategies (no look-ahead).
+- Fill price = open × (1 ± slippage_bps/10⁴); commission = notional × commission_bps/10⁴ + fixed fee.
+- Position size = `position_fraction` × current equity, fractional units, no rebalancing while
+  held. Simulation stops if equity reaches zero. Fills on zero-volume bars are counted and reported.
+- Break-even cost: bisection on extra per-side bps up to 500 bps (strategy) or 2000 bps (trade
+  re-pricing). "Already unprofitable" (break-even 0) is reported as its own High finding.
+
+### 10.2 Severity thresholds (from `bias.py`)
+
+| Check | Critical | High | Moderate | Low |
+|---|---|---|---|---|
+| Sample size (worst of) | n < 30 | n < 126 or PSR < 0.5 | PSR < 0.9, PSR unavailable, MinTRL > n, trades < 10 | PSR < 0.95, trades < 30 |
+| Bootstrap Sharpe CI | | upper ≤ 0 | lower ≤ 0 | lower < 0.3 |
+| DSR | | < 0.5 | < 0.9 | < 0.95 |
+| Tail risk | | excess kurtosis > 10 or skew < −2 | kurtosis > 3, skew < −0.5, or ES/VaR > 1.8 | normality rejected at 5% |
+| Trade concentration | | profit gone without best 5% of trades | < 30% of profit left | top symbol > 70% of P&L (> 3 symbols) |
+| Cost survival (break-even, bps/side) | ≤ 1 | < 5, or already unprofitable | < 15 | < 30, or no baseline costs modelled |
+| Costs declared | | zero total costs | | |
+| Fills outside bar range | ≥ 10% of trades | ≥ 1% | | < 1% |
+| P&L reconciliation | | ≥ 10% mismatched | ≥ 2% | > 0 |
+| Claimed metrics | ≥ 2 claims overstated | 1 overstated | understated or mismatched | |
+| Regime | | profit gone without best year (≥ 4 years) | < 50% positive years; volatility-regime Sharpe sign flip | profit gone without top 10% of months; < 24 months |
+| Walk-forward | | OOS Sharpe ≤ 0 | efficiency < 0.3 | efficiency < 0.6 |
+| Split sample (70/30) | | | early positive, late ≤ 0 | always at least Low: it is not true OOS |
+| Parameter stability | | positive-Sharpe share < 0.3 or neighbour retention < 0.5 | share < 0.6 or retention < 0.75 | retention unavailable |
+| PBO | > 0.75 | > 0.5 | > 0.25 | > 0.1 |
+
+**PBO nuance.** When PBO is Moderate or worse but the selected variant lost money out of sample in
+fewer than 5% of CSCV splits, the finding is downgraded to Low with an explanation. A high PBO
+then reflects near-equivalent variants (selecting the best is no better than random because all are
+similar), not a fitted winner. This follows Bailey et al., who read PBO together with the
+probability of OOS loss and the performance-degradation slope.
+
+Tolerances for claimed-metric checks are absolute + relative per metric (`_TOL` in `bias.py`).
+
+### 10.3 Scoring
+
+Points: Critical 0, High 25, Moderate 55, Low 80, No issue detected 100. "Unable to assess" earns
+no points and lowers coverage. Dimension score = mean points of assessed checks (rounded to 5);
+composite = coverage-weighted mean of dimension scores (rounded to 5). Outcome rules, in order:
+
+1. any Critical finding → High Integrity Concerns
+2. two or more High findings → High Integrity Concerns
+3. coverage < 50% → Insufficient Evidence
+4. composite ≥ 80, no High, and walk-forward or PBO scoring ≥ 75 → Strong Evidence
+5. composite ≥ 65 → Conditional Evidence
+6. otherwise → Weak Evidence
+
+The thresholds are judgement calls, documented so they can be challenged. They were calibrated
+on the five synthetic samples (whose expected labels are fixed in tests) and not on real data.
+
+## References
+
+- Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.
+- Bailey, D. & López de Prado, M. (2014). The Deflated Sharpe Ratio. *Journal of Portfolio Management*.
+- Bailey, Borwein, López de Prado & Zhu (2014). The Probability of Backtest Overfitting. *Journal of Computational Finance*.
+- López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley.
+- Politis, D. & Romano, J. (1994). The Stationary Bootstrap. *JASA*.
+- Bailey, Borwein, López de Prado & Zhu (2017). The Probability of Backtest Overfitting (published version).
+- Politis, D. & White, H. (2004), with Patton, Politis & White (2009) correction. Automatic block-length selection.
+- Almgren, R. et al. (2005). Direct Estimation of Equity Market Impact. *Risk*.

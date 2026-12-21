@@ -1,28 +1,29 @@
-# Roadmap
+# ROADMAP.md
 
-This is a direction, not a promise or a claim that listed features exist. Changes should be designed and tested incrementally.
+_Last updated: 2026-12-21. A direction, not a promise. Items move only when implemented and tested._
 
-## Foundation
+## Done (Phase 1 to 3)
 
-- [x] Repository documentation, baseline CI, local container configuration.
-- [x] Minimal API and tested return-series performance metrics.
-- [ ] Lock and routinely review dependencies; define release and versioning policy.
-- [ ] Establish reproducible analysis configuration and artifact schema.
+- [x] Engine: ingestion, validation, metrics, risk, costs, strategies, simulator, overfitting,
+      robustness, bias checks, scoring, synthetic samples.
+- [x] API: uploads, jobs, persistence, PDF reports, sharing, retention, deletion.
+- [x] Web UI covering all ten navigation sections, plus the shared-report view.
+- [x] Docker, compose, CI, documentation.
 
-## Research integrity
+## Next (Phase 4: production readiness)
 
-- [ ] Timestamped price/return data validation and provenance reporting.
-- [ ] Transaction-cost and slippage sensitivity analysis.
-- [ ] Out-of-sample and walk-forward evaluation.
-- [ ] Parameter sensitivity and Monte Carlo robustness analysis with recorded seeds.
-- [ ] Look-ahead and survivorship-bias diagnostics.
-- [ ] PBO and Deflated Sharpe Ratio when prerequisites are met.
+- [ ] Verify Docker builds and run the CI workflow on GitHub; fix whatever fails.
+- [ ] Alembic migrations; exercise PostgreSQL in CI.
+- [ ] Object storage for uploads (S3-compatible) so ephemeral-disk hosts work.
+- [ ] Deploy a public demo (frontend on Vercel Hobby, API on Render free) with synthetic samples only.
+- [ ] `pip-audit` and `npm audit` in CI; pin dependency versions with lock files for Python.
 
-## Product
+## Later (Phase 5: depth)
 
-- [ ] Interactive analysis dashboard and strategy comparison.
-- [ ] Reproducible, downloadable Strategy Integrity Reports (PDF).
-- [ ] Secure upload, retention, access-control, and deletion model before handling user data.
-- [ ] PostgreSQL-backed persistence after threat modeling and migration design.
-
-Prioritization should follow validated user needs, methodological review, security readiness, and maintainability—not feature count.
+- [ ] Optional accounts (email magic link) so audits follow the user across devices.
+- [ ] Optimisation-grid upload for Workflow C (trial matrix from external backtesters) in the UI.
+- [ ] Label-based ML workflow using the existing purged k-fold and CPCV splitters.
+- [ ] Multi-asset portfolio audits; survivorship checks against a delisting list.
+- [ ] Strategy comparison view (two audits side by side).
+- [ ] Shared queue (Redis/RQ) for multi-instance scaling.
+- [ ] Calibrate severity thresholds against a library of documented real-world backtest failures.

@@ -1,12 +1,21 @@
+# Local full stack: API + frontend + PostgreSQL.
+# Copy .env.example to .env first. Do not use the example credentials outside your machine.
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://backtest_autopsy:local-development-only@db:5432/backtest_autopsy}
+      BA_ENVIRONMENT: ${BA_ENVIRONMENT:-development}
+      BA_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-backtest_autopsy}:${POSTGRES_PASSWORD:-local-development-only}@db:5432/${POSTGRES_DB:-backtest_autopsy}
+      BA_CORS_ORIGINS: ${BA_CORS_ORIGINS:-http://localhost:3000}
+      BA_PUBLIC_BASE_URL: ${BA_PUBLIC_BASE_URL:-http://localhost:3000}
+      BA_COOKIE_SECURE: ${BA_COOKIE_SECURE:-false}
+      BA_TRUSTED_PROXY_HOPS: ${BA_TRUSTED_PROXY_HOPS:-0}
+    volumes:
+      - api_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -15,10 +24,12 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
+      args:
+        BACKEND_URL: http://api:8000
     environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      BACKEND_URL: http://api:8000
+    ports:
+      - "127.0.0.1:3000:3000"
     depends_on:
       - api
 
@@ -28,8 +39,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-backtest_autopsy}
       POSTGRES_USER: ${POSTGRES_USER:-backtest_autopsy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -40,3 +49,4 @@ services:
 
 volumes:
   postgres_data:
+  api_data:

@@ -1,33 +1,77 @@
-# Architecture
+# ARCHITECTURE.md
 
-## Current shape
+_Last updated: 2026-12-21_
 
-```text
-Browser -> Next.js starter UI
-                  |
-Client/API caller -> FastAPI
-                       |
-                 in-memory metrics calculation
+## Shape
 
-Docker Compose also starts PostgreSQL for local infrastructure development;
-the API does not currently use it.
+A modular monolith in three layers with one-way dependencies:
+
+```
+frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autopsy)  ──import──▶  quantitative_engine (autopsy_engine)
+                                             │
+                                             ├── SQLAlchemy ─▶ SQLite (dev) / PostgreSQL (prod)
+                                             └── data_dir/uploads (raw CSVs, retention-limited)
 ```
 
-- `frontend/`: Next.js App Router, React, TypeScript, and Tailwind CSS. Current UI is a static project-status shell.
-- `backend/src/backtest_autopsy/api.py`: HTTP boundary, request validation, and health route.
-- `backend/src/backtest_autopsy/metrics.py`: pure return-series metric functions without database or web-framework dependencies.
-- `backend/tests/`: calculation tests.
-- `quantitative-engine/`: reserved for future modular research components; no engine code is currently implemented there.
-- `.github/workflows/ci.yml`: backend tests and frontend type/build checks.
-- `compose.yaml`: local API, frontend, and PostgreSQL services.
+- The **engine** is pure Python and knows nothing about HTTP, databases or files on disk. It takes
+  bytes or DataFrames plus an `AnalysisConfig` and returns a JSON-serialisable result dict.
+- The **backend** owns persistence, ownership, jobs, rate limiting, PDF rendering and sharing.
+- The **frontend** renders results. It performs no financial calculations of its own beyond
+  formatting. Next.js rewrites proxy `/api/*` and `/health` to `BACKEND_URL`, so the browser only
+  ever talks to one origin.
 
-## Intended boundaries
+## Engine modules (`quantitative_engine/autopsy_engine/`)
 
-The API should validate and normalize inputs, then delegate computation to pure, testable engine functions. Future data adapters, diagnostics, reports, and persistence should remain separate modules. Statistical procedures must receive explicit inputs/configuration and record assumptions and seeds when randomness is involved. Persistence and upload features require a security and privacy design before implementation.
+| Module | Responsibility |
+|---|---|
+| `schemas.py` | Pydantic models: `Severity`, `Dimension`, `Finding`, `CostConfig`, `ClaimedMetrics`, `StrategyConfig`, `AnalysisConfig` |
+| `ingestion.py` | Decoding, delimiter sniffing, header checks, synonym-based column mapping with confidence, file-kind detection |
+| `validation.py` | Per-kind validation producing a `DataQualityReport`; derives missing fields; never silently drops rows |
+| `metrics/timeseries.py`, `metrics/trades.py` | Performance metrics and trade statistics |
+| `risk.py` | VaR/ES, normality, rolling stats, concentration, period concentration, benchmark relation |
+| `costs.py` | Trade re-pricing, break-even bisection, cost grid, square-root impact |
+| `strategies/` | Causal indicators, 8-strategy library with parameter constraints, bar simulator |
+| `overfitting.py` | PSR, DSR, MinTRL, PBO (CSCV), purged k-fold, CPCV |
+| `robustness.py` | Stationary bootstrap, Monte Carlo, perturbation, subperiods, regimes, walk-forward, parameter stability |
+| `bias.py` | About 25 check functions, each returning a `Finding` |
+| `scoring.py` | Dimension scores, coverage, composite and outcome label |
+| `autopsy.py` | The three workflow pipelines and `run_pipeline` |
+| `synthetic.py` | Five labelled synthetic sample datasets with their configs |
+| `fingerprint.py` | SHA-256 of datasets and configs for reproducibility |
 
-## API baseline
+## Backend modules (`backend/src/backtest_autopsy/`)
 
-- `GET /health`: process health response.
-- `POST /api/v1/metrics`: computes the currently supported performance metrics for a sequence of equally spaced simple returns.
+| Module | Responsibility |
+|---|---|
+| `config.py` | `Settings` from `BA_*` environment variables |
+| `db.py` | ORM models `Dataset`, `Analysis`, `ShareLink`, `AuditLog`; SQLite pragmas |
+| `security.py` | Owner cookie, upload checks, rate limiter, security headers |
+| `jobs.py` | `ThreadPoolExecutor` job runner with stage progress; retention purge |
+| `api.py` | Routes (see `documentation/API_DOCUMENTATION.md`), lifespan, middleware |
+| `reports/pdf.py` | ReportLab + Matplotlib 16-section PDF |
 
-The API does not ingest brokerage data, construct trades, run backtests, or persist results.
+## Data flow for one audit
+
+1. `POST /api/v1/datasets` stores the raw file and returns a preview with a suggested mapping.
+2. `POST /api/v1/datasets/{id}/validate` returns the data-quality report for the chosen mapping.
+3. `POST /api/v1/analyses` stores the request (mapping + full config) and submits a job.
+4. The job runs `run_pipeline`, writes the result JSON to `Analysis.result_text`, and records
+   dataset hash, config hash, engine version and seed.
+5. The UI polls `GET /api/v1/analyses/{id}` and renders the dashboard; the PDF is rendered on demand.
+
+## Key design decisions
+
+See `MEMORY.md` section 3 for the dated decision log. The most consequential:
+
+- Background jobs run in-process (no Redis) so the app runs on a single free-tier instance.
+  Interrupted jobs are marked failed on restart.
+- No user accounts yet. Ownership is an anonymous random cookie whose SHA-256 is stored.
+- Results are stored as JSON blobs rather than normalised tables. They are immutable once
+  written and always read whole.
+
+## Known architectural limits
+
+- The rate limiter and job runner are per-process. Horizontal scaling needs a shared store.
+- No Alembic migrations yet (`SCHEMA_VERSION = 1`, tables created at startup).
+- Uploads live on local disk. On hosts with ephemeral disks they must be treated as transient or
+  moved to object storage.

@@ -149,3 +149,54 @@ def test_delete_everything(client):
     assert client.get("/api/v1/datasets").json()
     assert client.delete("/api/v1/me").status_code == 204
     assert client.get("/api/v1/datasets").json() == []
+
+
+def test_client_ip_ignores_spoofed_forwarded_for():
+    from backtest_autopsy.security import client_ip
+
+    assert client_ip("10.0.0.5", None, 0) == "10.0.0.5"
+    # Without trusted proxies the header is ignored entirely.
+    assert client_ip("10.0.0.5", "1.2.3.4", 0) == "10.0.0.5"
+    # One trusted proxy: take the last entry, ignore anything the client prepended.
+    assert client_ip("10.0.0.5", "6.6.6.6, 203.0.113.9", 1) == "203.0.113.9"
+    # Header shorter than the hop count: fall back to the peer.
+    assert client_ip("10.0.0.5", "203.0.113.9", 2) == "10.0.0.5"
+
+
+def test_rate_limit_is_per_forwarded_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/r2.db")
+    monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "2")
+    monkeypatch.setenv("BA_TRUSTED_PROXY_HOPS", "1")
+    from backtest_autopsy.config import get_settings
+
+    get_settings.cache_clear()
+    from backtest_autopsy.api import app
+
+    body = {"returns": [0.01, 0.02]}
+    with TestClient(app) as c:
+        a = [c.post("/api/v1/metrics", json=body, headers={"x-forwarded-for": "198.51.100.1"}).status_code for _ in range(3)]
+        b = c.post("/api/v1/metrics", json=body, headers={"x-forwarded-for": "198.51.100.2"}).status_code
+    get_settings.cache_clear()
+    assert a == [200, 200, 429]
+    assert b == 200
+
+
+def test_rate_limit_is_per_owner_cookie(tmp_path, monkeypatch):
+    monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/r3.db")
+    monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "2")
+    from backtest_autopsy.config import get_settings
+
+    get_settings.cache_clear()
+    from backtest_autopsy.api import app
+
+    body = {"returns": [0.01, 0.02]}
+    with TestClient(app) as c1, TestClient(app) as c2:
+        c1.cookies.set("ba_owner", "a" * 43)
+        c2.cookies.set("ba_owner", "b" * 43)
+        a = [c1.post("/api/v1/metrics", json=body).status_code for _ in range(3)]
+        b = c2.post("/api/v1/metrics", json=body).status_code
+    get_settings.cache_clear()
+    assert a == [200, 200, 429]
+    assert b == 200  # same IP, different owner: separate bucket
