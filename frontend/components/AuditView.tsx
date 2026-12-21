@@ -1,5 +1,6 @@
 "use client";
 
+import { Brain, ChartLine, ChevronDown, Fingerprint, Gauge, Layers, LayoutGrid, Scale, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { AuditResult, CvProbe, DelistingStress, Finding, MembershipResult, RankingResult, SeverityKey, TrialGridResult } from "@/lib/api";
 import { SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
@@ -7,13 +8,13 @@ import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, IcByYearChar
 import { Card, KV, Note, OutcomeBadge, SeverityBadge, Stat, SyntheticBanner, Table } from "./ui";
 
 export const TABS = [
-  { id: "summary", label: "Summary" },
-  { id: "ml", label: "Signal Laboratory" },
-  { id: "analytics", label: "Strategy Analytics" },
-  { id: "risk", label: "Risk Laboratory" },
-  { id: "robustness", label: "Robustness Laboratory" },
-  { id: "bias", label: "Bias Diagnostics" },
-  { id: "data", label: "Data & Reproducibility" },
+  { id: "summary", label: "Summary", icon: LayoutGrid },
+  { id: "ml", label: "Signal Laboratory", icon: Brain },
+  { id: "analytics", label: "Strategy Analytics", icon: ChartLine },
+  { id: "risk", label: "Risk Laboratory", icon: Gauge },
+  { id: "robustness", label: "Robustness Laboratory", icon: Layers },
+  { id: "bias", label: "Bias Diagnostics", icon: Scale },
+  { id: "data", label: "Data & Reproducibility", icon: Fingerprint },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
@@ -30,33 +31,34 @@ export function FindingCard({ f, open: initial = false }: { f: Finding; open?: b
   const [open, setOpen] = useState(initial);
   const ev = Object.entries(f.evidence ?? {});
   return (
-    <div className="rounded border border-line bg-panel">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-panel2/60">
-        <SeverityBadge s={f.severity} />
+    <div className="rounded-[var(--radius-card)] border border-line bg-panel shadow-[var(--shadow-card)]">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex w-full flex-col gap-2.5 rounded-[var(--radius-card)] px-5 py-4 text-left transition-colors hover:bg-panel2/50 sm:flex-row sm:items-start sm:gap-4 sm:px-6">
+        <span className="shrink-0 sm:w-[168px]"><SeverityBadge s={f.severity} /></span>
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold">{f.title} <span className="font-normal text-muted">· {f.category}</span></div>
-          <div className="mt-0.5 text-[12.5px] text-muted">{f.plain_english}</div>
+          <div className="text-[14px] font-medium text-ink">{f.title} <span className="font-normal text-subtle">· {f.category}</span></div>
+          <div className="mt-1 text-[13.5px] leading-relaxed text-muted">{f.plain_english}</div>
         </div>
-        <span className="text-xs text-muted" aria-hidden>{open ? "−" : "+"}</span>
+        <ChevronDown className={`hidden size-4 shrink-0 text-subtle transition-transform sm:mt-0.5 sm:block ${open ? "rotate-180" : ""}`} strokeWidth={1.75} aria-hidden />
       </button>
       {open && (
-        <div className="space-y-2 border-t border-line px-3 py-3 text-[12.5px]">
-          <p><span className="font-semibold">Technical.</span> {f.technical}</p>
-          {f.significance && <p><span className="font-semibold">Why it matters.</span> {f.significance}</p>}
+        <div className="space-y-3 border-t border-line px-5 py-5 text-[13.5px] leading-relaxed sm:px-6">
+          <p><span className="font-medium">Technical.</span> <span className="text-muted">{f.technical}</span></p>
+          {f.significance && <p><span className="font-medium">Why it matters.</span> <span className="text-muted">{f.significance}</span></p>}
           {ev.length > 0 && (
             <div>
-              <div className="mb-1 font-semibold">Evidence</div>
-              <dl className="grid gap-x-6 sm:grid-cols-2">
+              <div className="mb-1 font-medium">Evidence</div>
+              <dl className="grid gap-x-8 sm:grid-cols-2">
                 {ev.map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2 border-b border-line/60 py-0.5">
+                  <div key={k} className="flex justify-between gap-3 border-b border-line py-1.5 text-[13px]">
                     <dt className="text-muted">{k.replaceAll("_", " ")}</dt>
-                    <dd className="num">{typeof v === "number" ? (Math.abs(v) < 10 && !Number.isInteger(v) ? v.toFixed(4) : v.toLocaleString()) : String(v ?? "—")}</dd>
+                    <dd className="num break-all text-right">{typeof v === "number" ? (Math.abs(v) < 10 && !Number.isInteger(v) ? v.toFixed(4) : v.toLocaleString()) : String(v ?? "—")}</dd>
                   </div>
                 ))}
               </dl>
             </div>
           )}
-          {f.limitations && <p className="text-muted"><span className="font-semibold">Limitations.</span> {f.limitations}</p>}
+          {f.limitations && <p className="text-muted"><span className="font-medium text-ink">Limitations.</span> {f.limitations}</p>}
         </div>
       )}
     </div>
@@ -72,41 +74,40 @@ function Summary({ r }: { r: R }) {
   const ts = r.performance?.timeseries ?? {};
   const top = sortFindings(r.findings).filter((f) => f.severity === "critical" || f.severity === "high");
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid gap-5 lg:grid-cols-3 lg:gap-6">
       <Card title="Integrity assessment" className="lg:col-span-1">
         <OutcomeBadge label={sc.outcome_label} large />
-        <p className="mt-3 text-[13px]">{sc.outcome_reason}</p>
-        <div className="mt-4 grid grid-cols-2 gap-4">
+        <p className="mt-4 text-[14px] leading-relaxed text-ink">{sc.outcome_reason}</p>
+        <div className="mt-6 grid grid-cols-2 gap-x-5 gap-y-6 border-t border-line pt-5">
           <Stat label="Composite score" value={sc.composite ?? "—"} hint="0–100, rounded to 5" />
-          <Stat label="Evidence coverage" value={pct(sc.coverage, 0)} hint="checks that could run" />
+          <Stat label="Evidence coverage" value={pct(sc.coverage, 0)} hint="Checks that could run" />
         </div>
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        <ul className="mt-6 space-y-2 border-t border-line pt-5">
           {SEVERITY_ORDER.map((s) => (
-            <span key={s} className="inline-flex items-center gap-1 text-[11px] text-muted">
-              <SeverityBadge s={s} /> <span className="num">{sc.counts[s] ?? 0}</span>
-            </span>
+            <li key={s} className="flex items-center justify-between gap-3 text-[13px]">
+              <SeverityBadge s={s} />
+              <span className="num text-muted">{sc.counts[s] ?? 0}</span>
+            </li>
           ))}
-        </div>
-        <Note>
-          <span className="mt-3 block">Labels describe the quality of the supplied backtest evidence. They are not a forecast of future returns.</span>
-        </Note>
+        </ul>
+        <p className="mt-5 text-[12.5px] leading-relaxed text-subtle">Labels describe the quality of the supplied backtest evidence. They are not a forecast of future returns.</p>
       </Card>
       <Card title="Dimension scores" subtitle="Mean of assessed checks; unassessable checks lower coverage, not the score" className="lg:col-span-2">
-        <div className="space-y-2">
+        <div className="divide-y divide-line">
           {sc.dimensions.map((d) => (
-            <div key={d.dimension} className="grid grid-cols-[180px_1fr_90px] items-center gap-3 text-[12.5px]">
-              <span>{d.label}</span>
-              <div className="h-2 rounded bg-panel2" aria-hidden>
-                {d.score != null && <div className="h-2 rounded" style={{ width: `${d.score}%`, background: d.score >= 80 ? "var(--ok)" : d.score >= 55 ? "var(--moderate)" : "var(--critical)" }} />}
+            <div key={d.dimension} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 text-[13.5px] first:pt-0 last:pb-0 sm:grid-cols-[200px_minmax(0,1fr)_112px]">
+              <span className="text-ink">{d.label}</span>
+              <span className="num text-right text-muted sm:order-3">{d.score == null ? "Not assessed" : <><span className="text-ink">{d.score}</span><span className="text-subtle"> · {d.assessed}/{d.checks}</span></>}</span>
+              <div className="col-span-2 h-1.5 rounded-full bg-panel2 sm:order-2 sm:col-span-1" aria-hidden>
+                {d.score != null && <div className="h-1.5 rounded-full" style={{ width: `${Math.max(d.score, 2)}%`, background: d.score >= 80 ? "var(--accent)" : d.score >= 55 ? "var(--high)" : "var(--critical)" }} />}
               </div>
-              <span className="num text-right text-muted">{d.score == null ? "not assessed" : `${d.score} · ${d.assessed}/${d.checks}`}</span>
             </div>
           ))}
         </div>
       </Card>
       {r.ml ? <MlHeadline r={r} /> : (
       <Card title="Headline metrics (recalculated)" className="lg:col-span-3">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4 lg:grid-cols-7">
           <Stat label="Total return" value={pct(ts.total_return)} tone={n(ts.total_return) != null && (ts.total_return as number) < 0 ? "neg" : undefined} />
           <Stat label="CAGR" value={pct(ts.cagr)} />
           <Stat label="Sharpe" value={num(ts.sharpe)} />
@@ -115,12 +116,12 @@ function Summary({ r }: { r: R }) {
           <Stat label="Volatility" value={pct(ts.annualized_volatility)} />
           <Stat label="Trades" value={int(r.performance?.trades?.n_trades)} />
         </div>
-        {r.performance?.basis && <Note><span className="mt-3 block">{r.performance.basis}</span></Note>}
+        {r.performance?.basis && <Note><span className="mt-5 block">{r.performance.basis}</span></Note>}
       </Card>
       )}
       {top.length > 0 && (
-        <div className="space-y-2 lg:col-span-3">
-          <h3 className="text-[13px] font-semibold">Key concerns</h3>
+        <div className="space-y-3 lg:col-span-3">
+          <h3 className="flex items-center gap-2 pt-2 text-[15px] font-medium text-ink"><TriangleAlert className="size-4 text-high" strokeWidth={1.75} aria-hidden />Key concerns</h3>
           {top.map((f) => <FindingCard key={f.check_id} f={f} />)}
         </div>
       )}
@@ -142,7 +143,7 @@ function MlHeadline({ r }: { r: R }) {
   const sp = ml.split;
   return (
     <Card title="Headline signal statistics (recalculated from your predictions and labels)" className="lg:col-span-3">
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
         <Stat label={ml.panel ? "Mean rank IC" : "Rank IC"} value={sk.available ? num(sk.rank_ic, 3) : "—"} hint={sk.available ? `${sk.out_of_sample ? "test" : "all"} ${ml.panel ? "dates" : "rows"}` : "no predictions"} tone={sk.available && (sk.rank_ic ?? 0) <= 0 ? "neg" : undefined} />
         <Stat label="p-value" value={sk.available ? num(sk.p_value, 3) : "—"} hint={ml.panel ? "Newey-West" : "overlap-adjusted"} />
         <Stat label="Train → test IC" value={sp.available ? `${num(sp.train_ic, 2)} → ${num(sp.test_ic, 2)}` : "—"} />
@@ -150,7 +151,7 @@ function MlHeadline({ r }: { r: R }) {
         <Stat label="CV inflation" value={ml.cv_probe.available ? num(worstInflation(ml.cv_probe), 3) : "—"} hint="shuffled − purged" />
         {ml.panel ? <Stat label="Symbols" value={int(ml.n_symbols)} hint={`${int(ml.n_dates)} dates`} /> : <Stat label="Features" value={int(ml.n_features)} />}
       </div>
-      <Note><span className="mt-3 block">Predictions are audited as supplied; the model and its training procedure are not visible. Skill is measured on test rows when your file marks a train/test split.</span></Note>
+      <Note><span className="mt-4 block">Predictions are audited as supplied; the model and its training procedure are not visible. Skill is measured on test rows when your file marks a train/test split.</span></Note>
     </Card>
   );
 }
@@ -168,7 +169,7 @@ function ProbeTable({ p, label }: { p: CvProbe; label: string }) {
       <Table head={["Validation scheme", "Out-of-fold rank IC", "Folds"]} align={["l", "r", "r"]}
         rows={[["Shuffled k-fold", num(sc.shuffled.rank_ic, 3), int(sc.shuffled.folds)], ["Contiguous k-fold", num(sc.contiguous.rank_ic, 3), int(sc.contiguous.folds)],
           ["Purged + embargoed k-fold", num(sc.purged.rank_ic, 3), int(sc.purged.folds)],
-          [<span key="i" className="font-semibold">Inflation (shuffled − purged)</span>, <span key="v" className="font-semibold">{num(p.inflation, 3)}</span>, ""]]} />
+          [<span key="i" className="font-medium">Inflation (shuffled − purged)</span>, <span key="v" className="font-medium">{num(p.inflation, 3)}</span>, ""]]} />
       {p.cpcv?.available && (
         <div className="mt-2 text-[12px]">
           <span className="text-muted">CPCV, {p.cpcv.n_splits} purged splits assembled into {p.cpcv.n_paths} backtest paths. Path rank IC: </span>
@@ -194,7 +195,7 @@ function SignalLab({ r }: { r: R }) {
   const u = ml.panel ? "dates" : "rows";
   const qs = sk.quantile_spread;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
       <Card title="Predictive skill" subtitle={sk.available ? `Measured on ${sk.scope}` : undefined}>
         {sk.available && sk.panel ? (
           <>
@@ -202,7 +203,7 @@ function SignalLab({ r }: { r: R }) {
               ["ICIR (per date)", num(sk.icir, 2)], ["Dates with positive IC", pct(sk.positive_ic_share, 1)], ["Newey-West t-statistic", num(sk.t_stat)],
               [`Newey-West p-value (lag ${sk.newey_west_lag})`, num(sk.p_value, 4)], ["p-value ignoring overlap", num(sk.naive?.p_value, 4)],
               ["Bootstrap 95% interval (mean IC)", bs?.available ? `[${num(bs.lower, 3)}, ${num(bs.upper, 3)}]` : "not available"]]} />
-            <Note><span className="mt-2 block">IC is the rank correlation between prediction and label across symbols on each date. Newey-West errors allow for overlapping labels making consecutive dates&apos; ICs dependent.</span></Note>
+            <Note><span className="mt-4 block">IC is the rank correlation between prediction and label across symbols on each date. Newey-West errors allow for overlapping labels making consecutive dates&apos; ICs dependent.</span></Note>
           </>
         ) : sk.available ? (
           <KV cols={1} rows={[["Rows", int(sk.n)], ["Effective sample size", num(sk.effective_n, 1)], ["Rank IC (Spearman)", num(sk.rank_ic, 3)], ["Pearson IC", num(sk.pearson_ic, 3)],
@@ -215,7 +216,7 @@ function SignalLab({ r }: { r: R }) {
       <Card title="Label overlap" subtitle={`Spans from the ${ml.label_span_source}`}>
         <KV cols={1} rows={[[ml.panel ? "Dates" : "Rows", int(ml.panel ? ml.n_dates : ml.n_rows)], [`Mean label span (${u})`, num(ov.mean_span, 1)], [`Longest span (${u})`, int(ov.max_span)], ["Mean concurrency", num(ov.mean_concurrency, 2)],
           ["Average uniqueness", num(ov.average_uniqueness, 3)], [`Effective sample size (${u})`, num(ov.effective_n, 1)]]} />
-        <Note><span className="mt-2 block">Overlapping labels share the same future returns, so neighbouring {u} are not independent. {ml.panel ? "The panel's significance tests use Newey-West errors with a lag of the longest span minus one." : "Significance tests above use the effective sample size (López de Prado 2018, ch. 4)."}</span></Note>
+        <Note><span className="mt-4 block">Overlapping labels share the same future returns, so neighbouring {u} are not independent. {ml.panel ? "The panel's significance tests use Newey-West errors with a lag of the longest span minus one." : "Significance tests above use the effective sample size (López de Prado 2018, ch. 4)."}</span></Note>
       </Card>
       {ml.membership && <MembershipCard m={ml.membership} />}
       <Card title="Train / test comparison">
@@ -229,19 +230,19 @@ function SignalLab({ r }: { r: R }) {
           <>
             <ProbeTable p={cv} label="All features" />
             {cv.excluding_flagged?.available && <ProbeTable p={cv.excluding_flagged} label={`Without ${cv.excluding_flagged.excluded?.join(", ")}`} />}
-            {cv.sampling && <Note><span className="mt-2 block">{cv.sampling}</span></Note>}
-            <Note><span className="mt-2 block">The same transparent baseline is fitted three ways. When shuffled folds score well above purged folds, information leaks between neighbouring rows and random-split validation overstates skill. This measures the data, not your model.</span></Note>
+            {cv.sampling && <Note><span className="mt-4 block">{cv.sampling}</span></Note>}
+            <Note><span className="mt-4 block">The same transparent baseline is fitted three ways. When shuffled folds score well above purged folds, information leaks between neighbouring rows and random-split validation overstates skill. This measures the data, not your model.</span></Note>
           </>
         ) : <Note>Not performed: {cv.reason}</Note>}
       </Card>
       {qs?.available && (
         <Card title="Quintile spread" subtitle={`${int(qs.n_dates)} dates with at least 10 assets`} className="lg:col-span-2">
-          <div className="grid gap-4 md:grid-cols-[1fr_2fr]">
+          <div className="grid gap-6 md:grid-cols-[1fr_2fr]">
             <KV cols={1} rows={[["Top minus bottom (mean label)", num(qs.mean_spread, 4)], ["Newey-West t-statistic", num(qs.t_stat)], ["Dates with positive spread", pct(qs.hit_rate, 1)]]} />
             <Table head={["Quintile", ...(qs.mean_label_by_quantile ?? []).map((_, i) => (i === 0 ? "1 (lowest)" : i === (qs.n_quantiles ?? 5) - 1 ? `${i + 1} (highest)` : String(i + 1)))]} align={["l", "r", "r", "r", "r", "r"]}
               rows={[["Mean label", ...(qs.mean_label_by_quantile ?? []).map((v) => num(v, 4))]]} />
           </div>
-          <Note><span className="mt-2 block">{qs.note}</span></Note>
+          <Note><span className="mt-4 block">{qs.note}</span></Note>
         </Card>
       )}
       {(r.charts.cumulative_ic?.length ?? 0) > 0 && (
@@ -267,7 +268,7 @@ function MembershipCard({ m }: { m: MembershipResult }) {
   return (
     <Card title="Point-in-time index membership" subtitle={`${int(f.n_symbols)} symbols, ${int(f.n_periods)} membership periods in your file`} className="lg:col-span-2">
       {m.note ? <Note>{m.note}</Note> : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-6 md:grid-cols-2">
           <div>
             <div className="mb-1 text-[12.5px] font-medium">Survivorship coverage</div>
             {cov?.available ? (
@@ -275,22 +276,22 @@ function MembershipCard({ m }: { m: MembershipResult }) {
                 ["Coverage of leavers' member-days", pct(cov.coverage_leavers, 0)], ["Coverage of stayers' member-days", pct(cov.coverage_stayers, 0)],
                 ["Leaver ÷ stayer coverage", num(cov.ratio, 2)], ["Members never in your data", int(cov.members_never_in_data)]]} />
             ) : <Note>Not assessed: {cov?.reason}</Note>}
-            {(cov?.leavers_never_in_data?.length ?? 0) > 0 && <Note><span className="mt-2 block">Leavers missing from your data: {cov!.leavers_never_in_data!.join(", ")}.</span></Note>}
+            {(cov?.leavers_never_in_data?.length ?? 0) > 0 && <Note><span className="mt-4 block">Leavers missing from your data: {cov!.leavers_never_in_data!.join(", ")}.</span></Note>}
           </div>
           <div>
             <div className="mb-1 text-[12.5px] font-medium">Use outside membership</div>
             {out?.available ? (
               <>
                 <KV cols={1} rows={[[`${(out.what ?? "").charAt(0).toUpperCase()}${(out.what ?? "").slice(1)} checked`, int(out.n)], ["Outside membership", `${int(out.n_outside)} (${pct(out.share_outside, 1)})`], ["Symbols not in the membership file", int(out.n_unknown_symbol)]]} />
-                {(out.top_outside_symbols?.length ?? 0) > 0 && <Note><span className="mt-2 block">Most often: {out.top_outside_symbols!.map((d) => `${d.symbol} (${d.count})`).join(", ")}.</span></Note>}
+                {(out.top_outside_symbols?.length ?? 0) > 0 && <Note><span className="mt-4 block">Most often: {out.top_outside_symbols!.map((d) => `${d.symbol} (${d.count})`).join(", ")}.</span></Note>}
               </>
             ) : <Note>Not assessed: {out?.reason}</Note>}
-            {m.skill_members_only?.rank_ic != null && <Note><span className="mt-2 block">Mean rank IC using index members only: <b className="num">{num(m.skill_members_only.rank_ic, 3)}</b> (p = {num(m.skill_members_only.p_value, 4)}).</span></Note>}
+            {m.skill_members_only?.rank_ic != null && <Note><span className="mt-4 block">Mean rank IC using index members only: <b className="num">{num(m.skill_members_only.rank_ic, 3)}</b> (p = {num(m.skill_members_only.p_value, 4)}).</span></Note>}
           </div>
         </div>
       )}
-      {m.enforced && <Note><span className="mt-2 block">Membership is enforced in this audit: on each decision date only symbols that were index members could be selected.</span></Note>}
-      <Note><span className="mt-2 block">{f.convention} {f.rows_excluded > 0 ? `${int(f.rows_excluded)} invalid row(s) in the file were excluded. ` : ""}{f.periods_merged > 0 ? `${int(f.periods_merged)} overlapping period(s) were merged.` : ""}</span></Note>
+      {m.enforced && <Note><span className="mt-4 block">Membership is enforced in this audit: on each decision date only symbols that were index members could be selected.</span></Note>}
+      <Note><span className="mt-4 block">{f.convention} {f.rows_excluded > 0 ? `${int(f.rows_excluded)} invalid row(s) in the file were excluded. ` : ""}{f.periods_merged > 0 ? `${int(f.periods_merged)} overlapping period(s) were merged.` : ""}</span></Note>
     </Card>
   );
 }
@@ -303,7 +304,7 @@ function PortfolioCard({ p }: { p: NonNullable<R["portfolio"]> }) {
       <Table head={["Symbol", "First bar", "Last bar", "Bars", "Trades", "Net P&L", "Share of capital", "Sharpe", "Max DD", "History"]} align={["l", "l", "l", "r", "r", "r", "r", "r", "r", "l"]}
         rows={p.sleeves.map((x) => [x.symbol, x.first_bar.slice(0, 10), x.last_bar.slice(0, 10), int(x.bars), int(x.n_trades), money(x.net_pnl), pct(x.contribution, 2), num(x.sharpe), pct(x.max_drawdown),
           [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : "", x.delisting_return != null ? `delisting ${pct(x.delisting_return, 0)}${x.delisting_pnl ? `, P&L ${money(x.delisting_pnl)}` : ", no open position"}` : ""].filter(Boolean).join(", ") || "full"])} />
-      <Note><span className="mt-2 block">Share of capital = sleeve net P&L divided by total starting capital, so the column sums to the portfolio&apos;s net return. {early > 0 && `${early} symbol(s) end early. `}{p.end_of_data_valuation}</span></Note>
+      <Note><span className="mt-4 block">Share of capital = sleeve net P&L divided by total starting capital, so the column sums to the portfolio&apos;s net return. {early > 0 && `${early} symbol(s) end early. `}{p.end_of_data_valuation}</span></Note>
       {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([k, v]) => `${k} (${v})`).join("; ")}.</span></Note>}
       {p.delisting_stress && <DelistingStressBlock d={p.delisting_stress} />}
     </Card>
@@ -314,8 +315,8 @@ function DelistingStressBlock({ d }: { d: DelistingStress }) {
   if (!d.available) return null;
   return (
     <div className="mt-4">
-      <div className="text-[13px] font-semibold">Delisting stress test (hypothetical)</div>
-      <Note><span className="mb-2 block">{d.affected_symbols?.length} symbol(s) stop trading with a position open and no delisting return in your file ({d.affected_symbols?.join(", ")}). {d.note}</span></Note>
+      <div className="text-[14px] font-medium text-ink">Delisting stress test (hypothetical)</div>
+      <Note><span className="mb-4 block">{d.affected_symbols?.length} symbol(s) stop trading with a position open and no delisting return in your file ({d.affected_symbols?.join(", ")}). {d.note}</span></Note>
       <Table head={["Assumed delisting return", "Source", "Total return", "CAGR", "Sharpe", "Max DD"]} align={["l", "l", "r", "r", "r", "r"]}
         rows={(d.scenarios ?? []).map((s) => [s.assumed_return == null ? "none (as supplied)" : pct(s.assumed_return, 0), s.source, pct(s.total_return), pct(s.cagr), num(s.sharpe), pct(s.max_drawdown)])} />
     </div>
@@ -340,13 +341,13 @@ function RankingCard({ k }: { k: RankingResult }) {
           ["Traded per rebalance", k.mean_traded_share_per_rebalance == null ? "—" : `${pct(k.mean_traded_share_per_rebalance, 1)} of equity`], ["Cost per rebalance", money(k.mean_cost_per_rebalance)],
           ["Orders that could not fill", int(k.unfilled_orders)], ["Converted at end of data", int(k.delisting_conversions)],
           ["Score rank IC", ic.available ? `${num(ic.mean_ic, 3)} (t = ${num(ic.t_stat)}, ${int(ic.n_periods)} periods)` : "not assessed"]]} />
-        <Note><span className="mt-2 block">{k.construction} {k.end_of_data_valuation}</span></Note>
+        <Note><span className="mt-4 block">{k.construction} {k.end_of_data_valuation}</span></Note>
         {!ic.available && <Note><span className="mt-1 block">Score IC: {ic.reason}</span></Note>}
         {excluded.length > 0 && <Note><span className="mt-1 block">Excluded: {excluded.map(([s, v]) => `${s} (${v})`).join("; ")}.</span></Note>}
         {eff && (
           <div className="mt-4">
-            <div className="text-[13px] font-semibold">Effect of index membership</div>
-            <Note><span className="mb-2 block">{eff.note}</span></Note>
+            <div className="text-[14px] font-medium text-ink">Effect of index membership</div>
+            <Note><span className="mb-4 block">{eff.note}</span></Note>
             <Table head={["Universe", "Total return", "CAGR", "Sharpe"]} align={["l", "r", "r", "r"]}
               rows={[["Index members only (audited)", pct(eff.members_only.total_return), pct(eff.members_only.cagr), num(eff.members_only.sharpe)],
                 ["Any symbol in the file", pct(eff.file_universe.total_return), pct(eff.file_universe.cagr), num(eff.file_universe.sharpe)]]} />
@@ -363,7 +364,7 @@ function RankingCard({ k }: { k: RankingResult }) {
         <Table head={["Symbol", "First bar", "Last bar", "Times selected", "Time held", "Trades", "Net P&L", "Share of capital", "History"]} align={["l", "l", "l", "r", "r", "r", "r", "r", "l"]}
           rows={shown.map((x) => [x.symbol, x.first_bar.slice(0, 10), x.last_bar.slice(0, 10), int(x.times_selected), pct(x.exposure, 0), int(x.n_trades), money(x.net_pnl), pct(x.contribution, 2),
             [x.starts_late ? "starts late" : "", x.ends_early ? "ends early" : "", x.delisting_return != null ? `delisting ${pct(x.delisting_return, 0)}` : "", x.open_at_end ? "held at end" : ""].filter(Boolean).join(", ") || "full"])} />
-        <Note><span className="mt-2 block">Net P&L includes open positions marked at the last close, so the share-of-capital column sums to the portfolio&apos;s net return.</span></Note>
+        <Note><span className="mt-4 block">Net P&L includes open positions marked at the last close, so the share-of-capital column sums to the portfolio&apos;s net return.</span></Note>
       </Card>
       <Card title="Recent rebalances" subtitle={`Last ${Math.min(12, k.rebalances.length)} of ${k.n_rebalances}${k.rebalances_truncated ? " (older ones omitted from the report)" : ""}`} className="lg:col-span-2">
         <Table head={["Decision", "Fill", "Eligible", "Long", "Short", "Traded / equity", "Cost"]} align={["l", "l", "r", "l", "l", "r", "r"]}
@@ -379,13 +380,13 @@ function Analytics({ r }: { r: R }) {
   const tr = r.performance?.trades;
   const st = r.strategy;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
       {st && (
         <Card title="Strategy configuration" className="lg:col-span-2">
           <KV cols={3} rows={[["Strategy", st.name], ["Parameters", Object.entries(st.params).map(([k, v]) => `${k}=${v}`).join(", ")], ["Execution", st.execution],
             ["Short selling", st.allow_short ? (r.ranking ? "long top, short bottom" : "allowed") : "long only"], [r.ranking ? "Gross exposure" : "Position fraction", num(st.position_fraction)],
             ["Open position at end", r.ranking ? `${r.ranking.contributions.filter((x) => x.open_at_end).length} positions` : st.open_positions_at_end != null ? `${st.open_positions_at_end} of ${st.symbols?.length ?? 0} sleeves` : st.open_position ? String(st.open_position.direction) : "none"]]} />
-          <Note><span className="mt-2 block">{st.description} {st.notes.join(" ")}</span></Note>
+          <Note><span className="mt-4 block">{st.description} {st.notes.join(" ")}</span></Note>
         </Card>
       )}
       {r.portfolio && <PortfolioCard p={r.portfolio} />}
@@ -426,13 +427,13 @@ function Risk({ r }: { r: R }) {
   const tc = r.risk?.trade_concentration as Record<string, unknown> | null | undefined;
   const mc = r.robustness?.monte_carlo as Record<string, unknown> | undefined;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
       <Card title="Tail risk" subtitle="One-period losses, as positive fractions">
         <KV cols={1} rows={[[`Historical VaR ${pct(t.level, 0)}`, pct(t.historical_var)], [`Historical ES ${pct(t.level, 0)}`, pct(t.historical_es)], ["Historical VaR 99%", pct(t.historical_var_99)],
           ["Historical ES 99%", pct(t.historical_es_99)], ["Gaussian VaR (model)", pct(t.gaussian_var)], ["Gaussian ES (model)", pct(t.gaussian_es)], ["Cornish–Fisher VaR", pct(t.cornish_fisher_var)],
           ["Jarque–Bera p-value", num(t.p_value, 4)], ["Normality rejected (5%)", t.reject_normal_5pct == null ? "—" : t.reject_normal_5pct ? "yes" : "no"],
           ["Share of moves beyond 3σ", pct(t.fraction_beyond_3sd, 2)], ["Expected under normal", pct(t.normal_expected_beyond_3sd, 2)]]} />
-        <Note><span className="mt-2 block">Model-based VaR assumes a distribution; historical VaR uses only observed returns. Tail estimates from short samples are imprecise.</span></Note>
+        <Note><span className="mt-4 block">Model-based VaR assumes a distribution; historical VaR uses only observed returns. Tail estimates from short samples are imprecise.</span></Note>
       </Card>
       <Card title="Drawdowns and concentration">
         <KV cols={1} rows={[["Max drawdown", pct(ts.max_drawdown)], ["Average drawdown", pct(ts.average_drawdown)], ["Drawdown episodes", int(ts.drawdown_episodes)],
@@ -446,13 +447,13 @@ function Risk({ r }: { r: R }) {
       {r.charts.return_histogram && <Card><Histogram title="Distribution of period returns" hist={r.charts.return_histogram} xlabel="Period return (%)" /></Card>}
       {mc && mc.available === true && (
         <Card title="Monte Carlo on trade sequence" subtitle={`${String(mc.n_simulations)} simulations · seed ${String(mc.seed)}`} className="lg:col-span-2">
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4">
             <Stat label="Historical max DD" value={pct(mc.actual_max_drawdown)} tone="neg" />
             <Stat label="Median permuted max DD" value={pct((mc.permutation_mdd_quantiles as Record<string, number>)["0.5"])} />
             <Stat label="5th pct permuted max DD" value={pct((mc.permutation_mdd_quantiles as Record<string, number>)["0.05"])} tone="neg" />
             <Stat label="Bootstrap P(net loss)" value={pct(mc.bootstrap_prob_loss, 1)} />
           </div>
-          <Note><span className="mt-2 block">Permutation keeps every trade but reorders them: total P&L is unchanged and only the path varies. The bootstrap resamples trades independently, which assumes trades are i.i.d.</span></Note>
+          <Note><span className="mt-4 block">Permutation keeps every trade but reorders them: total P&L is unchanged and only the path varies. The bootstrap resamples trades independently, which assumes trades are i.i.d.</span></Note>
         </Card>
       )}
       <Card title="Benchmark relationship" subtitle={r.risk?.benchmark_source} className="lg:col-span-2">
@@ -469,7 +470,7 @@ function TrialGridInfo({ g }: { g: TrialGridResult }) {
   const sel = g.selected;
   return (
     <div className="mt-3 border-t border-line pt-3">
-      <div className="mb-1 text-[12px] font-semibold">Uploaded variant grid</div>
+      <div className="mb-2 text-[14px] font-medium text-ink">Uploaded variant grid</div>
       <KV cols={1} rows={[
         ["Variants × complete dates", `${int(g.n_variants)} × ${int(g.n_observations)}`],
         ["Variants with positive Sharpe", pct(g.fraction_positive_sharpe, 0)],
@@ -477,7 +478,7 @@ function TrialGridInfo({ g }: { g: TrialGridResult }) {
         ["Audited variant", sel ? (sel.found ? `${sel.name} · ${pct(sel.rank_percentile, 0)} percentile${sel.is_best ? " (best in grid)" : ""}` : `${sel.name} · not found in grid`) : "not specified"],
         ["Closest variant to the audited returns", g.closest_variant ? `${g.closest_variant.name} (correlation ${num(g.closest_variant.correlation)})` : "—"],
       ]} />
-      {g.dsr_reason && <Note><span className="mt-2 block">{g.dsr_reason}</span></Note>}
+      {g.dsr_reason && <Note><span className="mt-4 block">{g.dsr_reason}</span></Note>}
     </div>
   );
 }
@@ -495,23 +496,23 @@ function Robustness({ r }: { r: R }) {
   const reg = rb.regimes;
   const [metric, setMetric] = useState<"net_profit" | "sharpe">("net_profit");
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
       <Card title="Transaction-cost survival" className="lg:col-span-2"
         actions={c?.available ? (
-          <div role="group" aria-label="Metric" className="flex overflow-hidden rounded border border-line text-[11px]">
+          <div role="group" aria-label="Metric" className="inline-flex rounded-lg bg-panel2 p-0.5 text-[12.5px]">
             {(["net_profit", "sharpe"] as const).map((m) => (
-              <button key={m} type="button" onClick={() => setMetric(m)} aria-pressed={metric === m} className={`px-2 py-1 ${metric === m ? "bg-panel2 text-ink" : "text-muted"}`}>{m === "net_profit" ? "Net profit" : "Sharpe"}</button>
+              <button key={m} type="button" onClick={() => setMetric(m)} aria-pressed={metric === m} className={`rounded-md px-3 py-1 ${metric === m ? "bg-panel text-ink shadow-sm" : "text-muted hover:text-ink"}`}>{m === "net_profit" ? "Net profit" : "Sharpe"}</button>
             ))}
           </div>
         ) : undefined}>
         {c?.available ? (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
             <div>
               <Stat label="Break-even extra cost" value={c.break_even_extra_bps_per_side == null ? "not reached" : `${num(c.break_even_extra_bps_per_side, 1)} bps/side`} />
-              <div className="mt-3"><Table head={["Scenario", "Net profit", "CAGR", "Sharpe", "Max DD"]} align={["l", "r", "r", "r", "r"]}
+              <div className="mt-5"><Table head={["Scenario", "Net profit", "CAGR", "Sharpe", "Max DD"]} align={["l", "r", "r", "r", "r"]}
                 rows={(c.scenarios ?? []).map((s) => [String(s.scenario), money(s.net_profit), pct(s.cagr), num(s.sharpe), pct(s.max_drawdown)])} /></div>
-              {c.square_root_impact_bps_median != null && <Note><span className="mt-2 block">Indicative square-root market impact for these order sizes: median {num(c.square_root_impact_bps_median)} bps, 95th percentile {num(c.square_root_impact_bps_p95)} bps. {c.impact_note}</span></Note>}
-              <Note><span className="mt-2 block">{c.assumption}</span></Note>
+              {c.square_root_impact_bps_median != null && <Note><span className="mt-4 block">Indicative square-root market impact for these order sizes: median {num(c.square_root_impact_bps_median)} bps, 95th percentile {num(c.square_root_impact_bps_p95)} bps. {c.impact_note}</span></Note>}
+              <Note><span className="mt-4 block">{c.assumption}</span></Note>
             </div>
             {r.charts.cost_curve && <CostCurve data={r.charts.cost_curve} breakEven={c.break_even_extra_bps_per_side} metric={metric} />}
           </div>
@@ -531,14 +532,14 @@ function Robustness({ r }: { r: R }) {
       </Card>
       {wf && wf.available === true && (
         <Card title="Walk-forward validation" className="lg:col-span-2">
-          {wf.source === "uploaded trial grid" && <Note><span className="mb-3 block">Re-selection over the uploaded grid: at each fold the best variant on past data is applied to the next, unseen period. This tests the selection process that produced the grid, not the audited return series itself.</span></Note>}
-          <div className="mb-3 grid grid-cols-3 gap-4">
+          {wf.source === "uploaded trial grid" && <Note><span className="mb-4 block">Re-selection over the uploaded grid: at each fold the best variant on past data is applied to the next, unseen period. This tests the selection process that produced the grid, not the audited return series itself.</span></Note>}
+          <div className="mb-5 grid grid-cols-1 gap-5 sm:grid-cols-3">
             <Stat label="Mean in-sample Sharpe" value={num(wf.mean_is_sharpe)} />
             <Stat label="Out-of-sample Sharpe" value={num(wf.oos_sharpe)} />
             <Stat label="Efficiency (OOS / IS)" value={num(wf.efficiency)} />
           </div>
           {r.charts.walk_forward && <WalkForwardChart data={r.charts.walk_forward} />}
-          <div className="mt-3"><Table head={["Fold", "Train", "Test", "Selected", "IS Sharpe", "OOS Sharpe"]} align={["l", "l", "l", "l", "r", "r"]}
+          <div className="mt-5"><Table head={["Fold", "Train", "Test", "Selected", "IS Sharpe", "OOS Sharpe"]} align={["l", "l", "l", "l", "r", "r"]}
             rows={(wf.folds as Record<string, unknown>[]).map((f) => [String(f.fold), `${f.train_start} → ${f.train_end}`, `${f.test_start} → ${f.test_end}`, String(f.selected_variant), num(f.is_sharpe), num(f.oos_sharpe)])} /></div>
         </Card>
       )}
@@ -549,9 +550,9 @@ function Robustness({ r }: { r: R }) {
       )}
       {grid?.available && grid.heatmap && (
         <Card title="Parameter stability" className="lg:col-span-2">
-          {ps && typeof ps.centre_variant === "string" && <Note><span className="mb-3 block">Centre of the neighbourhood: <code>{ps.centre_variant}</code> ({String(ps.centre_source)}).</span></Note>}
+          {ps && typeof ps.centre_variant === "string" && <Note><span className="mb-4 block">Centre of the neighbourhood: <code>{ps.centre_variant}</code> ({String(ps.centre_source)}).</span></Note>}
           {ps && ps.available === true && (
-            <div className="mb-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="mb-3 grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-4">
               <Stat label="Combinations" value={int(ps.n_combinations)} />
               <Stat label="Positive Sharpe" value={pct(ps.fraction_positive_sharpe, 0)} />
               <Stat label="Median / best Sharpe" value={`${num(ps.median_sharpe)} / ${num(ps.best_sharpe)}`} />
@@ -559,13 +560,13 @@ function Robustness({ r }: { r: R }) {
             </div>
           )}
           <Heatmap cells={grid.heatmap.cells} xName={grid.heatmap.x} yName={grid.heatmap.y} valueLabel="Annualised Sharpe" chosen={grid.heatmap.chosen ?? r.strategy?.params} chosenLabel={typeof ps?.centre_variant === "string" ? "the centre setting named above" : undefined} />
-          {grid.heatmap.aggregation && <Note><span className="mt-2 block">{grid.heatmap.aggregation}</span></Note>}
+          {grid.heatmap.aggregation && <Note><span className="mt-4 block">{grid.heatmap.aggregation}</span></Note>}
         </Card>
       )}
       {rb.execution_delay && (
         <Card title="Execution perturbation">
           <KV cols={1} rows={[["Sharpe (next-bar fills)", num(rb.execution_delay.sharpe_base)], ["Sharpe (one extra bar of delay)", num(rb.execution_delay.sharpe_one_bar_delay)], ["Total return with delay", pct(rb.execution_delay.total_return_one_bar_delay)]]} />
-          <Note><span className="mt-2 block">A strategy whose edge vanishes with one bar of delay depends on fill timing that may not be achievable.</span></Note>
+          <Note><span className="mt-4 block">A strategy whose edge vanishes with one bar of delay depends on fill timing that may not be achievable.</span></Note>
         </Card>
       )}
       {rb.price_perturbation && (rb.price_perturbation as Record<string, unknown>).available === true && (
@@ -578,7 +579,7 @@ function Robustness({ r }: { r: R }) {
       {ss && ss.available === true && (
         <Card title="Early vs late period">
           <KV cols={1} rows={[["First 70% Sharpe", num((ss.first_period as Record<string, number>).sharpe)], ["Last 30% Sharpe", num((ss.second_period as Record<string, number>).sharpe)], ["Ratio", num(ss.sharpe_ratio_second_over_first)]]} />
-          <Note><span className="mt-2 block">{String(ss.note)}</span></Note>
+          <Note><span className="mt-4 block">{String(ss.note)}</span></Note>
         </Card>
       )}
       {rb.subperiods && rb.subperiods.length > 0 && (
@@ -601,11 +602,11 @@ function Bias({ r }: { r: R }) {
   const [filter, setFilter] = useState<SeverityKey | "all">("all");
   const fs = sortFindings(r.findings).filter((f) => filter === "all" || f.severity === filter);
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter findings by severity">
-        <button type="button" onClick={() => setFilter("all")} aria-pressed={filter === "all"} className={`rounded border px-2 py-1 text-[11px] ${filter === "all" ? "border-accent text-ink" : "border-line text-muted"}`}>All ({r.findings.length})</button>
+        <button type="button" onClick={() => setFilter("all")} aria-pressed={filter === "all"} className={`h-8 rounded-full border px-3.5 text-[12.5px] transition-colors ${filter === "all" ? "border-ink bg-ink text-bg" : "border-line text-muted hover:text-ink"}`}>All ({r.findings.length})</button>
         {SEVERITY_ORDER.map((s) => (
-          <button key={s} type="button" onClick={() => setFilter(s)} aria-pressed={filter === s} className={`rounded border px-2 py-1 text-[11px] ${filter === s ? "border-accent text-ink" : "border-line text-muted"}`}>
+          <button key={s} type="button" onClick={() => setFilter(s)} aria-pressed={filter === s} className={`h-8 rounded-full border px-3.5 text-[12.5px] transition-colors ${filter === s ? "border-ink bg-ink text-bg" : "border-line text-muted hover:text-ink"}`}>
             {SEVERITY_META[s].short} ({r.scores.counts[s] ?? 0})
           </button>
         ))}
@@ -620,9 +621,9 @@ function DataTab({ r }: { r: R }) {
   const dq = r.data_quality;
   const m = r.meta;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
       <Card title="Data quality">
-        <div className="mb-3 grid grid-cols-3 gap-4">
+        <div className="mb-5 grid grid-cols-1 gap-5 sm:grid-cols-3">
           <Stat label="Quality score" value={num(dq.score, 1)} />
           <Stat label="Rows analysed" value={`${int(dq.rows_usable)} / ${int(dq.rows_received)}`} />
           <Stat label="Excluded" value={int(dq.rows_excluded)} tone={dq.rows_excluded ? "neg" : undefined} />
@@ -633,8 +634,8 @@ function DataTab({ r }: { r: R }) {
       <Card title="Reproducibility">
         <KV cols={1} rows={[["Analysis ID", m.analysis_id ?? "—"], ["Workflow", WORKFLOW_LABEL[m.workflow] ?? m.workflow], ["Verification level", m.verification_level.replaceAll("_", " ")],
           ["Engine version", m.engine_version], ["Generated (UTC)", m.generated_at.slice(0, 19)], ["Random seed", String(m.seed)],
-          ["Dataset SHA-256", <span key="d" className="break-all text-[11px]">{m.dataset_fingerprint_sha256}</span>], ["Config SHA-256", <span key="c" className="break-all text-[11px]">{m.config_hash_sha256}</span>]]} />
-        <Note><span className="mt-2 block">Re-running the same file with the same configuration and engine version reproduces every number in this audit.</span></Note>
+          ["Dataset SHA-256", <span key="d" className="break-all text-[12px]">{m.dataset_fingerprint_sha256}</span>], ["Config SHA-256", <span key="c" className="break-all text-[12px]">{m.config_hash_sha256}</span>]]} />
+        <Note><span className="mt-4 block">Re-running the same file with the same configuration and engine version reproduces every number in this audit.</span></Note>
       </Card>
       {dq.issues.length > 0 && (
         <Card title="Row-level issues" subtitle={dq.issues_truncated ? "First 500 shown" : undefined} className="lg:col-span-2">
@@ -646,11 +647,11 @@ function DataTab({ r }: { r: R }) {
       <Card title="Limitations and unverifiable claims" className="lg:col-span-2">
         <ul className="list-disc space-y-1 pl-5 text-[13px]">{r.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
         {r.unable_to_assess.length > 0 && (
-          <div className="mt-3"><Table head={["Check not performed", "Reason"]} rows={r.unable_to_assess.map((u) => [u.title, u.reason])} /></div>
+          <div className="mt-5"><Table head={["Check not performed", "Reason"]} rows={r.unable_to_assess.map((u) => [u.title, u.reason])} /></div>
         )}
       </Card>
       <Card title="Configuration" className="lg:col-span-2">
-        <pre className="num max-h-72 overflow-auto rounded bg-panel2 p-3 text-[11px]">{JSON.stringify(m.config, null, 2)}</pre>
+        <pre className="num max-h-72 overflow-auto rounded-lg bg-panel2 p-4 text-[12px]">{JSON.stringify(m.config, null, 2)}</pre>
       </Card>
       <Card title="Scoring methodology" className="lg:col-span-2">
         <pre className="whitespace-pre-wrap text-[12px] text-muted">{r.scores.methodology?.trim()}</pre>
@@ -663,15 +664,20 @@ export function AuditView({ r, tab: requested, onTab }: { r: R; tab: TabId; onTa
   const tabs = tabsFor(r);
   const tab: TabId = tabs.some((t) => t.id === requested) ? requested : "summary";
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {r.meta.synthetic && <SyntheticBanner />}
-      <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Audit sections">
-        {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} type="button" onClick={() => onTab(t.id)}
-            className={`whitespace-nowrap border-b-2 px-3 py-2 text-[13px] ${tab === t.id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink"}`}>
-            {t.label}
-          </button>
-        ))}
+      <nav className="scroll-x -mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Audit sections">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const on = tab === t.id;
+          return (
+            <button key={t.id} role="tab" aria-selected={on} type="button" onClick={() => onTab(t.id)}
+              className={`-mb-px inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[13.5px] transition-colors ${on ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}>
+              <Icon className={`size-4 ${on ? "text-accent" : "text-subtle"}`} strokeWidth={1.75} aria-hidden />
+              {t.label}
+            </button>
+          );
+        })}
       </nav>
       <div role="tabpanel">
         {tab === "summary" && <Summary r={r} />}
@@ -682,7 +688,7 @@ export function AuditView({ r, tab: requested, onTab }: { r: R; tab: TabId; onTa
         {tab === "bias" && <Bias r={r} />}
         {tab === "data" && <DataTab r={r} />}
       </div>
-      <p className="border-t border-line pt-3 text-[11px] text-muted">{r.meta.disclaimer} Period: {date(String(r.performance?.timeseries?.start ?? r.ml?.start ?? ""))} to {date(String(r.performance?.timeseries?.end ?? r.ml?.end ?? ""))}.</p>
+      <p className="border-t border-line pt-5 text-[12.5px] leading-relaxed text-subtle">{r.meta.disclaimer} Period: {date(String(r.performance?.timeseries?.start ?? r.ml?.start ?? ""))} to {date(String(r.performance?.timeseries?.end ?? r.ml?.end ?? ""))}.</p>
     </div>
   );
 }

@@ -24,9 +24,9 @@ export default function Docs() {
   return (
     <>
       <PageHeader title="Documentation" subtitle="How Backtest Autopsy computes, classifies and reports. The full methodology lives in TECHNICAL_METHODOLOGY.md in the repository." />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
         <Card title="Workflows">
-          <div className="space-y-3 text-[13px]">
+          <div className="space-y-4 text-[13.5px] leading-relaxed text-muted [&_b]:font-medium [&_b]:text-ink">
             <p><b>Trade history audit.</b> Upload trades (entry/exit times, prices, quantity, side, P&L, costs). Columns are auto-mapped and editable. Equity is built from realised P&L on exit dates, which understates intra-trade drawdowns; the report says so.</p>
             <p><b>OHLCV strategy analysis.</b> Upload one instrument&apos;s bars, or up to 50 symbols in one long file (date, symbol, OHLC) for an equal-capital portfolio of independent sleeves, and choose a built-in strategy. Portfolio audits add per-symbol contributions and survivorship evidence from where each symbol&apos;s history ends. Signals are computed at bar close t and filled at the open of bar t+1 with configured commission and slippage. Add a parameter grid to unlock parameter stability, walk-forward, PBO and DSR.</p>
             <p><b>Cross-sectional ranking strategies.</b> With a symbol column (up to 500 symbols) you can audit a rebalanced ranking portfolio: momentum (return from lookback to skip bars ago), low volatility or short-term reversal. On the last bar of each rebalance month the eligible symbols are ranked by score at the close and the top N are bought in equal weights at the next bar&apos;s open (with shorting, the bottom N are sold short); cash is shared and weights drift between rebalances. The audit reports turnover and cost per rebalance, whether the score actually ranks the returns that followed (rank IC), how many stocks the ranking chose from, and per-symbol contributions. A held stock whose data ends is converted to cash at its last close, adjusted by a delisting return when your file has one. With a membership file only index members can be selected on each date, and the report shows how much better the same rules would look if they could pick any stock in the file.</p>
@@ -36,7 +36,7 @@ export default function Docs() {
           </div>
         </Card>
         <Card title="Accepted files">
-          <ul className="list-disc space-y-1 pl-5 text-[13px]">
+          <ul className="list-disc space-y-2 pl-5 text-[13.5px] leading-relaxed text-muted marker:text-subtle">
             <li>CSV, TSV or TXT with a header row; comma, semicolon, tab or pipe delimiters; UTF-8 or Windows-1252.</li>
             <li>Dates in ISO or common formats; numbers may include thousands separators, currency symbols or accounting negatives like (125.00).</li>
             <li>Returns may be decimals (0.012) or percentages (1.2%); percentage detection is reported as an assumption.</li>
@@ -44,12 +44,12 @@ export default function Docs() {
           </ul>
         </Card>
         <Card title="Severity scale and outcome labels" className="lg:col-span-2">
-          <div className="grid gap-4 text-[13px] md:grid-cols-2">
+          <div className="grid gap-6 text-[13.5px] leading-relaxed text-muted md:grid-cols-2">
             <div>
               <p className="mb-2">Each check returns one of: Critical, High, Moderate or Low concern; No issue detected within tested scope; or Unable to assess. Points: 0 / 25 / 55 / 80 / 100. Unable to assess contributes no points and reduces coverage instead.</p>
               <p>Dimension score = mean points of its assessed checks. Composite = coverage-weighted mean of dimension scores. Both are rounded to the nearest 5 to avoid false precision.</p>
             </div>
-            <ol className="list-decimal space-y-1 pl-5">
+            <ol className="list-decimal space-y-2 pl-5 marker:text-subtle">
               <li>Any critical finding → High Integrity Concerns</li>
               <li>Two or more high findings → High Integrity Concerns</li>
               <li>Coverage below 50% → Insufficient Evidence</li>
@@ -60,20 +60,20 @@ export default function Docs() {
           </div>
         </Card>
         <Card title="Metric definitions" className="lg:col-span-2">
-          <dl className="grid gap-x-8 gap-y-2 text-[13px] md:grid-cols-2">
+          <dl className="grid gap-x-10 gap-y-5 text-[13.5px] md:grid-cols-2">
             {METRICS.map(([k, v]) => (
               <div key={k}>
-                <dt className="font-semibold">{k}</dt>
-                <dd className="num text-[12px] text-muted">{v}</dd>
+                <dt className="font-medium text-ink">{k}</dt>
+                <dd className="num mt-1 text-[13px] leading-relaxed text-muted">{v}</dd>
               </div>
             ))}
           </dl>
         </Card>
         <Card title="Privacy">
-          <p className="text-[13px]">Files are uploaded to and processed on the Backtest Autopsy server. They are stored under random identifiers, visible only to the browser that uploaded them, never sent to third-party or AI services, and deleted on request or after the retention period. Share links expose results and charts only, never raw data.</p>
+          <p className="text-[13.5px] leading-relaxed text-muted">Files are uploaded to and processed on the Backtest Autopsy server. They are stored under random identifiers, visible only to the browser that uploaded them, never sent to third-party or AI services, and deleted on request or after the retention period. Share links expose results and charts only, never raw data.</p>
         </Card>
         <Card title="Responsible use">
-          <p className="text-[13px]">This is an analytical and educational tool. It does not execute trades or give investment advice. Historical and simulated results do not guarantee future performance, and an integrity label is not a probability of future success.</p>
+          <p className="text-[13.5px] leading-relaxed text-muted">This is an analytical and educational tool. It does not execute trades or give investment advice. Historical and simulated results do not guarantee future performance, and an integrity label is not a probability of future success.</p>
         </Card>
       </div>
     </>

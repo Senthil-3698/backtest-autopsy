@@ -16,11 +16,11 @@ const up = await page.request.post(`${BASE}/api/v1/datasets`, { multipart: { fil
 if (up.status() !== 403) errors.push(`upload returned ${up.status()}, expected 403`);
 
 await page.goto(BASE);
-const card = page.locator("div.rounded-md", { hasText: "robust trend follower" }).last();
+const card = page.locator("article[data-sample]", { hasText: "robust trend follower" }).last();
 await card.getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 180_000 });
-await page.getByText("SYNTHETIC DATA").first().waitFor();
+await page.getByText("Synthetic data.").first().waitFor();
 
 await browser.close();
 if (errors.length) {

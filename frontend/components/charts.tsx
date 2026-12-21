@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartLine, Table2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   Area,
@@ -26,8 +27,8 @@ const NEG = "var(--chart-neg)";
 const GRID = "var(--chart-grid)";
 
 const tipStyle = {
-  contentStyle: { background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 4, fontSize: 12, color: "var(--ink)" },
-  labelStyle: { color: "var(--muted)", marginBottom: 2 },
+  contentStyle: { background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 10, fontSize: 12.5, color: "var(--ink)", padding: "8px 12px", boxShadow: "0 8px 24px rgb(0 0 0 / 0.08)" },
+  labelStyle: { color: "var(--muted)", marginBottom: 4 },
   itemStyle: { color: "var(--ink)", padding: 0 },
 };
 
@@ -59,23 +60,24 @@ export function ChartFrame({ title, caption, children, height = 240, table }: { 
   const [showTable, setShowTable] = useState(false);
   return (
     <figure className="min-w-0">
-      <figcaption className="mb-2 flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-semibold text-ink">{title}</span>
+      <figcaption className="mb-4 flex items-center justify-between gap-3">
+        <span className="text-[15px] font-medium tracking-[-0.01em] text-ink">{title}</span>
         {table && (
-          <button type="button" onClick={() => setShowTable((s) => !s)} className="text-[11px] text-muted underline-offset-2 hover:text-ink hover:underline">
+          <button type="button" onClick={() => setShowTable((s) => !s)} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] text-muted transition-colors hover:bg-panel2 hover:text-ink">
+            {showTable ? <ChartLine className="size-3.5" strokeWidth={1.75} aria-hidden /> : <Table2 className="size-3.5" strokeWidth={1.75} aria-hidden />}
             {showTable ? "Show chart" : "Show data table"}
           </button>
         )}
       </figcaption>
       {showTable && table ? (
-        <div className="max-h-[320px] overflow-auto rounded border border-line">
+        <div className="scroll-x max-h-[320px] overflow-auto rounded-lg border border-line">
           <table className="w-full text-[12px]">
             <thead className="sticky top-0 bg-panel2">
-              <tr>{table.head.map((h) => <th key={h} className="px-2 py-1 text-left font-medium text-muted">{h}</th>)}</tr>
+              <tr>{table.head.map((h) => <th key={h} className="px-3 py-2 text-left font-medium text-muted">{h}</th>)}</tr>
             </thead>
             <tbody>
               {table.rows.map((r, i) => (
-                <tr key={i} className="border-t border-line/60">{r.map((c, j) => <td key={j} className="num px-2 py-0.5">{c}</td>)}</tr>
+                <tr key={i} className="border-t border-line">{r.map((c, j) => <td key={j} className="num px-3 py-1.5">{c}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -85,7 +87,7 @@ export function ChartFrame({ title, caption, children, height = 240, table }: { 
           <ResponsiveContainer width="100%" height="100%">{children as React.ReactElement}</ResponsiveContainer>
         </div>
       )}
-      {caption && <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{caption}</p>}
+      {caption && <p className="mt-3 text-[12.5px] leading-relaxed text-muted">{caption}</p>}
     </figure>
   );
 }
@@ -205,12 +207,12 @@ export function WalkForwardChart({ data }: { data: { fold: number; is_sharpe: nu
   );
 }
 
-/** Diverging (blue = positive, red = negative, gray midpoint) cell grid. */
+/** Diverging (blue = positive, terracotta = negative, grey midpoint) cell grid. */
 function divColor(v: number | null, lim: number): string {
   if (v == null || !Number.isFinite(v)) return "transparent";
   const t = Math.max(-1, Math.min(1, v / (lim || 1)));
   const pole = t >= 0 ? "var(--div-pos)" : "var(--div-neg)";
-  return `color-mix(in oklab, ${pole} ${Math.round(Math.abs(t) * 100)}%, var(--div-mid))`;
+  return `color-mix(in oklab, ${pole} ${Math.round(Math.abs(t) * 62)}%, var(--div-mid))`; // capped so cell text keeps contrast
 }
 
 export function Heatmap({ cells, xName, yName, valueLabel, chosen, chosenLabel = "the configured parameter set" }: { cells: { x: number; y: number | null; sharpe: number | null; n?: number }[]; xName: string; yName: string | null; valueLabel: string; chosen?: Record<string, number>; chosenLabel?: string }) {
@@ -221,13 +223,13 @@ export function Heatmap({ cells, xName, yName, valueLabel, chosen, chosenLabel =
   const [hover, setHover] = useState<string | null>(null);
   return (
     <figure>
-      <figcaption className="mb-2 text-[13px] font-semibold">{valueLabel} across the parameter grid</figcaption>
+      <figcaption className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-ink">{valueLabel} across the parameter grid</figcaption>
       <div className="overflow-x-auto">
         <table className="border-separate" style={{ borderSpacing: 2 }}>
           <tbody>
             {ys.map((y) => (
               <tr key={y}>
-                <th className="num pr-2 text-right text-[11px] font-normal text-muted">{yName ? y : ""}</th>
+                <th className="num pr-2 text-right text-[12px] font-normal text-muted">{yName ? y : ""}</th>
                 {xs.map((x) => {
                   const c = cell(x, y);
                   const v = c?.sharpe ?? null;
@@ -242,7 +244,7 @@ export function Heatmap({ cells, xName, yName, valueLabel, chosen, chosenLabel =
                       onFocus={() => setHover(key)}
                       onBlur={() => setHover(null)}
                       title={`${xName}=${x}${yName ? `, ${yName}=${y}` : ""}: ${c ? `${valueLabel} ${num(v)}` : "not in the grid"}${c?.n && c.n > 1 ? ` (median of ${c.n} variants)` : ""}`}
-                      className={`num h-9 min-w-[52px] rounded-[3px] px-1 text-center text-[11px] ${isChosen ? "outline outline-2 outline-ink" : ""} ${hover === key ? "ring-2 ring-accent" : ""}`}
+                      className={`num h-9 min-w-[52px] rounded-[4px] px-1 text-center text-[12px] ${isChosen ? "outline outline-2 outline-ink" : ""} ${hover === key ? "ring-2 ring-accent" : ""}`}
                       style={{ background: divColor(v, lim), color: "var(--ink)" }}
                     >
                       {!c ? "—" : v == null ? "n/a" : v.toFixed(2)}
@@ -253,13 +255,13 @@ export function Heatmap({ cells, xName, yName, valueLabel, chosen, chosenLabel =
             ))}
             <tr>
               <th />
-              {xs.map((x) => <th key={x} className="num pt-1 text-[11px] font-normal text-muted">{x}</th>)}
+              {xs.map((x) => <th key={x} className="num pt-1 text-[12px] font-normal text-muted">{x}</th>)}
             </tr>
           </tbody>
         </table>
       </div>
-      <p className="mt-1.5 text-[11px] text-muted">
-        Columns: {xName}{yName ? `; rows: ${yName}` : ""}. Blue = positive, red = negative, gray ≈ 0. The outlined cell is {chosenLabel}.
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+        Columns: {xName}{yName ? `; rows: ${yName}` : ""}. Blue = positive, terracotta = negative, grey ≈ 0. The outlined cell is {chosenLabel}.
       </p>
     </figure>
   );
@@ -273,9 +275,9 @@ export function MonthlyReturns({ data }: { data: { year: number; month: number; 
   const yearly = (y: number) => data.filter((d) => d.year === y).reduce((a, d) => a * (1 + d.return), 1) - 1;
   return (
     <figure>
-      <figcaption className="mb-2 text-[13px] font-semibold">Monthly returns</figcaption>
+      <figcaption className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-ink">Monthly returns</figcaption>
       <div className="overflow-x-auto">
-        <table className="w-full border-separate text-[11px]" style={{ borderSpacing: 2 }}>
+        <table className="w-full border-separate text-[12px]" style={{ borderSpacing: 2 }}>
           <thead>
             <tr className="text-muted">
               <th className="text-left font-normal">Year</th>
@@ -290,18 +292,18 @@ export function MonthlyReturns({ data }: { data: { year: number; month: number; 
                 {MONTHS.map((_, i) => {
                   const d = data.find((x) => x.year === y && x.month === i + 1);
                   return (
-                    <td key={i} className="num h-6 rounded-[3px] text-center" style={{ background: d ? divColor(d.return, lim) : "transparent" }} title={d ? `${MONTHS[i]} ${y}: ${pct(d.return)}` : undefined}>
+                    <td key={i} className="num h-6 rounded-[4px] text-center" style={{ background: d ? divColor(d.return, lim) : "transparent" }} title={d ? `${MONTHS[i]} ${y}: ${pct(d.return)}` : undefined}>
                       {d ? (d.return * 100).toFixed(1) : ""}
                     </td>
                   );
                 })}
-                <td className="num pl-1 text-right font-semibold">{pct(yearly(y), 1)}</td>
+                <td className="num pl-1 text-right font-medium">{pct(yearly(y), 1)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="mt-1.5 text-[11px] text-muted">Values in %. Blue = gain, red = loss.</p>
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">Values in %. Blue = gain, terracotta = loss.</p>
     </figure>
   );
 }

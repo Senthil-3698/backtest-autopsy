@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { FlaskConical, Plus } from "lucide-react";
 import { Button, EmptyState, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -31,7 +32,7 @@ export default function Lab() {
       <PageHeader title={meta.title} subtitle={meta.body} />
       {err && <ErrorBox>{err}</ErrorBox>}
       {none ? (
-        <EmptyState title="No completed audit yet" body="This laboratory opens your most recent completed audit. Run an autopsy on your own data or on a synthetic sample first." action={<Button href="/autopsy/new">Start an autopsy</Button>} />
+        <EmptyState icon={FlaskConical} title="No completed audit yet" body="This laboratory opens your most recent completed audit. Run an autopsy on your own data or on a synthetic sample first." action={<Button href="/autopsy/new" icon={Plus}>Start an autopsy</Button>} />
       ) : !err && <div className="text-[13px] text-muted">Opening your most recent audit…</div>}
     </>
   );

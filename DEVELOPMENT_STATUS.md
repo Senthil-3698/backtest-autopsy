@@ -70,6 +70,11 @@ _Last updated: 2026-12-21 · Merged to `main`_
   the strategies; results card, cumulative score-IC chart, contributions, rebalance log, PDF
   section. Labelled synthetic sample "monthly momentum ranking" (40 stocks, 5 join the index after
   a run-up, 6 delist).
+- **Premium redesign of the web app**: one "Alpine slate" palette in light and dark, Inter typeface with
+  tabular figures, Lucide icons throughout (navigation, tabs, severity and outcome badges, buttons,
+  empty states), refined spacing and 12 px cards, responsive sidebar with an accessible mobile drawer
+  (Escape and focus return), no horizontal overflow at 390, 820 or 1440 px. Text colours meet
+  4.5:1 contrast on their surfaces; chart series pass the colour-vision checks.
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 

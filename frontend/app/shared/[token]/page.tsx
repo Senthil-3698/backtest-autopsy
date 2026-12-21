@@ -1,5 +1,6 @@
 "use client";
 
+import { Download, Eye } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo, ThemeToggle } from "@/components/AppShell";
@@ -17,17 +18,17 @@ export default function Shared() {
   }, [token]);
   return (
     <div className="min-h-screen">
-      <header className="flex h-12 items-center justify-between border-b border-line bg-panel px-4"><Logo /><ThemeToggle /></header>
-      <main className="mx-auto max-w-[1400px] p-4 lg:p-6">
+      <header className="sticky top-0 z-20 border-b border-line bg-panel/90 backdrop-blur"><div className="mx-auto flex h-16 max-w-[1320px] items-center justify-between px-4 sm:px-6 lg:px-10"><Logo /><ThemeToggle /></div></header>
+      <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
         {err && <ErrorBox>{err}</ErrorBox>}
         {d && (
           <>
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <div className="text-[11px] uppercase tracking-widest text-muted">Shared Strategy Integrity Report · read-only</div>
-                <h1 className="text-xl font-semibold">{d.name}</h1>
+                <div className="mb-2 inline-flex items-center gap-2 text-[13px] text-muted"><Eye className="size-4" strokeWidth={1.75} aria-hidden />Shared Strategy Integrity Report · read-only</div>
+                <h1 className="text-[26px] font-medium leading-tight tracking-[-0.025em] sm:text-[30px]">{d.name}</h1>
               </div>
-              <a href={`/api/v1/shared/${token}/report.pdf`} className="rounded border border-line px-3 py-2 text-[13px] font-semibold hover:bg-panel2">Download PDF</a>
+              <a href={`/api/v1/shared/${token}/report.pdf`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-panel px-4 text-[13.5px] font-medium hover:bg-panel2"><Download className="size-4" strokeWidth={1.75} aria-hidden />Download PDF</a>
             </div>
             <AuditView r={d.result} tab={tab} onTab={setTab} />
           </>

@@ -17,17 +17,17 @@ const step = (s) => console.log(`• ${s}`);
 
 step("landing");
 await page.goto(BASE);
-await page.getByRole("heading", { name: "Your Backtest Looks Profitable. But Is It Trustworthy?" }).waitFor();
-await page.getByText("Run Your First Autopsy").waitFor();
+await page.getByRole("heading", { name: "Your backtest looks profitable. But is it trustworthy?" }).waitFor();
+await page.getByText("Run your first autopsy").waitFor();
 await page.getByText("robust trend follower").waitFor();
 await shot("01-landing");
 
 step("run robust-trend sample from landing");
-const card = page.locator("div.rounded-md", { hasText: "robust trend follower" }).last();
+const card = page.locator("article[data-sample]", { hasText: "robust trend follower" }).last();
 await card.getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
-await page.getByText("SYNTHETIC DATA").first().waitFor();
+await page.getByText("Synthetic data.").first().waitFor();
 await shot("02-summary");
 for (const t of ["Strategy Analytics", "Risk Laboratory", "Robustness Laboratory", "Bias Diagnostics", "Data & Reproducibility"]) {
   step(`tab ${t}`);
@@ -112,7 +112,7 @@ await shot("06d-compare");
 
 step("multi-asset portfolio sample");
 await page.goto(BASE);
-await page.locator("div.rounded-md", { hasText: "multi-asset trend portfolio" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.locator("article[data-sample]", { hasText: "multi-asset trend portfolio" }).last().getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 120_000 });
 await page.getByRole("tab", { name: "Strategy Analytics" }).click();
@@ -126,7 +126,7 @@ await shot("06e-portfolio");
 
 step("ranking portfolio sample");
 await page.goto(BASE);
-await page.locator("div.rounded-md", { hasText: "monthly momentum ranking" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.locator("article[data-sample]", { hasText: "monthly momentum ranking" }).last().getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 180_000 });
 await page.getByRole("tab", { name: "Strategy Analytics" }).click();
@@ -141,7 +141,7 @@ await page.getByText("Ranking score versus subsequent returns").first().waitFor(
 
 step("ML signal sample");
 await page.goto(BASE);
-await page.locator("div.rounded-md", { hasText: "leaky ML signal" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.locator("article[data-sample]", { hasText: "leaky ML signal" }).last().getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 120_000 });
 await page.getByText("Headline signal statistics").waitFor();
@@ -158,7 +158,7 @@ if (mlPdf.status() !== 200 || (await mlPdf.body()).subarray(0, 4).toString() !==
 
 step("cross-sectional ML panel sample");
 await page.goto(BASE);
-await page.locator("div.rounded-md", { hasText: "cross-sectional ML factor" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.locator("article[data-sample]", { hasText: "cross-sectional ML factor" }).last().getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 180_000 });
 await page.getByText("Symbols").first().waitFor();

@@ -1,5 +1,6 @@
 "use client";
 
+import { Download, Link2, LoaderCircle } from "lucide-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuditView, TABS, type TabId } from "@/components/AuditView";
@@ -56,7 +57,7 @@ function AuditPage() {
   };
 
   if (err) return <ErrorBox>{err}</ErrorBox>;
-  if (!a) return <div className="text-[13px] text-muted">Loading audit…</div>;
+  if (!a) return <div className="flex items-center gap-2 text-[13.5px] text-muted"><LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} aria-hidden />Loading audit…</div>;
   const done = a.status === "completed" && a.result;
   return (
     <>
@@ -65,23 +66,23 @@ function AuditPage() {
         subtitle={`${WORKFLOW_LABEL[a.workflow] ?? a.workflow} · started ${dateTime(a.created_at)}${a.finished_at ? ` · finished ${dateTime(a.finished_at)}` : ""}`}
         actions={done ? (
           <>
-            <Button variant="ghost" onClick={() => { window.location.href = `/api/v1/analyses/${a.id}/report.pdf`; }}>Download PDF report</Button>
-            <Button variant="ghost" onClick={doShare}>Create share link</Button>
+            <Button variant="ghost" icon={Download} onClick={() => { window.location.href = `/api/v1/analyses/${a.id}/report.pdf`; }}>Download PDF report</Button>
+            <Button variant="ghost" icon={Link2} onClick={doShare}>Create share link</Button>
           </>
         ) : undefined}
       />
       {share && (
-        <div className="mb-4 rounded border border-line bg-panel px-3 py-2 text-[12.5px]">
+        <div className="mb-6 rounded-xl border border-line bg-panel px-4 py-3.5 text-[13px] leading-relaxed">
           Read-only link (copied if your browser allowed it), valid until {dateTime(share.expires_at)}:{" "}
           <span className="num break-all text-accent">{share.url}</span>. Raw data is never exposed through share links.{" "}
           <button type="button" className="text-muted underline hover:text-critical" onClick={revoke}>Revoke all links</button>
         </div>
       )}
-      {shareErr && <ErrorBox>{shareErr}</ErrorBox>}
+      {shareErr && <div className="mb-6"><ErrorBox>{shareErr}</ErrorBox></div>}
       {(a.status === "queued" || a.status === "running") && (
-        <Card title="Analysis in progress">
+        <Card title="Analysis in progress" icon={LoaderCircle}>
           <Progress value={a.progress} label={`Stage: ${a.stage}`} />
-          <p className="mt-3 text-xs text-muted">Your file is being processed on the server. Strategy audits with a parameter grid re-simulate every variant and can take longer.</p>
+          <p className="mt-4 text-[13px] text-muted">Your file is being processed on the server. Strategy audits with a parameter grid re-simulate every variant and can take longer.</p>
         </Card>
       )}
       {a.status === "failed" && <ErrorBox>The analysis failed: {a.error}</ErrorBox>}

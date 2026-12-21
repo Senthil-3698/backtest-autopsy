@@ -1,5 +1,6 @@
 "use client";
 
+import { Brain, CandlestickChart, Check, FileSpreadsheet, LineChart, Lock, Play, RotateCcw, ShieldCheck, Upload, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
@@ -11,6 +12,7 @@ import { int, num } from "@/lib/format";
 type Report = Awaited<ReturnType<typeof api.validate>>["report"];
 type Tri = "unknown" | "yes" | "no";
 
+const KIND_ICON: Record<Kind, LucideIcon> = { trades: FileSpreadsheet, ohlcv: CandlestickChart, returns: LineChart, signals: Brain };
 const KIND_LABEL: Record<Kind, string> = { trades: "Trade history", ohlcv: "OHLCV price bars + strategy", returns: "Return series", signals: "ML signals" };
 const KIND_HELP: Record<Kind, string> = {
   trades: "One row per closed trade: entry/exit time, prices, quantity, side, P&L, costs.",
@@ -27,23 +29,25 @@ const FIELD_LABEL: Record<string, string> = {
 
 function Step({ n, title, active, done, children }: { n: number; title: string; active: boolean; done: boolean; children: React.ReactNode }) {
   return (
-    <section className={`rounded-md border ${active ? "border-accent/60" : "border-line"} bg-panel`} aria-current={active ? "step" : undefined}>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-2.5">
-        <span className={`num flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${done ? "bg-ok text-accent-ink" : active ? "bg-accent text-accent-ink" : "bg-panel2 text-muted"}`}>{done ? "✓" : n}</span>
-        <h2 className="text-[13px] font-semibold">{title}</h2>
+    <section className={`rounded-[var(--radius-card)] border bg-panel shadow-[var(--shadow-card)] transition-colors ${active ? "border-accent/50" : "border-line"}`} aria-current={active ? "step" : undefined}>
+      <header className="flex items-center gap-3 px-5 py-4 sm:px-6">
+        <span className={`num flex size-7 shrink-0 items-center justify-center rounded-full text-[12.5px] font-medium ${done ? "bg-ok/12 text-ok" : active ? "bg-accent text-accent-ink" : "bg-panel2 text-muted"}`}>
+          {done ? <Check className="size-4" strokeWidth={2} aria-label="Done" /> : n}
+        </span>
+        <h2 className={`text-[15px] font-medium tracking-[-0.01em] ${active || done ? "text-ink" : "text-muted"}`}>{title}</h2>
       </header>
-      {(active || done) && <div className="p-4">{children}</div>}
+      {(active || done) && <div className="border-t border-line px-5 py-5 sm:px-6 sm:py-6">{children}</div>}
     </section>
   );
 }
 
-const inputCls = "w-full rounded border border-line bg-panel2 px-2 py-1.5 text-[13px] text-ink";
+const inputCls = "h-10 w-full rounded-lg border border-line-strong bg-panel px-3 text-[13.5px] text-ink transition-colors placeholder:text-subtle hover:border-subtle focus:border-accent focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50";
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <label className="block text-[12px]">
-      <span className="mb-1 block text-muted">{label}</span>
+    <label className="block min-w-0 text-[13px]">
+      <span className="mb-1.5 block font-medium text-ink">{label}</span>
       {children}
-      {hint && <span className="mt-0.5 block text-[11px] text-muted">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-[12.5px] leading-snug text-muted">{hint}</span>}
     </label>
   );
 }
@@ -288,40 +292,47 @@ export default function NewAutopsy() {
   return (
     <>
       <PageHeader title="New Autopsy" subtitle="Upload data, confirm the column mapping, review data quality, configure assumptions, run." />
-      <div className="mb-4 rounded border border-line bg-panel px-3 py-2 text-[12px] text-muted">
-        <b className="text-ink">Privacy:</b> your file is transmitted to the Backtest Autopsy server for analysis. It is visible only to this browser, never shared with third parties or AI services, and its raw contents are deleted after {limits?.days ?? 30} days or when you delete it in Settings.
+      <div className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-panel px-4 py-3.5 text-[13px] leading-relaxed text-muted">
+        <Lock className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} aria-hidden />
+        <span><span className="font-medium text-ink">Privacy.</span> Your file is transmitted to the Backtest Autopsy server for analysis. It is visible only to this browser, never shared with third parties or AI services, and its raw contents are deleted after {limits?.days ?? 30} days or when you delete it in Settings.</span>
       </div>
       {err && <div className="mb-4"><ErrorBox>{err}</ErrorBox></div>}
       <div className="space-y-4">
         <Step n={1} title="Choose workflow and upload" active={step === 1} done={step > 1}>
           {step === 1 ? (
             <>
-              <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Workflow">
-                {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
-                  <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                    className={`rounded border px-3 py-2 text-left ${kind === k ? "border-accent bg-panel2" : "border-line hover:bg-panel2/60"}`}>
-                    <div className="text-[13px] font-semibold">{KIND_LABEL[k]}</div>
-                    <div className="mt-0.5 text-[11.5px] text-muted">{KIND_HELP[k]}</div>
-                  </button>
-                ))}
+              <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" role="radiogroup" aria-label="Workflow">
+                {(Object.keys(KIND_LABEL) as Kind[]).map((k) => {
+                  const Icon = KIND_ICON[k];
+                  const on = kind === k;
+                  return (
+                    <button key={k} type="button" role="radio" aria-checked={on} onClick={() => setKind(k)}
+                      className={`flex flex-col rounded-xl border p-4 text-left transition-colors ${on ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong hover:bg-panel2/50"}`}>
+                      <Icon className={`size-5 ${on ? "text-accent" : "text-subtle"}`} strokeWidth={1.5} aria-hidden />
+                      <div className="mt-3 text-[14px] font-medium text-ink">{KIND_LABEL[k]}</div>
+                      <div className="mt-1 text-[12.5px] leading-relaxed text-muted">{KIND_HELP[k]}</div>
+                    </button>
+                  );
+                })}
               </div>
               <div
                 onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
                 onDragLeave={() => setDrag(false)}
                 onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) upload(f); }}
-                className={`flex flex-col items-center justify-center rounded-md border-2 border-dashed px-6 py-10 text-center ${drag ? "border-accent bg-accent/5" : "border-line"}`}
+                className={`flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-12 text-center transition-colors ${drag ? "border-accent bg-accent-soft" : "border-line-strong bg-panel2/40"}`}
               >
-                <div className="text-sm font-semibold">{busy ? `Uploading ${file?.name}…` : "Drag and drop a CSV file here"}</div>
-                <div className="mt-1 text-[12px] text-muted">or</div>
-                <Button variant="ghost" className="mt-2" onClick={() => inputRef.current?.click()} disabled={busy}>Choose file</Button>
+                <span className="flex size-11 items-center justify-center rounded-full bg-panel text-accent shadow-[var(--shadow-card)]"><Upload className="size-5" strokeWidth={1.5} aria-hidden /></span>
+                <div className="mt-4 text-[15px] font-medium text-ink">{busy ? `Uploading ${file?.name}…` : "Drag and drop a CSV file here"}</div>
+                <div className="mt-1 text-[13px] text-muted">or</div>
+                <Button variant="ghost" className="mt-3" onClick={() => inputRef.current?.click()} disabled={busy}>Choose file</Button>
                 <input ref={inputRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" aria-label="Upload file" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
-                <div className="mt-3 text-[11px] text-muted">CSV / TSV / TXT · up to {limits?.mb ?? 50} MB and {int(limits?.rows ?? 2000000)} rows · any common delimiter</div>
+                <div className="mt-4 text-[12.5px] text-subtle">CSV, TSV or TXT · up to {limits?.mb ?? 50} MB and {int(limits?.rows ?? 2000000)} rows · any common delimiter</div>
               </div>
             </>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-              <span><b>{ds?.name}</b> · {KIND_LABEL[kind]} · {int(ds?.n_rows)} rows · SHA-256 <span className="num text-[11px] text-muted">{ds?.sha256.slice(0, 16)}…</span></span>
-              <Button variant="ghost" onClick={reset}>Start over</Button>
+              <span><b>{ds?.name}</b> · {KIND_LABEL[kind]} · {int(ds?.n_rows)} rows · SHA-256 <span className="num text-[12px] text-muted">{ds?.sha256.slice(0, 16)}…</span></span>
+              <Button variant="ghost" icon={RotateCcw} onClick={reset}>Start over</Button>
             </div>
           )}
         </Step>
@@ -330,19 +341,19 @@ export default function NewAutopsy() {
           {preview && (
             <div className="space-y-4">
               {preview.detected_kind !== kind && (
-                <div className="rounded border border-high/40 bg-high/10 px-3 py-2 text-[12px] text-high">
+                <div className="rounded-xl border border-high/30 bg-high/8 px-4 py-3 text-[13px] text-high">
                   This file looks more like a {KIND_LABEL[preview.detected_kind].toLowerCase()} file. Check the workflow, or start over and pick “{KIND_LABEL[preview.detected_kind]}”.
                 </div>
               )}
-              <div className="text-[12px] text-muted">Detected delimiter “{preview.delimiter === "\t" ? "tab" : preview.delimiter}”, encoding {preview.encoding}. Suggested mappings show a confidence score; correct anything that is wrong.</div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="text-[13px] text-muted">Detected delimiter “{preview.delimiter === "\t" ? "tab" : preview.delimiter}”, encoding {preview.encoding}. Suggested mappings show a confidence score; correct anything that is wrong.</div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {preview.fields[kind].map((f) => {
                   const req = preview.required[kind].includes(f);
                   const conf = preview.confidence[f] ?? 0;
                   return (
                     <Field key={f} label={`${FIELD_LABEL[f] ?? f}${req ? " *" : ""}`} hint={mapping[f] && mapping[f] === preview.mapping[f] && conf > 0 ? `auto-mapped · confidence ${Math.round(conf * 100)}%` : undefined}>
                       <select className={inputCls} value={mapping[f] ?? ""} disabled={step > 2} onChange={(e) => { setMapping({ ...mapping, [f]: e.target.value || null }); setReport(null); }}>
-                        <option value="">— not mapped —</option>
+                        <option value="">Not mapped</option>
                         {preview.columns.map((c) => <option key={c} value={c}>{c}</option>)}
                       </select>
                     </Field>
@@ -350,19 +361,19 @@ export default function NewAutopsy() {
                 })}
               </div>
               <div>
-                <div className="mb-1 text-[12px] text-muted">Preview (first {preview.rows.length} of {int(preview.n_rows)} rows)</div>
-                <div className="max-h-64 overflow-auto rounded border border-line">
-                  <table className="w-full text-[11.5px]">
-                    <thead className="sticky top-0 bg-panel2"><tr>{preview.columns.map((c) => <th key={c} className="whitespace-nowrap px-2 py-1 text-left font-medium">{c}{Object.entries(mapping).filter(([, v]) => v === c).map(([k]) => <span key={k} className="ml-1 rounded bg-accent/20 px-1 text-[10px] text-accent">{k}</span>)}</th>)}</tr></thead>
-                    <tbody>{preview.rows.map((r, i) => <tr key={i} className="border-t border-line/60">{preview.columns.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-0.5">{r[c]}</td>)}</tr>)}</tbody>
+                <div className="mb-1.5 text-[13px] text-muted">Preview (first {preview.rows.length} of {int(preview.n_rows)} rows)</div>
+                <div className="scroll-x max-h-64 overflow-auto rounded-lg border border-line">
+                  <table className="w-full text-[12.5px]">
+                    <thead className="sticky top-0 bg-panel2"><tr>{preview.columns.map((c) => <th key={c} className="whitespace-nowrap px-3 py-2 text-left font-medium">{c}{Object.entries(mapping).filter(([, v]) => v === c).map(([k]) => <span key={k} className="ml-1.5 rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent">{k}</span>)}</th>)}</tr></thead>
+                    <tbody>{preview.rows.map((r, i) => <tr key={i} className="border-t border-line/60">{preview.columns.map((c) => <td key={c} className="num whitespace-nowrap px-3 py-1.5">{r[c]}</td>)}</tr>)}</tbody>
                   </table>
                 </div>
               </div>
               {step === 2 && (
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button onClick={validate} disabled={busy || missingRequired.length > 0 || !!pnlProblem}>{busy ? "Validating…" : "Validate data"}</Button>
-                  {missingRequired.length > 0 && <span className="text-[12px] text-critical">Map required fields: {missingRequired.map((f) => FIELD_LABEL[f]).join(", ")}</span>}
-                  {pnlProblem && <span className="text-[12px] text-critical">Map a P&L column, or entry price, exit price and quantity.</span>}
+                  <Button icon={ShieldCheck} onClick={validate} disabled={busy || missingRequired.length > 0 || !!pnlProblem}>{busy ? "Validating…" : "Validate data"}</Button>
+                  {missingRequired.length > 0 && <span className="text-[13px] text-critical">Map required fields: {missingRequired.map((f) => FIELD_LABEL[f]).join(", ")}</span>}
+                  {pnlProblem && <span className="text-[13px] text-critical">Map a P&L column, or entry price, exit price and quantity.</span>}
                 </div>
               )}
             </div>
@@ -371,7 +382,7 @@ export default function NewAutopsy() {
 
         {report && (
           <Card title="Data-quality report" subtitle="Rows with blocking problems are excluded and listed. Nothing is dropped silently.">
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid gap-5 lg:grid-cols-2">
               <KV cols={1} rows={[["Quality score", `${num(report.score, 1)} / 100`], ["Rows received", int(report.rows_received)], ["Rows usable", int(report.rows_usable)], ["Rows excluded", int(report.rows_excluded)],
                 ["Period", `${report.span.start?.slice(0, 10) ?? "—"} to ${report.span.end?.slice(0, 10) ?? "—"}`]]} />
               <div>
@@ -380,7 +391,7 @@ export default function NewAutopsy() {
               </div>
             </div>
             {report.issues.length > 0 && (
-              <details className="mt-3 text-[12px]">
+              <details className="mt-4 text-[13px]">
                 <summary className="cursor-pointer text-muted">Show row-level issues ({report.issues.length}{report.issues_truncated ? "+" : ""})</summary>
                 <div className="mt-2 max-h-56 overflow-auto"><Table head={["Row", "Field", "Issue", "Handling"]} rows={report.issues.map((i) => [i.row ?? "dataset", i.field ?? "—", i.message, i.blocking ? "excluded" : "kept"])} /></div>
               </details>
@@ -392,7 +403,7 @@ export default function NewAutopsy() {
         <Step n={3} title="Configure the audit" active={step === 3} done={false}>
           {report && report.rows_usable > 0 && (
             <div className="space-y-5">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Field label="Audit name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} /></Field>
                 {isMl ? (
                   <>
@@ -407,22 +418,22 @@ export default function NewAutopsy() {
                 </>)}
               </div>
               {(kind === "ohlcv" || isMl) && multiSymbol && (
-                <div className="rounded border border-line p-3">
-                  <div className="text-[13px] font-semibold">Index membership history (optional)</div>
-                  <p className="mt-1 text-[12px] text-muted">
+                <div className="rounded-xl border border-line p-4 sm:p-5">
+                  <div className="text-[14px] font-medium text-ink">Index membership history (optional)</div>
+                  <p className="mt-1 text-[13px] text-muted">
                     Upload which stocks were in the index or investable universe, and when: one row per membership period with a symbol, the date it was added and, if it left, the date it was removed (blank if still a member).
                     The audit then checks whether stocks that later left the index are missing from your data (survivorship), and whether any stock was used before it joined (universe look-ahead).
                   </p>
                   <div className="mt-3 max-w-md">
                     <Field label="Membership CSV" hint={memBusy ? "Validating…" : "Columns like symbol, date_added, date_removed"}>
                       <input type="file" accept=".csv,.tsv,.txt" aria-label="Membership CSV" disabled={memBusy}
-                        className="block w-full text-[12px] text-muted file:mr-2 file:rounded file:border file:border-line file:bg-panel2 file:px-2 file:py-1 file:text-ink"
+                        className="block w-full text-[13px] text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line-strong file:bg-panel file:px-3.5 file:text-[13px] file:font-medium file:text-ink hover:file:bg-panel2"
                         onChange={(e) => uploadMembership(e.target.files?.[0] ?? null)} />
                     </Field>
                   </div>
                   {memErr && <div className="mt-2"><ErrorBox>{memErr}</ErrorBox></div>}
                   {memUp && (
-                    <div className="mt-3 text-[12px]">
+                    <div className="mt-4 text-[13px]">
                       <KV cols={2} rows={[["Symbols", int(memUp.report.n_symbols)], ["Membership periods", int(memUp.report.n_periods)], ["Rows excluded", int(memUp.report.rows_excluded)], ["Overlapping periods merged", int(memUp.report.periods_merged)]]} />
                       {Object.entries(memUp.report.issue_counts).map(([k, v]) => <Note key={k}><span className="mt-1 block">• {k.replaceAll("_", " ")}: {int(v)} row(s) excluded</span></Note>)}
                       <Note><span className="mt-1 block">{memUp.report.convention}</span></Note>
@@ -438,9 +449,9 @@ export default function NewAutopsy() {
               )}
 
               {kind === "ohlcv" && (
-                <div className="rounded border border-line p-3">
-                  <div className="mb-2 text-[13px] font-semibold">Strategy</div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-line p-4 sm:p-5">
+                  <div className="mb-4 text-[14px] font-medium text-ink">Strategy</div>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <Field label="Strategy" hint={spec?.description}>
                       <select className={inputCls} value={strat} onChange={(e) => setStrat(e.target.value)}>
                         <optgroup label="Per-symbol signals">
@@ -452,16 +463,16 @@ export default function NewAutopsy() {
                       </select>
                     </Field>
                     <Field label={isRanking ? "Gross exposure" : "Position fraction"} hint={isRanking ? "Share of equity across all positions (0–1), split equally" : "Share of equity per position (0–1)"}><input className={inputCls} inputMode="decimal" value={fraction} onChange={(e) => setFraction(e.target.value)} /></Field>
-                    <label className="flex items-center gap-2 pt-5 text-[12px]"><input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} /> {isRanking ? "Long top N, short bottom N" : "Allow short positions"}</label>
+                    <label className="flex items-center gap-2 pt-7 text-[13px]"><input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} /> {isRanking ? "Long top N, short bottom N" : "Allow short positions"}</label>
                   </div>
                   {isRanking && (
-                    <Note><span className="mt-2 block">
+                    <Note><span className="mt-4 block">
                       {multiSymbol
                         ? "On the last bar of each rebalance month, eligible symbols are ranked by score at the close and the top N are bought in equal weights at the next bar's open. top_n is the number of positions per side; rebalance_months = 1 (monthly), 3 (quarterly) or 12 (yearly); lookback and skip are in bars. Upload an index membership file above to allow only members on each date."
                         : "Ranking strategies choose between stocks, so they need a file with a symbol column mapped. Go back and map the symbol column, or pick a per-symbol strategy."}
                     </span></Note>
                   )}
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     {Object.keys(params).map((k) => (
                       <div key={k} className="space-y-1">
                         <Field label={`${k}${spec?.integer_params.includes(k) ? " (integer)" : ""}`}><input className={inputCls} inputMode="decimal" value={params[k]} onChange={(e) => setParams({ ...params, [k]: e.target.value })} /></Field>
@@ -469,12 +480,12 @@ export default function NewAutopsy() {
                       </div>
                     ))}
                   </div>
-                  <Note><span className="mt-2 block">A parameter grid enables parameter stability, walk-forward re-optimisation, PBO and the Deflated Sharpe Ratio. Grid size: <b className="num">{gridSize > 1 ? gridSize : 0}</b> combinations (limit {isRanking ? 100 : 400}; invalid combinations such as fast ≥ slow are skipped). Signals use bar close t and fill at bar t+1 open.</span></Note>
+                  <Note><span className="mt-4 block">A parameter grid enables parameter stability, walk-forward re-optimisation, PBO and the Deflated Sharpe Ratio. Grid size: <b className="num">{gridSize > 1 ? gridSize : 0}</b> combinations (limit {isRanking ? 100 : 400}; invalid combinations such as fast ≥ slow are skipped). Signals use bar close t and fill at bar t+1 open.</span></Note>
                 </div>
               )}
 
               {!isMl && (<>
-              <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
                 {kind === "ohlcv" && (
                   <>
                     <Field label="Commission (bps/side)"><input className={inputCls} inputMode="decimal" value={comm} onChange={(e) => setComm(e.target.value)} /></Field>
@@ -489,17 +500,17 @@ export default function NewAutopsy() {
               {kind !== "ohlcv" && <Note>Trade and return audits use the costs already recorded in your data. The cost stress test adds extra cost on top of them.</Note>}
 
               {kind !== "ohlcv" && (
-                <div className="rounded border border-line p-3">
-                  <div className="text-[13px] font-semibold">Variant grid from your backtester (optional)</div>
-                  <p className="mt-1 text-[12px] text-muted">
+                <div className="rounded-xl border border-line p-4 sm:p-5">
+                  <div className="text-[14px] font-medium text-ink">Variant grid from your backtester (optional)</div>
+                  <p className="mt-1 text-[13px] text-muted">
                     Upload the returns of <b className="text-ink">every</b> parameter set or variant you tried, so the audit can measure selection bias with PBO (CSCV) and the Deflated Sharpe Ratio.
                     Layout: a date column, then one column of periodic returns per variant. A long layout (date, variant, return) also works.
                     Name variants with their parameter values, such as <code>fast=10|slow=50</code>, to also get parameter stability and a heatmap. Walk-forward re-selection runs on any grid.
                   </p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <Field label="Trial grid CSV" hint={gridBusy ? "Validating…" : "Up to 2,000 variants"}>
                       <input type="file" accept=".csv,.tsv,.txt" aria-label="Trial grid CSV" disabled={gridBusy}
-                        className="block w-full text-[12px] text-muted file:mr-2 file:rounded file:border file:border-line file:bg-panel2 file:px-2 file:py-1 file:text-ink"
+                        className="block w-full text-[13px] text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line-strong file:bg-panel file:px-3.5 file:text-[13px] file:font-medium file:text-ink hover:file:bg-panel2"
                         onChange={(e) => uploadGrid(e.target.files?.[0] ?? null)} />
                     </Field>
                     {gridUp && (
@@ -513,7 +524,7 @@ export default function NewAutopsy() {
                   </div>
                   {gridErr && <div className="mt-2"><ErrorBox>{gridErr}</ErrorBox></div>}
                   {gridUp && (
-                    <div className="mt-3 text-[12px]">
+                    <div className="mt-4 text-[13px]">
                       <KV cols={2} rows={[["Usable variants", int(gridUp.summary.n_variants)], ["Complete dates", int(gridUp.summary.n_observations)],
                         ["Period", `${gridUp.summary.start?.slice(0, 10) ?? "—"} to ${gridUp.summary.end?.slice(0, 10) ?? "—"}`], ["Rows excluded", int(gridUp.report.rows_excluded)]]} />
                       {Object.keys(gridUp.report.issue_counts).length > 0 && (
@@ -526,26 +537,26 @@ export default function NewAutopsy() {
                 </div>
               )}
 
-              <details className="rounded border border-line p-3" open>
-                <summary className="cursor-pointer text-[13px] font-semibold">Claims to verify and research context</summary>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <details className="rounded-xl border border-line p-4 sm:p-5" open>
+                <summary className="cursor-pointer text-[14px] font-medium text-ink">Claims to verify and research context</summary>
+                <div className="mt-3 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
                   {[["sharpe", "Claimed Sharpe"], ["cagr", "Claimed CAGR (%)"], ["total_return", "Claimed total return (%)"], ["max_drawdown", "Claimed max DD (%, negative)"], ["win_rate", "Claimed win rate (%)"], ["profit_factor", "Claimed profit factor"]].map(([k, l]) => (
                     <Field key={k} label={l}><input className={inputCls} inputMode="decimal" value={claimed[k] ?? ""} onChange={(e) => setClaimed({ ...claimed, [k]: e.target.value })} /></Field>
                   ))}
                 </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Field label="Strategy variants tried before this one" hint={gridUp ? "The larger of this and the grid's variant count is used" : "Needed for the Deflated Sharpe Ratio"}><input className={inputCls} inputMode="numeric" value={nTrials} onChange={(e) => setNTrials(e.target.value)} /></Field>
                   <Field label="Variance of trial Sharpe ratios (per period)" hint={gridUp ? "Measured from the grid when its frequency matches" : "Needed with the count above"}><input className={inputCls} inputMode="decimal" value={trialVar} onChange={(e) => setTrialVar(e.target.value)} /></Field>
                   <Field label="Universe includes delisted assets?"><select className={inputCls} value={delisted} onChange={(e) => setDelisted(e.target.value as Tri)}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
                   <Field label="Prices adjusted for splits/dividends?"><select className={inputCls} value={adjusted} onChange={(e) => setAdjusted(e.target.value as Tri)}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
                 </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Field label="Random seed" hint="Recorded for reproducibility"><input className={inputCls} inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} /></Field>
                   <Field label="Benchmark returns file (optional)" hint="CSV with date and return columns">
-                    <input type="file" accept=".csv,.tsv,.txt" className="block w-full text-[12px] text-muted file:mr-2 file:rounded file:border file:border-line file:bg-panel2 file:px-2 file:py-1 file:text-ink" onChange={(e) => setBenchFile(e.target.files?.[0] ?? null)} />
+                    <input type="file" accept=".csv,.tsv,.txt" className="block w-full text-[13px] text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line-strong file:bg-panel file:px-3.5 file:text-[13px] file:font-medium file:text-ink hover:file:bg-panel2" onChange={(e) => setBenchFile(e.target.files?.[0] ?? null)} />
                   </Field>
                 </div>
-                <Note><span className="mt-2 block">Leave anything you don&apos;t know blank. Missing context is reported as “Unable to assess”; it is never guessed.</span></Note>
+                <Note><span className="mt-4 block">Leave anything you don&apos;t know blank. Missing context is reported as “Unable to assess”; it is never guessed.</span></Note>
               </details>
               </>)}
               {isMl && (
@@ -553,7 +564,7 @@ export default function NewAutopsy() {
               )}
 
               <div className="flex items-center gap-3">
-                <Button onClick={run} disabled={busy || (kind === "ohlcv" && (!spec || (isRanking && !multiSymbol)))}>{busy ? "Starting…" : "Run autopsy"}</Button>
+                <Button icon={Play} size="lg" onClick={run} disabled={busy || (kind === "ohlcv" && (!spec || (isRanking && !multiSymbol)))}>{busy ? "Starting…" : "Run autopsy"}</Button>
                 <Button variant="ghost" onClick={() => setReport(null)}>Back to mapping</Button>
               </div>
             </div>

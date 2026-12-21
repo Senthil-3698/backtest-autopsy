@@ -45,7 +45,7 @@ function CompareView() {
   const A = data.analyses;
   const head = (extra: string) => [extra, ...A.map((a, i) => <span key={a.id}><Swatch i={i} />{a.name}</span>)];
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {A.some((a) => a.synthetic) && <SyntheticBanner />}
       <Card title="Outcome">
         <Table head={head("")} align={["l", ...A.map(() => "l" as const)]} rows={[
@@ -53,15 +53,15 @@ function CompareView() {
           ["Outcome", ...A.map((a) => <OutcomeBadge key={a.id} label={a.outcome_label} />)],
           ["Composite score", ...A.map((a) => (a.composite == null ? "—" : String(a.composite)))],
           ["Evidence coverage", ...A.map((a) => pct(a.coverage, 0))],
-          ["Why", ...A.map((a) => <span key={a.id} className="text-[12px] text-muted">{a.outcome_reason}</span>)],
+          ["Why", ...A.map((a) => <span key={a.id} className="inline-block min-w-[14rem] whitespace-normal text-[12.5px] text-muted">{a.outcome_reason}</span>)],
           ["Open", ...A.map((a) => <Link key={a.id} href={`/audits/${a.id}`} className="text-accent hover:underline">Full audit</Link>)],
         ]} />
-        <div className="mt-3 space-y-1">{data.notes.map((n) => <Note key={n}>• {n}</Note>)}</div>
+        <div className="mt-4 space-y-1.5">{data.notes.map((n) => <Note key={n}>• {n}</Note>)}</div>
       </Card>
       <Card title="Growth of 1">
         <GrowthCompareChart series={A.map((a) => ({ name: a.name, points: a.growth }))} caption={data.growth_basis} />
       </Card>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
         <Card title="Key metrics" subtitle="Copied from each audit; nothing is recalculated for the comparison.">
           <Table head={head("Metric")} align={["l", ...A.map(() => "r" as const)]}
             rows={data.metrics.map((m) => [m.label, ...A.map((a) => fmt(a.metrics[m.key], m.format))])} />
@@ -73,12 +73,12 @@ function CompareView() {
       </div>
       <Card title="Findings by check" subtitle="'Not run' means the check does not exist in that audit's workflow.">
         <Table head={head("Check")} align={["l", ...A.map(() => "l" as const)]}
-          rows={data.checks.map((c) => [c.title, ...A.map((a) => (c.severity[a.id] ? <SeverityBadge key={a.id} s={c.severity[a.id]!} /> : <span key={a.id} className="text-[11px] text-muted">not run</span>))])} />
+          rows={data.checks.map((c) => [c.title, ...A.map((a) => (c.severity[a.id] ? <SeverityBadge key={a.id} s={c.severity[a.id]!} /> : <span key={a.id} className="text-[12px] text-muted">not run</span>))])} />
       </Card>
       <Card title="Reproducibility">
         <Table head={head("")} align={["l", ...A.map(() => "l" as const)]} rows={[
-          ["Dataset SHA-256", ...A.map((a) => <span key={a.id} className="num text-[11px]">{a.dataset_sha256?.slice(0, 16) ?? "—"}…</span>)],
-          ["Config hash", ...A.map((a) => <span key={a.id} className="num text-[11px]">{a.config_hash?.slice(0, 16) ?? "—"}…</span>)],
+          ["Dataset SHA-256", ...A.map((a) => <span key={a.id} className="num text-[12px]">{a.dataset_sha256?.slice(0, 16) ?? "—"}…</span>)],
+          ["Config hash", ...A.map((a) => <span key={a.id} className="num text-[12px]">{a.config_hash?.slice(0, 16) ?? "—"}…</span>)],
           ["Engine version", ...A.map((a) => a.engine_version ?? "—")],
           ["Seed", ...A.map((a) => (a.seed == null ? "—" : String(a.seed)))],
         ]} />
