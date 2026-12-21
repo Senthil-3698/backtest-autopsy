@@ -1,0 +1,442 @@
+"""Strategy Integrity Report (PDF) rendered with ReportLab; charts drawn with Matplotlib.
+
+The PDF is built only from the analysis result document, so it reproduces exactly what the
+dashboard shows. Every chart has labelled axes and units.
+"""
+
+from __future__ import annotations
+
+import io
+from datetime import datetime
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.dates as mdates  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
+from reportlab.lib import colors  # noqa: E402
+from reportlab.lib.enums import TA_LEFT  # noqa: E402
+from reportlab.lib.pagesizes import A4  # noqa: E402
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet  # noqa: E402
+from reportlab.lib.units import mm  # noqa: E402
+from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle  # noqa: E402
+
+INK = colors.HexColor("#0f172a")
+MUTED = colors.HexColor("#475569")
+LINE = colors.HexColor("#cbd5e1")
+ACCENT = colors.HexColor("#0e7490")
+SEV_COLORS = {
+    "critical": colors.HexColor("#b91c1c"), "high": colors.HexColor("#c2410c"), "moderate": colors.HexColor("#a16207"),
+    "low": colors.HexColor("#4d7c0f"), "none_detected": colors.HexColor("#15803d"), "unable_to_assess": colors.HexColor("#64748b"),
+}
+SEV_LABEL = {"critical": "Critical", "high": "High", "moderate": "Moderate", "low": "Low", "none_detected": "No issue detected", "unable_to_assess": "Unable to assess"}
+SEV_ORDER = ["critical", "high", "moderate", "low", "none_detected", "unable_to_assess"]
+
+ss = getSampleStyleSheet()
+H1 = ParagraphStyle("h1", parent=ss["Heading1"], fontName="Helvetica-Bold", fontSize=15, textColor=INK, spaceBefore=6, spaceAfter=6)
+H2 = ParagraphStyle("h2", parent=ss["Heading2"], fontName="Helvetica-Bold", fontSize=11.5, textColor=ACCENT, spaceBefore=8, spaceAfter=4)
+BODY = ParagraphStyle("b", parent=ss["BodyText"], fontName="Helvetica", fontSize=8.8, leading=11.5, textColor=INK, alignment=TA_LEFT)
+SMALL = ParagraphStyle("s", parent=BODY, fontSize=7.5, leading=9.5, textColor=MUTED)
+CELL = ParagraphStyle("c", parent=BODY, fontSize=7.8, leading=9.6)
+
+
+def _esc(x: Any) -> str:
+    return str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def pct(x: Any, d: int = 2) -> str:
+    return "n/a" if x is None else f"{x * 100:.{d}f}%"
+
+
+def num(x: Any, d: int = 2) -> str:
+    if x is None:
+        return "n/a"
+    if isinstance(x, bool):
+        return "yes" if x else "no"
+    if isinstance(x, int):
+        return f"{x:,}"
+    if isinstance(x, float):
+        return f"{x:,.{d}f}"
+    return _esc(x)
+
+
+def _table(rows: list[list[Any]], widths: list[float] | None = None, header: bool = True) -> Table:
+    data = [[Paragraph(_esc(c) if not isinstance(c, Paragraph) else "", CELL) if not isinstance(c, Paragraph) else c for c in r] for r in rows]
+    t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
+    style = [("GRID", (0, 0), (-1, -1), 0.25, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
+    if header:
+        style += [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0"))]
+    t.setStyle(TableStyle(style))
+    return t
+
+
+def _kv(pairs: list[tuple[str, str]], cols: int = 2) -> Table:
+    rows, cur = [], []
+    for k, v in pairs:
+        cur += [Paragraph(f"<font color='#475569'>{_esc(k)}</font>", CELL), Paragraph(f"<b>{_esc(v)}</b>", CELL)]
+        if len(cur) == 2 * cols:
+            rows.append(cur)
+            cur = []
+    if cur:
+        rows.append(cur + [""] * (2 * cols - len(cur)))
+    w = 180 * mm / (2 * cols)
+    t = Table(rows, colWidths=[w * 1.15, w * 0.85] * cols)
+    t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+    return t
+
+
+def _fig_to_img(fig, width_mm: float = 175, height_mm: float = 62) -> Image:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=160, bbox_inches="tight")
+    plt.close(fig)
+    buf.seek(0)
+    return Image(buf, width=width_mm * mm, height=height_mm * mm)
+
+
+def _style_ax(ax, title: str, xlabel: str, ylabel: str) -> None:
+    ax.set_title(title, fontsize=9, loc="left", color="#0f172a")
+    ax.set_xlabel(xlabel, fontsize=7.5, color="#475569")
+    ax.set_ylabel(ylabel, fontsize=7.5, color="#475569")
+    ax.tick_params(labelsize=7, colors="#475569")
+    ax.grid(alpha=0.25, linewidth=0.5)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+
+
+def _ts(points: list[dict[str, Any]]) -> tuple[list[datetime], list[float]]:
+    xs, ys = [], []
+    for p in points:
+        if p.get("v") is None:
+            continue
+        xs.append(datetime.fromisoformat(p["t"]))
+        ys.append(p["v"])
+    return xs, ys
+
+
+def _line_chart(series: list[tuple[str, list[dict[str, Any]], str]], title: str, ylabel: str, percent: bool = False, fill: bool = False) -> Image | None:
+    if not any(s[1] for s in series):
+        return None
+    fig, ax = plt.subplots(figsize=(7.2, 2.5))
+    for label, pts, color in series:
+        x, y = _ts(pts)
+        if percent:
+            y = [v * 100 for v in y]
+        ax.plot(x, y, label=label, color=color, linewidth=1.1)
+        if fill:
+            ax.fill_between(x, y, 0, color=color, alpha=0.18)
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    _style_ax(ax, title, "Date", ylabel)
+    if len(series) > 1:
+        ax.legend(fontsize=7, frameon=False)
+    return _fig_to_img(fig)
+
+
+def _bar_hist(h: dict[str, list[float]], title: str, xlabel: str, scale: float = 100.0) -> Image | None:
+    if not h or not h.get("counts"):
+        return None
+    e, c = h["edges"], h["counts"]
+    fig, ax = plt.subplots(figsize=(7.2, 2.3))
+    mids = [(e[i] + e[i + 1]) / 2 * scale for i in range(len(c))]
+    w = (e[1] - e[0]) * scale * 0.95
+    ax.bar(mids, c, width=w, color="#0e7490", alpha=0.85)
+    ax.axvline(0, color="#0f172a", linewidth=0.6)
+    _style_ax(ax, title, xlabel, "Frequency (count)")
+    return _fig_to_img(fig, height_mm=55)
+
+
+def _cost_chart(curve: list[dict[str, Any]], be: float | None) -> Image | None:
+    pts = [c for c in curve if c.get("bps") is not None]
+    if not pts:
+        return None
+    fig, ax = plt.subplots(figsize=(7.2, 2.4))
+    x = [c["bps"] for c in pts]
+    ax.plot(x, [c.get("net_profit") or 0 for c in pts], marker="o", markersize=3, color="#0e7490", linewidth=1.2, label="Net profit")
+    ax.axhline(0, color="#b91c1c", linewidth=0.7)
+    if be is not None and be > 0:
+        ax.axvline(be, color="#c2410c", linestyle="--", linewidth=0.8, label=f"Break-even ≈ {be:.1f} bps")
+        ax.legend(fontsize=7, frameon=False)
+    _style_ax(ax, "Net profit vs additional cost per side", "Additional cost per side (basis points)", "Net profit (currency)")
+    ax2 = ax.twinx()
+    ax2.plot(x, [c.get("sharpe") or 0 for c in pts], color="#64748b", linewidth=0.8, linestyle=":")
+    ax2.set_ylabel("Sharpe (dotted)", fontsize=7.5, color="#475569")
+    ax2.tick_params(labelsize=7, colors="#475569")
+    return _fig_to_img(fig)
+
+
+def _heatmap(hm: dict[str, Any]) -> Image | None:
+    cells = hm.get("cells") or []
+    if not cells or hm.get("y") is None:
+        return None
+    xs = sorted({c["x"] for c in cells})
+    ys = sorted({c["y"] for c in cells})
+    import numpy as np
+
+    z = np.full((len(ys), len(xs)), np.nan)
+    for c in cells:
+        if c["sharpe"] is not None:
+            z[ys.index(c["y"]), xs.index(c["x"])] = c["sharpe"]
+    fig, ax = plt.subplots(figsize=(5.2, 2.9))
+    lim = np.nanmax(np.abs(z)) if np.isfinite(z).any() else 1
+    im = ax.imshow(z, cmap="RdYlGn", vmin=-lim, vmax=lim, aspect="auto", origin="lower")
+    ax.set_xticks(range(len(xs)), [f"{v:g}" for v in xs])
+    ax.set_yticks(range(len(ys)), [f"{v:g}" for v in ys])
+    for i in range(len(ys)):
+        for j in range(len(xs)):
+            if np.isfinite(z[i, j]):
+                ax.text(j, i, f"{z[i, j]:.2f}", ha="center", va="center", fontsize=6.5)
+    _style_ax(ax, "Annualised Sharpe across parameter grid", f"Parameter: {hm['x']}", f"Parameter: {hm['y']}")
+    ax.grid(False)
+    cb = fig.colorbar(im, ax=ax)
+    cb.ax.tick_params(labelsize=6.5)
+    cb.set_label("Sharpe", fontsize=7)
+    return _fig_to_img(fig, 130, 72)
+
+
+def _wf_chart(wf: list[dict[str, Any]]) -> Image | None:
+    if not wf:
+        return None
+    fig, ax = plt.subplots(figsize=(7.2, 2.3))
+    x = [f["fold"] for f in wf]
+    ax.bar([i - 0.2 for i in x], [f["is_sharpe"] for f in wf], width=0.4, color="#94a3b8", label="In-sample (selected)")
+    ax.bar([i + 0.2 for i in x], [f["oos_sharpe"] for f in wf], width=0.4, color="#0e7490", label="Out-of-sample")
+    ax.axhline(0, color="#0f172a", linewidth=0.6)
+    ax.legend(fontsize=7, frameon=False)
+    _style_ax(ax, "Walk-forward: in-sample vs out-of-sample Sharpe", "Fold", "Annualised Sharpe")
+    return _fig_to_img(fig, height_mm=55)
+
+
+def _finding_block(f: dict[str, Any]) -> KeepTogether:
+    c = SEV_COLORS.get(f["severity"], MUTED)
+    head = Paragraph(f"<font color='{c.hexval()}'><b>[{SEV_LABEL.get(f['severity'], f['severity'])}]</b></font> <b>{_esc(f['title'])}</b> <font color='#64748b'>· {_esc(f['category'])}</font>", BODY)
+    parts = [head, Paragraph(f"<b>Plain English.</b> {_esc(f['plain_english'])}", BODY), Paragraph(f"<b>Technical.</b> {_esc(f['technical'])}", BODY)]
+    if f.get("significance"):
+        parts.append(Paragraph(f"<b>Why it matters.</b> {_esc(f['significance'])}", BODY))
+    if f.get("limitations"):
+        parts.append(Paragraph(f"<b>Limitations.</b> {_esc(f['limitations'])}", SMALL))
+    parts.append(Spacer(1, 4))
+    return KeepTogether(parts)
+
+
+def render_pdf(result: dict[str, Any], title: str) -> bytes:
+    buf = io.BytesIO()
+    meta = result.get("meta", {})
+    synthetic = bool(meta.get("synthetic"))
+
+    def on_page(canvas, doc):  # noqa: ANN001
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(MUTED)
+        canvas.drawString(15 * mm, 10 * mm, f"Backtest Autopsy · Strategy Integrity Report · analysis {str(meta.get('analysis_id', ''))[:12]} · engine {meta.get('engine_version')}")
+        canvas.drawRightString(195 * mm, 10 * mm, f"Page {doc.page}")
+        if synthetic:
+            canvas.setFillColor(colors.HexColor("#b45309"))
+            canvas.drawString(15 * mm, 287 * mm, "SYNTHETIC DATA — demonstration only, not real market or investment performance")
+        canvas.restoreState()
+
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=f"Strategy Integrity Report — {title}", author="Backtest Autopsy")
+    st: list[Any] = []
+    sc = result.get("scores", {})
+    perf = (result.get("performance") or {}).get("timeseries") or {}
+    trades = (result.get("performance") or {}).get("trades") or {}
+    findings = sorted(result.get("findings", []), key=lambda f: SEV_ORDER.index(f["severity"]) if f["severity"] in SEV_ORDER else 9)
+
+    st.append(Paragraph("Strategy Integrity Report", ParagraphStyle("t", parent=H1, fontSize=20)))
+    st.append(Paragraph(f"<b>{_esc(title)}</b> · {_esc(meta.get('workflow', '')).replace('_', ' ')} · generated {_esc(meta.get('generated_at', ''))[:19]} UTC", SMALL))
+    st.append(Spacer(1, 6))
+
+    # 1. Executive summary
+    st.append(Paragraph("1. Executive summary", H1))
+    st.append(Paragraph(f"<font size=13 color='{ACCENT.hexval()}'><b>{_esc(sc.get('outcome_label', 'n/a'))}</b></font>", BODY))
+    st.append(Paragraph(_esc(sc.get("outcome_reason", "")), BODY))
+    st.append(Paragraph(f"Composite integrity score: <b>{sc.get('composite', 'n/a')}</b> / 100 (rounded to 5). Evidence coverage: <b>{pct(sc.get('coverage'), 0)}</b> of applicable checks could be performed. The label describes the quality of the supplied backtest evidence, not expected future returns.", BODY))
+    counts = sc.get("counts", {})
+    st.append(_table([["Critical", "High", "Moderate", "Low", "No issue detected", "Unable to assess"],
+                      [counts.get(k, 0) for k in SEV_ORDER]], [30 * mm] * 6))
+    top = [f for f in findings if f["severity"] in ("critical", "high")][:5]
+    if top:
+        st.append(Paragraph("Key concerns", H2))
+        for f in top:
+            st.append(Paragraph(f"• <b>{_esc(f['title'])}</b>: {_esc(f['plain_english'])}", BODY))
+    st.append(Paragraph("Dimension scores", H2))
+    st.append(_table([["Dimension", "Score", "Checks assessed", "Worst finding"]] + [[d["label"], d["score"] if d["score"] is not None else "not assessed", f"{d['assessed']} / {d['checks']}", SEV_LABEL.get(d["worst"] or "", "—")] for d in sc.get("dimensions", [])], [70 * mm, 30 * mm, 35 * mm, 45 * mm]))
+
+    # 2-3. Strategy and dataset
+    st.append(Paragraph("2. Strategy identification", H1))
+    strat = result.get("strategy")
+    if strat:
+        st.append(_kv([("Strategy", strat["name"]), ("Execution", strat["execution"]), ("Parameters", ", ".join(f"{k}={v:g}" for k, v in strat["params"].items())),
+                       ("Short selling", "allowed" if strat["allow_short"] else "long only"), ("Position fraction", num(strat["position_fraction"])), ("Description", strat["description"])]))
+    else:
+        st.append(Paragraph(f"Supplied {'trade history' if meta.get('workflow') == 'trade_audit' else 'return series'}. The strategy's signal logic was not provided and is not evaluated.", BODY))
+    st.append(Paragraph("3. Dataset information", H1))
+    dq = result.get("data_quality", {})
+    st.append(_kv([("Dataset", meta.get("dataset_name") or "(withheld)"), ("Kind", dq.get("kind")), ("Rows received", num(dq.get("rows_received"))), ("Rows analysed", num(dq.get("rows_usable"))),
+                   ("Start", str(perf.get("start", ""))[:10]), ("End", str(perf.get("end", ""))[:10]), ("Frequency", perf.get("frequency")), ("Periods per year", num(perf.get("periods_per_year"), 0)),
+                   ("SHA-256", str(meta.get("dataset_fingerprint_sha256", ""))[:32] + "…"), ("Synthetic", "yes" if synthetic else "no")]))
+
+    # 4. Data quality
+    st.append(Paragraph("4. Data quality assessment", H1))
+    st.append(Paragraph(f"Data-quality score {num(dq.get('score'), 1)} / 100. {dq.get('rows_excluded', 0)} rows were excluded for blocking problems; none were dropped silently.", BODY))
+    ic = dq.get("issue_counts", {})
+    if ic:
+        st.append(_table([["Issue", "Count"]] + [[k.replace("_", " "), v] for k, v in ic.items()], [120 * mm, 30 * mm]))
+    for a in dq.get("assumptions", []) + [f"Derived: {d}" for d in dq.get("derived_fields", [])]:
+        st.append(Paragraph(f"• {_esc(a)}", SMALL))
+
+    # 5. Performance verification
+    st.append(Paragraph("5. Performance verification", H1))
+    st.append(Paragraph(_esc((result.get("performance") or {}).get("basis", "")), SMALL))
+    st.append(_kv([("Total return", pct(perf.get("total_return"))), ("CAGR", pct(perf.get("cagr"))), ("Annualised volatility", pct(perf.get("annualized_volatility"))),
+                   ("Sharpe ratio", num(perf.get("sharpe"))), ("Sortino ratio", num(perf.get("sortino"))), ("Calmar ratio", num(perf.get("calmar"))),
+                   ("Max drawdown", pct(perf.get("max_drawdown"))), ("Average drawdown", pct(perf.get("average_drawdown"))), ("Skewness", num(perf.get("skewness"))),
+                   ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))]))
+    if trades.get("n_trades"):
+        st.append(Paragraph("Trade-level statistics (closed trades; not time-series metrics)", H2))
+        st.append(_kv([("Trades", num(trades.get("n_trades"))), ("Win rate", pct(trades.get("win_rate"), 1)), ("Profit factor", num(trades.get("profit_factor"))),
+                       ("Expectancy / trade", num(trades.get("expectancy"))), ("Payoff ratio", num(trades.get("payoff_ratio"))), ("Avg holding (days)", num(trades.get("average_holding_days"))),
+                       ("Best trade", num(trades.get("best_trade"))), ("Worst trade", num(trades.get("worst_trade"))), ("Max consecutive losses", num(trades.get("max_consecutive_losses"))),
+                       ("Total costs", num((trades.get("total_commission") or 0) + (trades.get("total_slippage") or 0)))]))
+    ver = result.get("verification") or []
+    if ver:
+        st.append(Paragraph("Claimed vs recalculated", H2))
+        st.append(_table([["Metric", "Claimed", "Recalculated", "Difference", "Status"]] + [[v["metric"], num(v["claimed"], 4), num(v["recalculated"], 4), num(v["difference"], 4), v["status"]] for v in ver], [40 * mm, 30 * mm, 35 * mm, 35 * mm, 40 * mm]))
+    ch = result.get("charts", {})
+    img = _line_chart([("Strategy", ch.get("equity", []), "#0e7490")] + ([(ch.get("benchmark_label", "Benchmark"), ch["benchmark_equity"], "#94a3b8")] if ch.get("benchmark_equity") else []), "Equity curve", "Equity (currency)")
+    if img:
+        st.append(img)
+
+    # 6. Risk
+    st.append(Paragraph("6. Risk analysis", H1))
+    tails = (result.get("risk") or {}).get("tails") or {}
+    st.append(_kv([(f"Historical VaR {pct(tails.get('level'), 0)}", pct(tails.get("historical_var"))), ("Historical ES", pct(tails.get("historical_es"))),
+                   ("Gaussian VaR (model)", pct(tails.get("gaussian_var"))), ("Cornish–Fisher VaR", pct(tails.get("cornish_fisher_var"))),
+                   ("Historical VaR 99%", pct(tails.get("historical_var_99"))), ("Jarque–Bera p-value", num(tails.get("p_value"), 4))]))
+    st.append(Paragraph("VaR and ES are one-period losses expressed as positive fractions. Gaussian and Cornish–Fisher figures are model-based and shown for comparison only.", SMALL))
+    img = _bar_hist(ch.get("return_histogram", {}), "Distribution of period returns", "Period return (%)")
+    if img:
+        st.append(img)
+    img = _line_chart([("Rolling Sharpe", ch.get("rolling_sharpe", []), "#0e7490")], "Rolling annualised Sharpe ratio", "Sharpe")
+    if img:
+        st.append(img)
+
+    # 7. Costs
+    st.append(Paragraph("7. Transaction cost stress testing", H1))
+    cost = result.get("costs") or {}
+    if cost.get("available"):
+        be = cost.get("break_even_extra_bps_per_side")
+        st.append(Paragraph(f"Break-even additional cost: <b>{'not reached in tested range' if be is None else f'{be:.1f} bps per side'}</b>. {_esc(cost.get('assumption', ''))}", BODY))
+        st.append(_table([["Scenario", "Net profit", "Total return", "CAGR", "Sharpe", "Max DD", "Profit factor"]] + [[r["scenario"], num(r.get("net_profit")), pct(r.get("total_return")), pct(r.get("cagr")), num(r.get("sharpe")), pct(r.get("max_drawdown")), num(r.get("profit_factor"))] for r in cost.get("scenarios", [])],
+                         [28 * mm, 28 * mm, 25 * mm, 22 * mm, 20 * mm, 22 * mm, 25 * mm]))
+        img = _cost_chart(ch.get("cost_curve", []), be)
+        if img:
+            st.append(img)
+        if cost.get("square_root_impact_bps_median") is not None:
+            st.append(Paragraph(f"Indicative square-root market impact for simulated order sizes: median {cost['square_root_impact_bps_median']:.2f} bps, 95th percentile {cost['square_root_impact_bps_p95']:.2f} bps. {_esc(cost.get('impact_note', ''))}", SMALL))
+    else:
+        st.append(Paragraph(f"Not performed: {_esc(cost.get('reason', ''))}", BODY))
+
+    # 8. Drawdown
+    st.append(Paragraph("8. Drawdown analysis", H1))
+    st.append(_kv([("Max drawdown", pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
+                   ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")]))
+    img = _line_chart([("Drawdown", ch.get("drawdown", []), "#b91c1c")], "Drawdown from running peak", "Drawdown (%)", percent=True, fill=True)
+    if img:
+        st.append(img)
+    mc = (result.get("robustness") or {}).get("monte_carlo") or {}
+    if mc.get("available"):
+        q = mc["permutation_mdd_quantiles"]
+        st.append(Paragraph(f"Monte Carlo trade-order permutation ({mc['n_simulations']} runs, seed {mc['seed']}): median max drawdown {pct(q['0.5'])}, 5th percentile {pct(q['0.05'])}. Historical max drawdown sits at the {pct(mc['actual_mdd_percentile_in_permutations'], 0)} percentile. i.i.d. bootstrap probability of a net loss: {pct(mc['bootstrap_prob_loss'], 1)}.", BODY))
+
+    # 9. Robustness
+    st.append(Paragraph("9. Robustness testing", H1))
+    rob = result.get("robustness") or {}
+    bs = rob.get("bootstrap_sharpe") or {}
+    if bs.get("available"):
+        st.append(Paragraph(f"Stationary bootstrap 95% interval for annualised Sharpe: [{bs['lower']:.2f}, {bs['upper']:.2f}] (mean block length {bs['mean_block_length']:.1f}, {bs['n_boot']} resamples).", BODY))
+    wf = rob.get("walk_forward")
+    if wf and wf.get("available"):
+        st.append(Paragraph(f"Walk-forward ({len(wf['folds'])} folds): mean in-sample Sharpe {wf['mean_is_sharpe']:.2f}, stitched out-of-sample Sharpe {num(wf['oos_sharpe'])}, efficiency {num(wf.get('efficiency'))}.", BODY))
+        img = _wf_chart(ch.get("walk_forward", []))
+        if img:
+            st.append(img)
+    ssp = rob.get("split_sample") or {}
+    if ssp.get("available"):
+        st.append(Paragraph(f"Chronological split: Sharpe {num(ssp['first_period']['sharpe'])} ({ssp['first_period']['start']} to {ssp['first_period']['end']}) vs {num(ssp['second_period']['sharpe'])} ({ssp['second_period']['start']} to {ssp['second_period']['end']}). {_esc(ssp['note'])}", BODY))
+    sub = rob.get("subperiods") or []
+    if sub:
+        st.append(Paragraph("Calendar-year subperiods", H2))
+        st.append(_table([["Year", "Obs", "Return", "Sharpe", "Max DD", "Volatility"]] + [[r["period"], r["observations"], pct(r["total_return"]), num(r["sharpe"]), pct(r["max_drawdown"]), pct(r["volatility"])] for r in sub], [25 * mm, 20 * mm, 30 * mm, 25 * mm, 30 * mm, 30 * mm]))
+    reg = rob.get("regimes") or {}
+    vr = reg.get("volatility_regimes") or []
+    if vr:
+        st.append(Paragraph("Market regimes (volatility terciles, lagged)", H2))
+        st.append(_table([["Regime", "Obs", "Ann. mean return", "Sharpe", "Total return"]] + [[r["regime"], r["observations"], pct(r["mean_return_annualized"]), num(r["sharpe"]), pct(r["total_return"])] for r in vr + (reg.get("trend_regimes") or [])], [50 * mm, 20 * mm, 35 * mm, 25 * mm, 30 * mm]))
+
+    # 10. Bias diagnostics
+    st.append(PageBreak())
+    st.append(Paragraph("10. Bias diagnostics and all findings", H1))
+    for f in findings:
+        st.append(_finding_block(f))
+
+    # 11. Parameter stability
+    st.append(Paragraph("11. Parameter stability", H1))
+    ps = rob.get("parameter_stability") or {}
+    if ps.get("available"):
+        st.append(Paragraph(f"{ps['n_combinations']} parameter combinations; {pct(ps['fraction_positive_sharpe'], 0)} with positive Sharpe; best {ps['best_sharpe']:.2f}, median {ps['median_sharpe']:.2f}. Neighbouring settings retain {pct(ps.get('neighbour_retention'), 0)} of the chosen Sharpe.", BODY))
+        hm = (rob.get("parameter_grid") or {}).get("heatmap") or {}
+        img = _heatmap(hm)
+        if img:
+            st.append(img)
+    else:
+        st.append(Paragraph(f"Not performed: {_esc(ps.get('reason', 'no parameter grid supplied.'))}", BODY))
+    ov = result.get("overfitting") or {}
+    pbo = ov.get("pbo")
+    st.append(Paragraph("Overfitting statistics", H2))
+    st.append(_kv([("PSR (SR* = 0)", num(ov.get("psr"), 3)), ("Min. track record (obs, 95%)", num(ov.get("min_track_record_length"), 0)),
+                   ("Deflated Sharpe Ratio", num((ov.get("dsr") or {}).get("dsr"), 3) if ov.get("dsr") else "not assessed"),
+                   ("PBO (CSCV)", pct(pbo["pbo"], 1) if pbo else "not assessed")]))
+    if not pbo and ov.get("pbo_reason"):
+        st.append(Paragraph(f"PBO not assessed: {_esc(ov['pbo_reason'])}", SMALL))
+
+    # 12. Benchmark
+    st.append(Paragraph("12. Benchmark comparison", H1))
+    bm = (result.get("risk") or {}).get("benchmark")
+    if bm and bm.get("beta") is not None:
+        st.append(Paragraph(f"Source: {_esc((result.get('risk') or {}).get('benchmark_source', 'user benchmark'))}.", SMALL))
+        st.append(_kv([("Beta", num(bm.get("beta"))), ("Correlation", num(bm.get("correlation"))), ("Alpha (annualised)", pct(bm.get("alpha_annualized"))), ("Tracking error", pct(bm.get("tracking_error"))),
+                       ("Information ratio", num(bm.get("information_ratio"))), ("Benchmark total return", pct(bm.get("benchmark_total_return")))]))
+    else:
+        st.append(Paragraph("No benchmark supplied.", BODY))
+
+    # 13. Limitations
+    st.append(Paragraph("13. Limitations and unverifiable claims", H1))
+    for lim in result.get("limitations", []):
+        st.append(Paragraph(f"• {_esc(lim)}", BODY))
+    un = result.get("unable_to_assess", [])
+    if un:
+        st.append(Paragraph("Checks that could not be performed", H2))
+        st.append(_table([["Check", "Reason"]] + [[u["title"], u["reason"]] for u in un], [55 * mm, 125 * mm]))
+
+    # 14. Overall assessment
+    st.append(Paragraph("14. Overall integrity assessment", H1))
+    st.append(Paragraph(f"<b>{_esc(sc.get('outcome_label'))}</b>. {_esc(sc.get('outcome_reason'))}", BODY))
+    st.append(Paragraph("Absence of a detected issue is not proof that the issue is absent. 'No issue detected' always means 'within the tested scope'.", SMALL))
+
+    # 15. Methodology
+    st.append(Paragraph("15. Technical methodology", H1))
+    for line in (sc.get("methodology") or "").strip().splitlines():
+        if line.strip():
+            st.append(Paragraph(_esc(line.strip()), SMALL))
+    st.append(Paragraph("Metric definitions follow TECHNICAL_METHODOLOGY.md in the project repository: simple returns, sample standard deviation (ddof = 1), annual risk-free rate converted per period, CAGR on elapsed calendar time, VaR/ES as positive losses, PSR/DSR per Bailey & López de Prado, PBO via CSCV per Bailey et al.", SMALL))
+
+    # 16. Reproducibility
+    st.append(Paragraph("16. Reproducibility information", H1))
+    cfg = meta.get("config", {})
+    st.append(_kv([("Analysis ID", meta.get("analysis_id", "")), ("Engine version", meta.get("engine_version")), ("Generated (UTC)", str(meta.get("generated_at", ""))[:19]),
+                   ("Random seed", num(meta.get("seed"))), ("Dataset SHA-256", meta.get("dataset_fingerprint_sha256", "")), ("Config SHA-256", meta.get("config_hash_sha256", ""))], cols=1))
+    st.append(Paragraph(f"Risk-free rate {pct(cfg.get('risk_free_rate'))} p.a.; initial capital {num(cfg.get('initial_capital'))}; costs {cfg.get('costs')}; VaR level {cfg.get('var_level')}; rolling window {cfg.get('rolling_window')}; simulations {cfg.get('n_simulations')}.", SMALL))
+    st.append(Spacer(1, 8))
+    st.append(Paragraph(_esc(meta.get("disclaimer", "")), SMALL))
+    doc.build(st, onFirstPage=on_page, onLaterPages=on_page)
+    return buf.getvalue()

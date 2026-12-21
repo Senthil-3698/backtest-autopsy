@@ -4,19 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "backtest-autopsy"
-version = "0.1.0"
-description = "Independent quantitative strategy auditing research platform"
+version = "0.2.0"
+description = "Backtest Autopsy API: uploads, analysis jobs, persistence and integrity reports"
 requires-python = ">=3.11"
+# The quantitative engine lives in ../quantitative_engine and is installed alongside:
+#   pip install -e ../quantitative_engine -e '.[dev]'
 dependencies = [
   "fastapi>=0.115,<1",
   "uvicorn[standard]>=0.34,<1",
-  "numpy>=2.2,<3",
+  "pydantic-settings>=2.5,<3",
+  "python-multipart>=0.0.18",
+  "sqlalchemy>=2.0,<3",
+  "reportlab>=4.2,<6",
+  "matplotlib>=3.9,<4",
 ]
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
 dev = [
   "httpx>=0.28,<1",
-  "pytest>=8.3,<9",
+  "pytest>=8.3,<10",
 ]
 
 [tool.setuptools.packages.find]

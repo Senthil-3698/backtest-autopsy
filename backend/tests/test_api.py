@@ -1,27 +1,151 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
-from backtest_autopsy.api import app
 
-client = TestClient(app)
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/t.db")
+    monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "1000")
+    from backtest_autopsy.config import get_settings
 
+    get_settings.cache_clear()
+    from backtest_autopsy.api import app
 
-def test_health_endpoint() -> None:
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-
-
-def test_metrics_endpoint_returns_computed_metrics() -> None:
-    response = client.post(
-        "/api/v1/metrics",
-        json={"returns": [0.10, -0.10], "periods_per_year": 2},
-    )
-    assert response.status_code == 200
-    assert response.json()["total_return"] == pytest.approx(-0.01)
-    assert response.json()["max_drawdown"] == pytest.approx(-0.1)
+    with TestClient(app) as c:
+        yield c
+    get_settings.cache_clear()
 
 
-def test_metrics_endpoint_rejects_returns_below_total_loss() -> None:
-    response = client.post("/api/v1/metrics", json={"returns": [-1.01]})
-    assert response.status_code == 422
+def wait(client, a_id, timeout=60):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        r = client.get(f"/api/v1/analyses/{a_id}").json()
+        if r["status"] in ("completed", "failed"):
+            return r
+        time.sleep(0.2)
+    raise AssertionError("analysis timed out")
+
+
+def test_health_endpoints(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health/ready").json()["status"] == "ready"
+    r = client.get("/health")
+    assert r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_metrics_endpoint_backwards_compatible(client):
+    r = client.post("/api/v1/metrics", json={"returns": [0.10, -0.10], "periods_per_year": 2})
+    assert r.status_code == 200
+    assert r.json()["total_return"] == pytest.approx(-0.01)
+    assert r.json()["max_drawdown"] == pytest.approx(-0.1)
+    assert client.post("/api/v1/metrics", json={"returns": [-1.01]}).status_code == 422
+
+
+TRADES = b"""Trade ID,Symbol,Entry Time,Exit Time,Side,Quantity,Entry Price,Exit Price,Commission,Net P&L
+""" + b"\n".join(
+    f"{i},XYZ,2023-{1 + i // 28:02d}-{1 + i % 28:02d} 10:00,2023-{1 + i // 28:02d}-{1 + i % 28:02d} 15:00,long,100,{100 + i % 7:.2f},{100 + i % 7 + (1 if i % 3 else -1.5):.2f},1.00,{(100 * (1 if i % 3 else -1.5)) - 1:.2f}".encode()
+    for i in range(300)
+)
+
+
+def test_upload_validate_analyse_report_delete(client):
+    r = client.post("/api/v1/datasets", files={"file": ("my trades.csv", TRADES, "text/csv")})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    ds = body["dataset"]
+    assert body["preview"]["detected_kind"] == "trades"
+    assert body["preview"]["mapping"]["entry_time"] == "Entry Time"
+    assert ds["name"] == "my trades.csv" and len(ds["sha256"]) == 64
+
+    v = client.post(f"/api/v1/datasets/{ds['id']}/validate", json={"kind": "trades", "mapping": {}})
+    assert v.status_code == 200
+    assert v.json()["report"]["rows_usable"] == 300
+
+    a = client.post("/api/v1/analyses", json={"dataset_id": ds["id"], "kind": "trades", "name": "Test", "config": {"n_simulations": 200}})
+    assert a.status_code == 202, a.text
+    res = wait(client, a.json()["id"])
+    assert res["status"] == "completed", res.get("error")
+    result = res["result"]
+    assert result["performance"]["trades"]["n_trades"] == 300
+    assert result["scores"]["outcome_label"]
+    assert result["meta"]["dataset_fingerprint_sha256"] == ds["sha256"]
+
+    pdf = client.get(f"/api/v1/analyses/{res['id']}/report.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and len(pdf.content) > 20_000
+
+    stats = client.get("/api/v1/stats").json()
+    assert stats["completed_audits"] == 1
+
+    # share link exposes results without raw data
+    sh = client.post(f"/api/v1/analyses/{res['id']}/share").json()
+    other = TestClient(client.app)  # no cookie: a different visitor
+    shared = other.get(f"/api/v1/shared/{sh['token']}")
+    assert shared.status_code == 200
+    assert "dataset_name" not in shared.json()["result"]["meta"]
+    assert other.get(f"/api/v1/analyses/{res['id']}").status_code == 404  # owner scoping
+    client.delete(f"/api/v1/analyses/{res['id']}/share")
+    assert other.get(f"/api/v1/shared/{sh['token']}").status_code == 404  # revoked
+
+    assert client.delete(f"/api/v1/datasets/{ds['id']}").status_code == 204
+    assert client.get(f"/api/v1/analyses/{res['id']}").status_code == 404  # cascaded
+
+
+@pytest.mark.parametrize("name,ctype,data,code", [
+    ("evil.exe", "application/octet-stream", b"MZ\x90\x00", 415),
+    ("data.csv", "text/csv", b"PK\x03\x04zip", 415),
+    ("data.csv", "image/png", b"a,b\n1,2", 415),
+    ("data.csv", "text/csv", b"", 422),
+    ("data.csv", "text/csv", b"a\x00b,c\n", 415),
+])
+def test_upload_rejections(client, name, ctype, data, code):
+    assert client.post("/api/v1/datasets", files={"file": (name, data, ctype)}).status_code == code
+
+
+def test_path_traversal_filename_is_sanitised(client):
+    r = client.post("/api/v1/datasets", files={"file": ("../../etc/passwd.csv", b"date,return\n2024-01-01,0.01\n2024-01-02,0.02\n", "text/csv")})
+    assert r.status_code == 201
+    assert r.json()["dataset"]["name"] == "passwd.csv"
+
+
+def test_invalid_mapping_rejected(client):
+    ds = client.post("/api/v1/datasets", files={"file": ("t.csv", TRADES, "text/csv")}).json()["dataset"]
+    r = client.post(f"/api/v1/datasets/{ds['id']}/validate", json={"kind": "trades", "mapping": {"entry_time": "nope"}})
+    assert r.status_code == 422
+
+
+def test_sample_run_and_strategy_requires_config(client):
+    samples = client.get("/api/v1/samples").json()
+    assert {s["id"] for s in samples} >= {"robust-trend", "overfit-random-walk", "high-turnover", "severe-drawdown", "regime-dependent"}
+    assert all(s["synthetic"] for s in samples)
+    a = client.post("/api/v1/samples/regime-dependent/run").json()
+    res = wait(client, a["id"])
+    assert res["status"] == "completed"
+    assert res["result"]["meta"]["synthetic"] is True
+    ds_id = res["dataset_id"]
+    r = client.post("/api/v1/analyses", json={"dataset_id": ds_id, "kind": "ohlcv", "config": {}})
+    assert r.status_code == 422
+
+
+def test_rate_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/r.db")
+    monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "3")
+    from backtest_autopsy.config import get_settings
+
+    get_settings.cache_clear()
+    from backtest_autopsy.api import app
+
+    with TestClient(app) as c:
+        codes = [c.post("/api/v1/metrics", json={"returns": [0.01, 0.02]}).status_code for _ in range(5)]
+    get_settings.cache_clear()
+    assert codes[:3] == [200, 200, 200] and codes[3] == 429
+
+
+def test_delete_everything(client):
+    client.post("/api/v1/datasets", files={"file": ("t.csv", TRADES, "text/csv")})
+    assert client.get("/api/v1/datasets").json()
+    assert client.delete("/api/v1/me").status_code == 204
+    assert client.get("/api/v1/datasets").json() == []

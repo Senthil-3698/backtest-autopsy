@@ -1,35 +1,486 @@
-"""HTTP API for the initial Backtest Autopsy calculation baseline."""
+"""HTTP API for Backtest Autopsy.
 
-from fastapi import FastAPI, HTTPException
+Privacy note: uploaded files are transmitted to and processed on this server. They are stored
+under random IDs, scoped to the uploading browser's owner key, never sent to third parties, and
+deleted on request or after the configured retention period.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from typing import Any, Literal
+
+import numpy as np
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
-from backtest_autopsy.metrics import performance_metrics
+from autopsy_engine import ENGINE_VERSION, ingestion, validation
+from autopsy_engine.fingerprint import sha256_bytes
+from autopsy_engine.metrics import timeseries as ts
+from autopsy_engine.schemas import AnalysisConfig
+from autopsy_engine.strategies import STRATEGIES
+from autopsy_engine.synthetic import SAMPLES, sample_csv
+
+from backtest_autopsy import __version__
+from backtest_autopsy.config import Settings, get_settings
+from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ShareLink, new_id, utcnow
+from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
+from backtest_autopsy.reports.pdf import render_pdf
+from backtest_autopsy.security import SECURITY_HEADERS, RateLimiter, check_upload, hash_token, new_token, owner_hash, safe_display_name
+
+logging.basicConfig(level=logging.INFO, format='{"t":"%(asctime)s","lvl":"%(levelname)s","log":"%(name)s","msg":"%(message)s"}')
+log = logging.getLogger("backtest_autopsy.api")
+
+PREVIEW_ROWS = 20
+
+
+class State:
+    settings: Settings
+    db: Database
+    jobs: JobRunner
+    limiter: RateLimiter
+
+
+state = State()
+
+
+def _purge_loop(stop: threading.Event) -> None:
+    while not stop.wait(3600):
+        try:
+            purge_expired(state.db, state.settings.result_retention_days)
+        except Exception:  # noqa: BLE001
+            log.exception("purge failed")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    s = get_settings()
+    s.upload_dir.mkdir(parents=True, exist_ok=True)
+    state.settings = s
+    state.db = Database(s.database_url)
+    state.db.create_all()
+    state.jobs = JobRunner(state.db, s.max_workers)
+    state.limiter = RateLimiter(s.rate_limit_per_minute)
+    # mark jobs interrupted by a restart as failed (never leave them "running" forever)
+    with state.db.Session() as sess:
+        for a in sess.scalars(select(Analysis).where(Analysis.status.in_(["queued", "running"]))):
+            a.status, a.stage, a.error = "failed", "failed", "Interrupted by a server restart. Please re-run."
+        sess.commit()
+    purge_expired(state.db, s.result_retention_days)
+    stop = threading.Event()
+    threading.Thread(target=_purge_loop, args=(stop,), daemon=True).start()
+    yield
+    stop.set()
+    state.jobs.pool.shutdown(wait=False, cancel_futures=True)
+
 
 app = FastAPI(
     title="Backtest Autopsy API",
-    description="Early-development API for basic periodic-return metrics.",
-    version="0.1.0",
+    description="Independent auditing of trading-strategy backtests. Don't trust the backtest. Audit it.",
+    version=__version__,
+    lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type"],
 )
 
 
-class MetricsRequest(BaseModel):
-    returns: list[float] = Field(min_length=1)
-    periods_per_year: int = Field(default=252, gt=0)
-    risk_free_rate: float = 0.0
+@app.middleware("http")
+async def security_mw(request: Request, call_next):
+    if request.method in ("POST", "DELETE") and request.url.path.startswith("/api/"):
+        client = request.client.host if request.client else "unknown"
+        try:
+            state.limiter.check(client)
+        except HTTPException as e:
+            return JSONResponse({"detail": e.detail}, status_code=e.status_code)
+    t0 = time.perf_counter()
+    resp = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        if k == "Content-Security-Policy" and request.url.path in ("/docs", "/redoc", "/openapi.json"):
+            continue
+        resp.headers.setdefault(k, v)
+    log.info("%s %s %s %.0fms", request.method, request.url.path, resp.status_code, (time.perf_counter() - t0) * 1000)
+    return resp
 
+
+def owner(request: Request, response: Response) -> str:
+    return owner_hash(request, response, state.settings.cookie_secure)
+
+
+# ------------------------------------------------------------------ health / meta
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/health/ready")
+def ready() -> dict[str, str]:
+    with state.db.Session() as s:
+        s.execute(select(1))
+    return {"status": "ready", "engine_version": ENGINE_VERSION, "api_version": __version__}
+
+
+@app.get("/api/v1/meta")
+def meta() -> dict[str, Any]:
+    s = state.settings
+    return {
+        "engine_version": ENGINE_VERSION, "api_version": __version__, "max_upload_mb": s.max_upload_mb, "max_rows": s.max_rows,
+        "retention_days": s.retention_days, "result_retention_days": s.result_retention_days,
+        "processing": "Uploaded files are processed on this server. They are not shared with third parties or AI services.",
+    }
+
+
+@app.get("/api/v1/strategies")
+def strategies() -> list[dict[str, Any]]:
+    return [{"name": k, "description": v.description, "defaults": v.defaults, "integer_params": list(v.integer_params)} for k, v in STRATEGIES.items()]
+
+
+class MetricsRequest(BaseModel):
+    returns: list[float] = Field(min_length=1, max_length=1_000_000)
+    periods_per_year: int = Field(default=252, gt=0)
+    risk_free_rate: float = 0.0
+
+
 @app.post("/api/v1/metrics")
-def calculate_metrics(request: MetricsRequest) -> dict[str, float | int | None]:
+def calculate_metrics(request: MetricsRequest) -> dict[str, Any]:
+    """Stateless metric calculator for equally spaced simple returns (annual risk-free rate)."""
     try:
-        return performance_metrics(
-            request.returns,
-            periods_per_year=request.periods_per_year,
-            risk_free_rate=request.risk_free_rate,
-        )
+        r = np.asarray(request.returns, dtype=float)
+        out = ts.summary(r, float(request.periods_per_year), request.risk_free_rate)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    out["annualized_return"] = out["cagr"]
+    out["sharpe_ratio"] = out["sharpe"]
+    return {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in out.items()}
+
+
+# ------------------------------------------------------------------ datasets
+
+def _preview(ing: ingestion.IngestionResult) -> dict[str, Any]:
+    head = ing.frame.head(PREVIEW_ROWS)
+    return {
+        "columns": list(ing.frame.columns),
+        "rows": head.to_dict(orient="records"),
+        "n_rows": int(len(ing.frame)),
+        "detected_kind": ing.kind,
+        "kind_scores": ing.kind_scores,
+        "mapping": ing.mapping,
+        "confidence": ing.confidence,
+        "fields": {k: list(v) for k, v in ingestion.FIELDS_BY_KIND.items()},
+        "required": ingestion.REQUIRED_BY_KIND,
+        "delimiter": ing.delimiter,
+        "encoding": ing.encoding,
+        "warnings": ing.warnings,
+    }
+
+
+def _dataset_out(ds: Dataset) -> dict[str, Any]:
+    return {"id": ds.id, "name": ds.display_name, "kind": ds.kind, "sha256": ds.sha256, "size_bytes": ds.size_bytes, "n_rows": ds.n_rows,
+            "n_columns": ds.n_columns, "synthetic": ds.synthetic, "created_at": ds.created_at.isoformat(), "expires_at": ds.expires_at.isoformat(),
+            "file_available": ds.storage_path is not None}
+
+
+def _store(owner_h: str, name: str, raw: bytes, kind: str | None, synthetic: bool = False) -> tuple[Dataset, ingestion.IngestionResult]:
+    try:
+        ing = ingestion.ingest(raw, kind)  # type: ignore[arg-type]
+    except ingestion.IngestionError as e:
+        raise HTTPException(422, str(e)) from e
+    if len(ing.frame) > state.settings.max_rows:
+        raise HTTPException(413, f"File has {len(ing.frame):,} rows; the limit is {state.settings.max_rows:,}.")
+    ds_id = new_id()
+    path = state.settings.upload_dir / f"{ds_id}.csv"
+    path.write_bytes(raw)
+    ds = Dataset(id=ds_id, owner_hash=owner_h, display_name=name, kind=ing.kind, sha256=sha256_bytes(raw), size_bytes=len(raw), n_rows=len(ing.frame),
+                 n_columns=ing.frame.shape[1], storage_path=str(path), synthetic=synthetic, expires_at=utcnow() + timedelta(days=state.settings.retention_days))
+    with state.db.Session() as s:
+        s.add(ds)
+        s.add(AuditLog(owner_hash=owner_h, action="dataset_uploaded", object_id=ds_id, detail=f"{len(raw)} bytes, {len(ing.frame)} rows"))
+        s.commit()
+    return ds, ing
+
+
+@app.post("/api/v1/datasets", status_code=201)
+async def upload_dataset(file: UploadFile = File(...), kind: Literal["trades", "ohlcv", "returns"] | None = Form(None), owner_h: str = Depends(owner)) -> dict[str, Any]:
+    max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
+    raw = await file.read(max_bytes + 1)
+    check_upload(file.filename, file.content_type, raw, max_bytes)
+    ds, ing = _store(owner_h, safe_display_name(file.filename), raw, kind)
+    return {"dataset": _dataset_out(ds), "preview": _preview(ing)}
+
+
+def _get_dataset(s, ds_id: str, owner_h: str) -> Dataset:  # noqa: ANN001
+    ds = s.get(Dataset, ds_id)
+    if ds is None or ds.owner_hash != owner_h:
+        raise HTTPException(404, "Dataset not found.")
+    return ds
+
+
+@app.get("/api/v1/datasets")
+def list_datasets(owner_h: str = Depends(owner)) -> list[dict[str, Any]]:
+    with state.db.Session() as s:
+        return [_dataset_out(d) for d in s.scalars(select(Dataset).where(Dataset.owner_hash == owner_h).order_by(Dataset.created_at.desc()))]
+
+
+class ValidateRequest(BaseModel):
+    kind: Literal["trades", "ohlcv", "returns"]
+    mapping: dict[str, str | None] = Field(default_factory=dict)
+    percent: bool | None = None
+
+
+@app.post("/api/v1/datasets/{ds_id}/validate")
+def validate_dataset(ds_id: str, body: ValidateRequest, owner_h: str = Depends(owner)) -> dict[str, Any]:
+    with state.db.Session() as s:
+        ds = _get_dataset(s, ds_id, owner_h)
+        if not ds.storage_path:
+            raise HTTPException(410, "The raw file has been deleted under the retention policy.")
+        raw = open(ds.storage_path, "rb").read()
+    ing = ingestion.ingest(raw, body.kind)
+    mapping = {**ing.mapping, **body.mapping}
+    for k, v in mapping.items():
+        if v is not None and v not in ing.frame.columns:
+            raise HTTPException(422, f"Column '{v}' mapped to '{k}' does not exist in the file.")
+    try:
+        if body.kind == "trades":
+            clean, rep = validation.validate_trades(ing.frame, mapping)
+        elif body.kind == "ohlcv":
+            clean, rep = validation.validate_ohlcv(ing.frame, mapping)
+        else:
+            clean, rep = validation.validate_returns(ing.frame, mapping, body.percent)
+    except validation.ValidationError as e:
+        raise HTTPException(422, str(e)) from e
+    out = rep.to_dict()
+    idx = clean.index if body.kind != "trades" else clean["entry_time"]
+    out["span"] = {"start": str(idx.min()) if len(clean) else None, "end": str(idx.max()) if len(clean) else None}
+    return {"mapping": mapping, "report": out}
+
+
+@app.delete("/api/v1/datasets/{ds_id}", status_code=204)
+def delete_dataset(ds_id: str, owner_h: str = Depends(owner)) -> Response:
+    with state.db.Session() as s:
+        ds = _get_dataset(s, ds_id, owner_h)
+        if ds.storage_path:
+            from pathlib import Path
+
+            Path(ds.storage_path).unlink(missing_ok=True)
+        s.delete(ds)  # cascades to analyses and share links
+        s.add(AuditLog(owner_hash=owner_h, action="dataset_deleted", object_id=ds_id))
+        s.commit()
+    return Response(status_code=204)
+
+
+# ------------------------------------------------------------------ analyses
+
+class AnalysisRequest(BaseModel):
+    dataset_id: str
+    kind: Literal["trades", "ohlcv", "returns"]
+    name: str = Field("Untitled audit", max_length=200)
+    mapping: dict[str, str | None] = Field(default_factory=dict)
+    config: AnalysisConfig = Field(default_factory=AnalysisConfig)
+    benchmark_dataset_id: str | None = None
+    percent: bool | None = None
+
+
+WORKFLOW = {"trades": "trade_audit", "ohlcv": "strategy_audit", "returns": "returns_audit"}
+
+
+def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Analysis:
+    if body.kind == "ohlcv" and body.config.strategy is None:
+        raise HTTPException(422, "OHLCV analysis requires a strategy configuration.")
+    if body.config.pbo_blocks % 2:
+        raise HTTPException(422, "pbo_blocks must be even.")
+    with state.db.Session() as s:
+        ds = _get_dataset(s, body.dataset_id, owner_h)
+        if not ds.storage_path:
+            raise HTTPException(410, "The raw file has been deleted under the retention policy.")
+        if body.benchmark_dataset_id:
+            _get_dataset(s, body.benchmark_dataset_id, owner_h)
+        active = s.scalar(select(func.count()).select_from(Analysis).where(Analysis.owner_hash == owner_h, Analysis.status.in_(["queued", "running"])))
+        if active and active >= state.settings.max_jobs_per_owner:
+            raise HTTPException(429, "You already have analyses running. Wait for them to finish.")
+        req = body.model_dump(mode="json") | {"dataset_name": ds.display_name, "synthetic": synthetic or ds.synthetic}
+        a = Analysis(owner_hash=owner_h, dataset_id=ds.id, benchmark_dataset_id=body.benchmark_dataset_id, name=body.name, workflow=WORKFLOW[body.kind], request_json=req)
+        s.add(a)
+        s.commit()
+    state.jobs.submit(a.id)
+    return a
+
+
+@app.post("/api/v1/analyses", status_code=202)
+def create_analysis(body: AnalysisRequest, owner_h: str = Depends(owner)) -> dict[str, Any]:
+    return summarize(_queue(owner_h, body))
+
+
+@app.get("/api/v1/analyses")
+def list_analyses(owner_h: str = Depends(owner)) -> list[dict[str, Any]]:
+    with state.db.Session() as s:
+        return [summarize(a) for a in s.scalars(select(Analysis).where(Analysis.owner_hash == owner_h).order_by(Analysis.created_at.desc()).limit(200))]
+
+
+def _get_analysis(s, a_id: str, owner_h: str) -> Analysis:  # noqa: ANN001
+    a = s.get(Analysis, a_id)
+    if a is None or a.owner_hash != owner_h:
+        raise HTTPException(404, "Analysis not found.")
+    return a
+
+
+@app.get("/api/v1/analyses/{a_id}")
+def get_analysis(a_id: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
+    with state.db.Session() as s:
+        a = _get_analysis(s, a_id, owner_h)
+        return summarize(a) | {"result": a.result, "request": a.request_json}
+
+
+@app.delete("/api/v1/analyses/{a_id}", status_code=204)
+def delete_analysis(a_id: str, owner_h: str = Depends(owner)) -> Response:
+    with state.db.Session() as s:
+        s.delete(_get_analysis(s, a_id, owner_h))
+        s.add(AuditLog(owner_hash=owner_h, action="analysis_deleted", object_id=a_id))
+        s.commit()
+    return Response(status_code=204)
+
+
+def _pdf_response(a: Analysis) -> Response:
+    if a.status != "completed" or not a.result:
+        raise HTTPException(409, "Analysis is not complete.")
+    pdf = render_pdf(a.result, a.name)
+    fname = f"backtest-autopsy-{a.id[:8]}.pdf"
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+@app.get("/api/v1/analyses/{a_id}/report.pdf")
+def analysis_pdf(a_id: str, owner_h: str = Depends(owner)) -> Response:
+    with state.db.Session() as s:
+        return _pdf_response(_get_analysis(s, a_id, owner_h))
+
+
+@app.post("/api/v1/analyses/{a_id}/share", status_code=201)
+def share_analysis(a_id: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
+    with state.db.Session() as s:
+        a = _get_analysis(s, a_id, owner_h)
+        if a.status != "completed":
+            raise HTTPException(409, "Only completed analyses can be shared.")
+        tok = new_token()
+        exp = utcnow() + timedelta(days=state.settings.share_link_days)
+        s.add(ShareLink(token_hash=hash_token(tok), analysis_id=a.id, expires_at=exp))
+        s.add(AuditLog(owner_hash=owner_h, action="share_created", object_id=a.id))
+        s.commit()
+    return {"token": tok, "url": f"{state.settings.public_base_url}/shared/{tok}", "expires_at": exp.isoformat(),
+            "note": "The link shows results and charts only. Raw uploaded data is never exposed through share links."}
+
+
+@app.delete("/api/v1/analyses/{a_id}/share", status_code=204)
+def revoke_shares(a_id: str, owner_h: str = Depends(owner)) -> Response:
+    with state.db.Session() as s:
+        a = _get_analysis(s, a_id, owner_h)
+        for sh in a.shares:
+            sh.revoked = True
+        s.commit()
+    return Response(status_code=204)
+
+
+def _shared(s, token: str) -> Analysis:  # noqa: ANN001
+    sh = s.get(ShareLink, hash_token(token))
+    if sh is None or sh.revoked or sh.expires_at.replace(tzinfo=sh.expires_at.tzinfo or utcnow().tzinfo) < utcnow():
+        raise HTTPException(404, "Shared report not found or expired.")
+    return sh.analysis
+
+
+def _redact(result: dict[str, Any]) -> dict[str, Any]:
+    r = dict(result)
+    dq = dict(r.get("data_quality") or {})
+    dq["issues"] = [{k: v for k, v in i.items() if k != "message"} | {"message": i.get("code")} for i in dq.get("issues", [])]
+    r["data_quality"] = dq
+    m = dict(r.get("meta") or {})
+    m.pop("dataset_name", None)
+    m.pop("column_mapping", None)
+    r["meta"] = m
+    return r
+
+
+@app.get("/api/v1/shared/{token}")
+def get_shared(token: str) -> dict[str, Any]:
+    with state.db.Session() as s:
+        a = _shared(s, token)
+        return {"id": a.id, "name": a.name, "workflow": a.workflow, "result": _redact(a.result or {})}
+
+
+@app.get("/api/v1/shared/{token}/report.pdf")
+def shared_pdf(token: str) -> Response:
+    with state.db.Session() as s:
+        a = _shared(s, token)
+        if not a.result:
+            raise HTTPException(404, "Not available.")
+        pdf = render_pdf(_redact(a.result), a.name)
+        return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="backtest-autopsy-shared.pdf"'})
+
+
+# ------------------------------------------------------------------ samples and dashboard
+
+@app.get("/api/v1/samples")
+def list_samples() -> list[dict[str, Any]]:
+    return [{"id": s.id, "title": s.title, "description": s.description, "expected_story": s.expected_story, "kind": s.kind, "filename": s.filename, "synthetic": True} for s in SAMPLES.values()]
+
+
+@app.get("/api/v1/samples/{sid}/csv")
+def sample_file(sid: str) -> Response:
+    if sid not in SAMPLES:
+        raise HTTPException(404, "Unknown sample.")
+    return Response(sample_csv(sid), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{SAMPLES[sid].filename}"'})
+
+
+@app.post("/api/v1/samples/{sid}/run", status_code=202)
+def run_sample(sid: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
+    if sid not in SAMPLES:
+        raise HTTPException(404, "Unknown sample.")
+    smp = SAMPLES[sid]
+    ds, _ = _store(owner_h, smp.filename, sample_csv(sid), smp.kind, synthetic=True)
+    body = AnalysisRequest(dataset_id=ds.id, kind=smp.kind, name=smp.title, config=AnalysisConfig.model_validate(smp.config))  # type: ignore[arg-type]
+    return summarize(_queue(owner_h, body, synthetic=True))
+
+
+@app.get("/api/v1/stats")
+def stats(owner_h: str = Depends(owner)) -> dict[str, Any]:
+    with state.db.Session() as s:
+        rows = list(s.scalars(select(Analysis).where(Analysis.owner_hash == owner_h)))
+        n_ds = s.scalar(select(func.count()).select_from(Dataset).where(Dataset.owner_hash == owner_h)) or 0
+    done = [a for a in rows if a.status == "completed"]
+    labels: dict[str, int] = {}
+    for a in done:
+        labels[a.outcome_label or "unknown"] = labels.get(a.outcome_label or "unknown", 0) + 1
+    dq = [a.data_quality_score for a in done if a.data_quality_score is not None]
+    return {
+        "total_audits": len(rows), "completed_audits": len(done), "datasets": int(n_ds),
+        "strategies_analyzed": len({(a.request_json or {}).get("dataset_name") for a in done}),
+        "average_data_quality": float(np.mean(dq)) if dq else None,
+        "major_findings": int(sum(a.n_concerns or 0 for a in done)),
+        "outcomes": labels,
+    }
+
+
+@app.delete("/api/v1/me", status_code=204)
+def delete_everything(owner_h: str = Depends(owner)) -> Response:
+    """Delete every dataset, analysis and share link belonging to this browser."""
+    from pathlib import Path
+
+    with state.db.Session() as s:
+        for ds in s.scalars(select(Dataset).where(Dataset.owner_hash == owner_h)):
+            if ds.storage_path:
+                Path(ds.storage_path).unlink(missing_ok=True)
+            s.delete(ds)
+        for a in s.scalars(select(Analysis).where(Analysis.owner_hash == owner_h)):
+            s.delete(a)
+        s.add(AuditLog(owner_hash=owner_h, action="all_data_deleted"))
+        s.commit()
+    return Response(status_code=204)
