@@ -39,7 +39,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for boundaries and [TECHNICAL_METHODOLOGY
 ## Technology stack
 
 - **Frontend:** Next.js, React, TypeScript, Tailwind CSS.
-- **Backend and research:** Python, FastAPI, Pandas, NumPy, SciPy, Statsmodels (the latter four research dependencies are intended for future engine work; not all are currently used).
+- **Backend and research:** Python, FastAPI, NumPy (used by the current metrics module); Pandas, SciPy, and Statsmodels are candidates for future research modules and are intentionally not installed yet.
 - **Persistence and operations:** PostgreSQL, Docker, GitHub Actions, Pytest.
 
 Dependency ranges and rationale are declared in `frontend/package.json` and `backend/pyproject.toml`. Commit generated lockfiles when stabilizing dependency updates; avoid unreviewed transitive dependency changes.
