@@ -227,7 +227,7 @@ def _store(owner_h: str, name: str, raw: bytes, kind: str | None, synthetic: boo
 
 
 @app.post("/api/v1/datasets", status_code=201)
-async def upload_dataset(file: UploadFile = File(...), kind: Literal["trades", "ohlcv", "returns"] | None = Form(None), owner_h: str = Depends(owner)) -> dict[str, Any]:
+async def upload_dataset(file: UploadFile = File(...), kind: Literal["trades", "ohlcv", "returns", "signals"] | None = Form(None), owner_h: str = Depends(owner)) -> dict[str, Any]:
     _no_uploads_in_demo()
     max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
     raw = await file.read(max_bytes + 1)
@@ -281,7 +281,7 @@ async def upload_trial_grid(file: UploadFile = File(...), owner_h: str = Depends
 
 
 class ValidateRequest(BaseModel):
-    kind: Literal["trades", "ohlcv", "returns"]
+    kind: Literal["trades", "ohlcv", "returns", "signals"]
     mapping: dict[str, str | None] = Field(default_factory=dict)
     percent: bool | None = None
 
@@ -308,6 +308,8 @@ def validate_dataset(ds_id: str, body: ValidateRequest, owner_h: str = Depends(o
             clean, rep = validation.validate_trades(ing.frame, mapping)
         elif body.kind == "ohlcv":
             clean, rep = validation.validate_ohlcv(ing.frame, mapping)
+        elif body.kind == "signals":
+            clean, rep = validation.validate_signals(ing.frame, mapping)
         else:
             clean, rep = validation.validate_returns(ing.frame, mapping, body.percent)
     except validation.ValidationError as e:
@@ -334,7 +336,7 @@ def delete_dataset(ds_id: str, owner_h: str = Depends(owner)) -> Response:
 
 class AnalysisRequest(BaseModel):
     dataset_id: str
-    kind: Literal["trades", "ohlcv", "returns"]
+    kind: Literal["trades", "ohlcv", "returns", "signals"]
     name: str = Field("Untitled audit", max_length=200)
     mapping: dict[str, str | None] = Field(default_factory=dict)
     config: AnalysisConfig = Field(default_factory=AnalysisConfig)
@@ -343,7 +345,7 @@ class AnalysisRequest(BaseModel):
     percent: bool | None = None
 
 
-WORKFLOW = {"trades": "trade_audit", "ohlcv": "strategy_audit", "returns": "returns_audit"}
+WORKFLOW = {"trades": "trade_audit", "ohlcv": "strategy_audit", "returns": "returns_audit", "signals": "ml_signal_audit"}
 
 
 def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Analysis:
@@ -360,10 +362,14 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Anal
         if not ds.storage_path:
             raise HTTPException(410, "The raw file has been deleted under the retention policy.")
         if body.benchmark_dataset_id:
+            if body.kind == "signals":
+                raise HTTPException(422, "A benchmark applies to performance audits, not to ML-signal audits.")
             _get_dataset(s, body.benchmark_dataset_id, owner_h)
         if body.trial_dataset_id:
             if body.kind == "ohlcv":
                 raise HTTPException(422, "OHLCV audits build their own variant grid; a trial grid applies to trade and return audits.")
+            if body.kind == "signals":
+                raise HTTPException(422, "A trial grid applies to trade and return audits, not to ML-signal audits.")
             tds = _get_dataset(s, body.trial_dataset_id, owner_h)
             if tds.kind != "trials":
                 raise HTTPException(422, "trial_dataset_id must refer to an uploaded trial grid.")

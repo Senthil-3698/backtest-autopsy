@@ -280,12 +280,61 @@ detected within tested scope" when every one has one. If none ends early: Modera
 were included (the declaration is then not visible in the data). Even the clean label only covers
 what the file shows: it cannot prove the universe was chosen without hindsight.
 
+## 13. ML-signal audits (Workflow D, `ml.py`)
+
+**Input.** One row per date: a realised label *y_t* (for example the forward return from *t* to
+*t+h*), and optionally the model's prediction *p_t*, the label's end time, a train/test marker and
+feature values. Every unmapped column that is at least 90% numeric is treated as a feature that
+was available at *t*; that availability is assumed, never verified, and the look-ahead finding
+is therefore always "Unable to assess". Duplicate timestamps are excluded and reported (panels
+of several assets are not yet supported). The user's model is never retrained.
+
+**Label spans and uniqueness** (López de Prado 2018, ch. 4). The span *s_i* is the number of rows
+from *t_i* to its label end, inclusive (from the label-end column, else the configured
+`label_horizon`), truncated at the last row. Concurrency *c_t* = number of labels covering row
+*t*. Uniqueness *u_i* = mean over the span of 1/*c_t*. Effective sample size *n_eff* = Σ *u_i*.
+Toy check: spans [2, 2, 1] → *c* = [1, 2, 2], *u* = [0.75, 0.5, 0.5], *n_eff* = 1.75.
+Finding `ml_label_overlap`: average uniqueness < 0.2 Moderate, < 0.5 Low.
+
+**Predictive skill.** Rank IC = Spearman correlation of *p* and *y* (Pearson IC and sign hit rate
+are shown for context). Measured on test rows when a split marks at least 30 of them, otherwise
+on all rows and labelled as possibly in-sample. Significance: *t* = ρ √((*n′* − 2)/(1 − ρ²)) with
+*n′* = rows × average uniqueness of the whole series, two-sided Student-*t* with *n′* − 2 degrees of
+freedom; the naive p-value (*n′* = rows) is shown beside it. Interval: paired stationary
+bootstrap of (*p*, *y*) rows with mean block length max(longest span, Politis–White on *p·y*),
+95% percentile interval, seeded. Finding `ml_predictive_skill`: IC ≤ 0 High; p ≥ 0.05 Moderate;
+p ≥ 0.01 or interval lower bound ≤ 0 Low; else no issue detected. Without held-out rows the
+finding is capped at Low.
+
+**Train/test decay** (`ml_oos_decay`, an out-of-sample check for scoring). Retention = test IC ÷
+train IC (undefined when train IC ≤ 0). Test IC ≤ 0 High; retention < 0.5 Moderate; < 0.8 Low.
+Capped at Low when test rows are interleaved with training rows rather than strictly after them.
+
+**Cross-validation leakage probe** (`ml_cv_leakage`; López de Prado 2018, ch. 7). A transparent
+baseline, *k*-nearest-neighbour regression (*k* = 20, features standardised with training-fold
+statistics only), is fitted on the supplied features under three schemes with the configured
+number of folds: shuffled k-fold, contiguous k-fold, and contiguous k-fold purged of training
+rows whose labels overlap the test fold, with an embargo of max(longest span, ⌈1% of rows⌉).
+Out-of-fold predictions are pooled and scored by rank IC. Inflation = IC(shuffled) − IC(purged).
+A local learner is used because a linear model barely exploits neighbouring rows and would hide
+the effect. Because a feature that mirrors the label dominates the neighbour distance and masks
+row-to-row leakage, the probe is repeated without the features flagged by the screen below, and
+the larger inflation is graded: ≥ 0.10 High, ≥ 0.05 Moderate, ≥ 0.02 Low. Verified in tests:
+labels summing the next 10 i.i.d. shocks with persistent (random-walk) features give inflation
+> 0.2; i.i.d. features, or span 1, give |inflation| < 0.05. The probe measures the data's
+exposure to leakage under random splits, not the user's model.
+
+**Feature screen** (`ml_feature_leakage`). Same-row Spearman correlation of each feature with the
+label. The largest |ρ| ≥ 0.95 High, ≥ 0.8 Moderate. A legitimate feature rarely explains a
+forward label this well; a high value usually means the feature was computed with data from the
+label's own window.
+
 ## References
 
 - Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.
 - Bailey, D. & López de Prado, M. (2014). The Deflated Sharpe Ratio. *Journal of Portfolio Management*.
 - Bailey, Borwein, López de Prado & Zhu (2014). The Probability of Backtest Overfitting. *Journal of Computational Finance*.
-- López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley.
+- López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley (ch. 4 sample uniqueness, ch. 7 purged cross-validation).
 - Shumway, T. (1997). The Delisting Bias in CRSP Data. *Journal of Finance*.
 - Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data and Its Implications for the Size Effect. *Journal of Finance*.
 - Politis, D. & Romano, J. (1994). The Stationary Bootstrap. *JASA*.

@@ -559,3 +559,126 @@ def check_grid_selection(grid: dict[str, Any]) -> Finding:
               {"selected": sel, "closest_variant": close, "fraction_positive_sharpe": frac, "n_variants": grid.get("n_variants")},
               "Choosing the best of many mostly unprofitable variants is a classic route to an overfitted backtest.",
               "The grid is taken as complete. Variants that were tried but not exported cannot be accounted for.")
+
+
+# ------------------------------------------------------------------ ML signals
+
+MIRROR_RHO = 0.8  # same threshold as ml.MIRROR_RHO (feature treated as mirroring the label)
+KNN_LABEL = "k-NN baseline (k = 20)"
+
+
+def check_ml_skill(sk: dict[str, Any]) -> Finding:
+    if not sk.get("available"):
+        return _f("ml_predictive_skill", "Predictive skill of the model's predictions", "Statistical", D.STATISTICAL_RELIABILITY, S.UNABLE,
+                  sk.get("reason", ""), "Upload the model's predictions alongside the realised labels to measure skill.")
+    ic, p, bs = sk["rank_ic"], sk.get("p_value"), sk.get("bootstrap") or {}
+    lo = bs.get("lower") if bs.get("available") else None
+    if ic <= 0:
+        sev = S.HIGH
+    elif p is None or p >= 0.05:
+        sev = S.MODERATE
+    elif p >= 0.01 or lo is None or lo <= 0:
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    if not sk.get("out_of_sample") and sev == S.NONE_DETECTED:
+        sev = S.LOW  # in-sample rows can carry fitted skill
+    naive_p = (sk.get("naive") or {}).get("p_value")
+    return _f("ml_predictive_skill", "Predictive skill of the model's predictions", "Statistical", D.STATISTICAL_RELIABILITY, sev,
+              f"Rank IC = {ic:.3f} on {sk['scope']}: {sk['n']} rows (effective n = {sk['effective_n']:.0f} after label overlap); p = {p if p is None else f'{p:.4f}'}"
+              f" (naive p ignoring overlap = {naive_p if naive_p is None else f'{naive_p:.4f}'}); 95% bootstrap interval "
+              + (f"[{bs['lower']:.3f}, {bs['upper']:.3f}]" if bs.get("available") else "unavailable") + ".",
+              "We measured how well the predictions rank the outcomes that followed, counting overlapping labels only once.",
+              {"rank_ic": ic, "p_value": p, "naive_p_value": naive_p, "effective_n": sk["effective_n"], "ci_lower": lo},
+              "A small positive IC can be real, but only if it is distinguishable from zero once overlapping labels are accounted for.",
+              "Measures the supplied predictions only; how they were produced is not visible.")
+
+
+def check_ml_overlap(ov: dict[str, Any]) -> Finding:
+    u = ov["average_uniqueness"]
+    sev = S.MODERATE if u < 0.2 else S.LOW if u < 0.5 else S.NONE_DETECTED
+    return _f("ml_label_overlap", "Overlapping labels", "Statistical", D.STATISTICAL_RELIABILITY, sev,
+              f"Labels span {ov['mean_span']:.1f} rows on average (max {ov['max_span']}); average uniqueness {u:.2f}; effective sample size {ov['effective_n']:.0f}.",
+              "When each label covers several periods, neighbouring rows share outcomes, so there is less independent evidence than the row count suggests.",
+              ov, "Ignoring overlap overstates significance by roughly the square root of the label span.",
+              "Spans come from the label-end column, or the configured horizon when none is mapped.")
+
+
+def check_ml_cv_leakage(cv: dict[str, Any]) -> Finding:
+    if not cv.get("available"):
+        return _f("ml_cv_leakage", "Cross-validation leakage sensitivity", "Leakage", D.BIAS_EXPOSURE, S.UNABLE, cv.get("reason", ""),
+                  "Upload the feature values available at each date to test how much random-split validation would overstate skill.")
+    def fmt(v: float | None) -> str:
+        return "n/a" if v is None else f"{v:.3f}"
+
+    def describe(p: dict[str, Any]) -> str:
+        sc = p["schemes"]
+        return (f"{KNN_LABEL} on {p['n_features']} features, {p['k']} folds: out-of-fold rank IC shuffled = {fmt(sc['shuffled']['rank_ic'])}, "
+                f"contiguous = {fmt(sc['contiguous']['rank_ic'])}, purged + embargoed ({p['embargo']} rows, label span {p['label_span']}) = "
+                f"{fmt(sc['purged']['rank_ic'])}. Inflation from shuffling = {fmt(p.get('inflation'))}.")
+
+    sc = cv["schemes"]
+    infs = [cv.get("inflation")]
+    text = describe(cv)
+    sub = cv.get("excluding_flagged")
+    if isinstance(sub, dict) and sub.get("available"):
+        infs.append(sub.get("inflation"))
+        text += f" Repeated without the features that mirror the label ({', '.join(sub['excluded'][:10])}): " + describe(sub)
+    vals = [v for v in infs if v is not None]
+    inf = max(vals) if vals else None
+    sev = S.UNABLE if inf is None else S.HIGH if inf >= 0.10 else S.MODERATE if inf >= 0.05 else S.LOW if inf >= 0.02 else S.NONE_DETECTED
+    return _f("ml_cv_leakage", "Cross-validation leakage sensitivity", "Leakage", D.BIAS_EXPOSURE, sev,
+              text,
+              "We fitted the same simple model three ways. If shuffled cross-validation scores much better than purged cross-validation, "
+              "information leaks between neighbouring rows, and any result validated with random splits on this data is overstated.",
+              {"inflation": inf, "shuffled_ic": sc["shuffled"]["rank_ic"], "purged_ic": sc["purged"]["rank_ic"]},
+              "Random k-fold on overlapping financial labels is the most common source of inflated ML backtests (López de Prado 2018, ch. 7).",
+              "Uses a transparent k-nearest-neighbour baseline, not your model; it measures the data's exposure to leakage, not your model's skill.")
+
+
+def check_ml_feature_leakage(screen: list[dict[str, Any]]) -> Finding:
+    if not screen:
+        return _f("ml_feature_leakage", "Features that mirror the label", "Leakage", D.BIAS_EXPOSURE, S.UNABLE,
+                  "No feature columns supplied.", "Upload the feature values to screen them for leakage.")
+    top = screen[0]
+    r = abs(top["rank_corr_with_label"] or 0.0)
+    flagged = [d["feature"] for d in screen if abs(d["rank_corr_with_label"] or 0.0) >= MIRROR_RHO]
+    sev = S.HIGH if r >= 0.95 else S.MODERATE if r >= 0.8 else S.NONE_DETECTED
+    return _f("ml_feature_leakage", "Features that mirror the label", "Leakage", D.BIAS_EXPOSURE, sev,
+              f"Highest same-row rank correlation with the label: {top['feature']} = {top['rank_corr_with_label']:.3f}. "
+              + (f"Features at |ρ| ≥ 0.8: {', '.join(flagged[:10])}." if flagged else "No feature reaches |ρ| ≥ 0.8."),
+              "Real predictors of future returns are weakly correlated with them. A feature that almost equals the outcome was usually built with data from after the prediction date.",
+              {"top_feature": top["feature"], "top_rank_corr": top["rank_corr_with_label"], "flagged": flagged},
+              "Leaked features produce spectacular backtests that collapse live.",
+              "A screen, not proof: a strong legitimate predictor can also correlate highly, and subtle leakage can hide at low correlations.")
+
+
+def check_ml_split(sp: dict[str, Any]) -> Finding:
+    if not sp.get("available"):
+        return _f("ml_oos_decay", "Train vs test decay", "Out-of-sample", D.OOS_ROBUSTNESS, S.UNABLE, sp.get("reason", ""),
+                  "Mark which rows were used for training and which were held out to measure out-of-sample decay.")
+    tr, te, ret = sp["train_ic"], sp["test_ic"], sp.get("retention")
+    if te is None or te <= 0:
+        sev = S.HIGH
+    elif ret is not None and ret < 0.5:
+        sev = S.MODERATE
+    elif ret is not None and ret < 0.8:
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    if not sp.get("test_after_train") and sev == S.NONE_DETECTED:
+        sev = S.LOW
+    return _f("ml_oos_decay", "Train vs test decay", "Out-of-sample", D.OOS_ROBUSTNESS, sev,
+              f"Rank IC train = {tr if tr is None else f'{tr:.3f}'} ({sp['n_train']} rows), test = {te if te is None else f'{te:.3f}'} ({sp['n_test']} rows); "
+              f"retention = {ret if ret is None else f'{ret:.0%}'}. Test rows {'all come after' if sp['test_after_train'] else 'are interleaved with'} training rows.",
+              "We compared how well the predictions worked on data the model was trained on with data it never saw.",
+              {"train_ic": tr, "test_ic": te, "retention": ret, "test_after_train": sp["test_after_train"]},
+              "Skill that exists only in the training rows is the signature of an overfitted model.",
+              "Relies on the user's train/test labels being accurate." + ("" if sp["test_after_train"] else " Interleaved test rows can leak through overlapping labels, so this cannot be clean."))
+
+
+def check_ml_lookahead() -> Finding:
+    return _f("look_ahead", "Look-ahead bias", "Look-ahead", D.BIAS_EXPOSURE, S.UNABLE,
+              "Feature construction code and data-availability timestamps were not supplied; only values per date were.",
+              "We can't see when each feature value actually became available, so we can't confirm none used future data. The feature-leakage screen catches only the most blatant cases.",
+              {}, "Look-ahead is the most common cause of ML backtests that fail live.")

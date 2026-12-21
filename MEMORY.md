@@ -30,6 +30,7 @@ Detailed status lives in `DEVELOPMENT_STATUS.md`; the plan lives in `ROADMAP.md`
 |----|----------|--------|--------------------|
 | A | Trade History Audit | Trade-level CSV with flexible column mapping | Recalculated from trades |
 | B | OHLCV Strategy Analysis | OHLCV CSV + built-in strategy config | Fully reproduced by our engine |
+| D | ML Signal Audit | One row per date: label, optional prediction, label end, train/test marker, features | Recalculated from predictions and labels; model not visible |
 | C | Advanced Research Audit | Summaries, trades, returns, optimisation grids, benchmark, config | Mixed: each claim tagged *recalculated* or *assessed from summary* |
 
 Built-in strategies (Workflow B): SMA crossover, EMA crossover, RSI, MACD, Bollinger Bands,
@@ -72,6 +73,10 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | Delisting returns come from an optional column on the symbol's last bar (CRSP DLRET style), not a separate upload | No new dataset type or storage; values elsewhere are reported and ignored |
 | 2026-12-21 | Heatmap cells beyond two varying parameters are medians, with `n` and a stated aggregation | A cell must never silently show one arbitrary combination |
 | 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
+| 2026-12-21 | ML leakage probe uses a 20-nearest-neighbour baseline, not ridge | A linear model barely exploits neighbouring rows, so ridge showed ≈0 inflation even with heavy label overlap; k-NN shows 0.5 in tests and ≈0 for i.i.d. or span-1 data |
+| 2026-12-21 | ML skill is measured on test rows when ≥ 30 are marked; otherwise capped at Low | All-row IC is dominated by training rows and would reward memorisation |
+| 2026-12-21 | The CV probe is repeated without features whose same-row absolute ρ with the label ≥ 0.8; the larger inflation is graded | A mirroring feature dominates the k-NN distance and hides row-to-row leakage in the other features |
+| 2026-12-21 | ML significance uses n′ = rows × average uniqueness (López de Prado ch. 4) | Overlapping labels are not independent; naive p-values are shown beside it for contrast |
 
 ## 4. Current state
 
@@ -83,7 +88,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
   Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
   Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids.
-  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

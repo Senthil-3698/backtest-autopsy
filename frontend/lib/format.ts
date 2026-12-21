@@ -32,4 +32,5 @@ export const WORKFLOW_LABEL: Record<string, string> = {
   trade_audit: "Trade history audit",
   strategy_audit: "OHLCV strategy audit",
   returns_audit: "Return series audit",
+  ml_signal_audit: "ML signal audit",
 };

@@ -26,7 +26,7 @@ from typing import Any
 from autopsy_engine.schemas import DIMENSION_LABELS, Dimension, Finding, OutcomeLabel, Severity
 
 POINTS = {Severity.CRITICAL: 0, Severity.HIGH: 25, Severity.MODERATE: 55, Severity.LOW: 80, Severity.NONE_DETECTED: 100}
-OOS_CHECKS = {"walk_forward", "pbo"}
+OOS_CHECKS = {"walk_forward", "pbo", "ml_oos_decay"}
 
 
 def _r5(x: float) -> int:

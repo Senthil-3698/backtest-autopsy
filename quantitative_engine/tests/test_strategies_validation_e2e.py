@@ -126,6 +126,7 @@ EXPECTED = {
     "severe-drawdown": "High Integrity Concerns",
     "regime-dependent": "Insufficient Evidence",
     "multi-asset-universe": "High Integrity Concerns",  # tail risk + trade concentration (delisting jumps)
+    "leaky-ml-signal": "High Integrity Concerns",  # no held-out skill, OOS collapse, shuffled-CV inflation
 }
 
 
@@ -148,6 +149,13 @@ def test_sample_audits_tell_their_story(sid):
         assert out["portfolio"]["n_symbols"] == 10 and sev["universe_history"] == "none_detected"  # every dropped stock has a delisting return
         assert sev["trade_concentration"] == "high" and sev["tail_risk"] == "high"
         assert sorted(x["symbol"] for x in out["portfolio"]["sleeves"] if x["ends_early"]) == ["SYN-04", "SYN-08"]
+    if sid == "leaky-ml-signal":
+        assert out["meta"]["workflow"] == "ml_signal_audit"
+        assert sev["ml_predictive_skill"] == "high" and sev["ml_oos_decay"] == "high"
+        assert sev["ml_cv_leakage"] == "high" and sev["ml_feature_leakage"] in ("moderate", "high")
+        assert sev["ml_label_overlap"] in ("low", "moderate") and sev["look_ahead"] == "unable_to_assess"
+        assert out["ml"]["feature_screen"][0]["feature"] == "price_change_8d"
+        assert out["ml"]["cv_probe"]["excluding_flagged"]["excluded"] == ["price_change_8d"]
     if sid == "robust-trend":
         assert sev["walk_forward"] == "none_detected" and sev["look_ahead"] == "none_detected"
 

@@ -11,16 +11,18 @@ import { int, num } from "@/lib/format";
 type Report = Awaited<ReturnType<typeof api.validate>>["report"];
 type Tri = "unknown" | "yes" | "no";
 
-const KIND_LABEL: Record<Kind, string> = { trades: "Trade history", ohlcv: "OHLCV price bars + strategy", returns: "Return series" };
+const KIND_LABEL: Record<Kind, string> = { trades: "Trade history", ohlcv: "OHLCV price bars + strategy", returns: "Return series", signals: "ML signals" };
 const KIND_HELP: Record<Kind, string> = {
   trades: "One row per closed trade: entry/exit time, prices, quantity, side, P&L, costs.",
   ohlcv: "One row per bar: date, open, high, low, close, optional volume and adjusted close. Add a symbol column with up to 50 symbols for an equal-capital portfolio audit.",
   returns: "One row per period: date and strategy return (decimal or %), optional benchmark return.",
+  signals: "One row per date: realised label (e.g. forward return), optional model prediction, label end date, train/test marker, and feature columns.",
 };
 const FIELD_LABEL: Record<string, string> = {
   trade_id: "Trade ID", symbol: "Symbol", entry_time: "Entry time", exit_time: "Exit time", entry_price: "Entry price", exit_price: "Exit price", quantity: "Quantity",
   direction: "Direction / side", gross_pnl: "Gross P&L", net_pnl: "Net P&L", commission: "Commission", slippage: "Slippage", strategy: "Strategy name",
   timestamp: "Date / time", open: "Open", high: "High", low: "Low", close: "Close", adj_close: "Adjusted close", delisting_return: "Delisting return (last bar)", volume: "Volume", return: "Return", benchmark: "Benchmark return",
+  label: "Label (realised target)", prediction: "Model prediction", label_end: "Label end date", split: "Train / test marker",
 };
 
 function Step({ n, title, active, done, children }: { n: number; title: string; active: boolean; done: boolean; children: React.ReactNode }) {
@@ -95,6 +97,9 @@ export default function NewAutopsy() {
   const [gridErr, setGridErr] = useState<string | null>(null);
   const [selectedTrial, setSelectedTrial] = useState("");
   const [demo, setDemo] = useState(false);
+  const [horizon, setHorizon] = useState("1");
+  const [folds, setFolds] = useState("5");
+  const isMl = kind === "signals";
 
   useEffect(() => {
     api.meta().then((m) => {
@@ -187,6 +192,12 @@ export default function NewAutopsy() {
         return [k, ["total_return", "cagr", "max_drawdown", "win_rate"].includes(k) ? x / 100 : x];
       })),
     };
+    if (isMl) {
+      c.label_horizon = Math.round(numOrNull(horizon) ?? 1);
+      c.cv_folds = Math.round(numOrNull(folds) ?? 5);
+      c.selected_trial = null;
+      c.claimed = {};
+    }
     if (kind === "ohlcv") {
       const g = Object.fromEntries(Object.entries(grid).map(([k, v]) => [k, v.split(/[,\s]+/).map(Number).filter((x) => Number.isFinite(x) && v.trim() !== "")]).filter(([, v]) => (v as number[]).length > 0));
       c.strategy = {
@@ -198,7 +209,7 @@ export default function NewAutopsy() {
       };
     }
     return c;
-  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction, gridUp, selectedTrial]);
+  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction, gridUp, selectedTrial, isMl, horizon, folds]);
 
   const gridSize = Object.values(grid).map((v) => v.split(/[,\s]+/).filter((x) => x.trim() !== "").length).filter((n) => n > 0).reduce((a, b) => a * b, 1);
 
@@ -223,12 +234,12 @@ export default function NewAutopsy() {
     setErr(null);
     try {
       let benchId: string | null = null;
-      if (benchFile) {
+      if (benchFile && !isMl) {
         const b = await api.upload(benchFile, "returns");
         benchId = b.dataset.id;
       }
       const a = await api.createAnalysis({ dataset_id: ds.id, kind, name: name || "Untitled audit", mapping, config, benchmark_dataset_id: benchId,
-        trial_dataset_id: kind !== "ohlcv" && gridUp ? gridUp.dataset.id : null });
+        trial_dataset_id: kind !== "ohlcv" && !isMl && gridUp ? gridUp.dataset.id : null });
       router.push(`/audits/${a.id}`);
     } catch (e) {
       setErr((e as Error).message);
@@ -242,7 +253,7 @@ export default function NewAutopsy() {
         <PageHeader title="New Autopsy" subtitle="Public demo: synthetic samples only." />
         <Card title="Uploads are switched off on this public demo">
           <p className="text-[13px] leading-relaxed text-muted">
-            This shared server never stores visitor data, so file uploads are disabled. You can run any of the five synthetic sample audits below; each is labelled synthetic throughout.
+            This shared server never stores visitor data, so file uploads are disabled. You can run any of the synthetic sample audits below; each is labelled synthetic throughout.
             To audit your own trade history, price data or returns, run Backtest Autopsy on your own machine or server. It is open source:{" "}
             <a className="text-accent hover:underline" href="https://github.com/Senthil-3698/backtest-autopsy#run-locally" target="_blank" rel="noopener noreferrer">setup instructions</a>.
           </p>
@@ -263,7 +274,7 @@ export default function NewAutopsy() {
         <Step n={1} title="Choose workflow and upload" active={step === 1} done={step > 1}>
           {step === 1 ? (
             <>
-              <div className="mb-4 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Workflow">
+              <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Workflow">
                 {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
                   <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
                     className={`rounded border px-3 py-2 text-left ${kind === k ? "border-accent bg-panel2" : "border-line hover:bg-panel2/60"}`}>
@@ -361,10 +372,24 @@ export default function NewAutopsy() {
             <div className="space-y-5">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Field label="Audit name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} /></Field>
+                {isMl ? (
+                  <>
+                    <Field label="Label horizon (rows)" hint="Rows each label spans when no label end date is mapped (1–2520)"><input className={inputCls} inputMode="numeric" value={horizon} onChange={(e) => setHorizon(e.target.value)} /></Field>
+                    <Field label="Cross-validation folds" hint="For the leakage probe (3–20)"><input className={inputCls} inputMode="numeric" value={folds} onChange={(e) => setFolds(e.target.value)} /></Field>
+                    <Field label="Bootstrap resamples" hint="For the IC confidence interval"><input className={inputCls} inputMode="numeric" value={sims} onChange={(e) => setSims(e.target.value)} /></Field>
+                  </>
+                ) : (<>
                 <Field label="Initial capital" hint="Base for returns and drawdowns"><input className={inputCls} inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></Field>
                 <Field label="Risk-free rate (% per year)"><input className={inputCls} inputMode="decimal" value={rf} onChange={(e) => setRf(e.target.value)} /></Field>
                 <Field label="Periods per year" hint="Blank = infer from timestamps"><input className={inputCls} inputMode="decimal" value={ppy} onChange={(e) => setPpy(e.target.value)} placeholder="auto" /></Field>
+                </>)}
               </div>
+              {isMl && (
+                <Note>
+                  Every numeric column you did not map is treated as a feature that was known at its row&apos;s date. The audit cannot verify that; a feature that mirrors the label is flagged.
+                  Mark held-out rows with a train/test column so skill is measured out of sample.
+                </Note>
+              )}
 
               {kind === "ohlcv" && (
                 <div className="rounded border border-line p-3">
@@ -390,6 +415,7 @@ export default function NewAutopsy() {
                 </div>
               )}
 
+              {!isMl && (<>
               <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {kind === "ohlcv" && (
                   <>
@@ -463,6 +489,10 @@ export default function NewAutopsy() {
                 </div>
                 <Note><span className="mt-2 block">Leave anything you don&apos;t know blank. Missing context is reported as “Unable to assess”; it is never guessed.</span></Note>
               </details>
+              </>)}
+              {isMl && (
+                <Field label="Random seed" hint="Recorded for reproducibility"><input className={inputCls + " max-w-xs"} inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} /></Field>
+              )}
 
               <div className="flex items-center gap-3">
                 <Button onClick={run} disabled={busy || (kind === "ohlcv" && !spec)}>{busy ? "Starting…" : "Run autopsy"}</Button>

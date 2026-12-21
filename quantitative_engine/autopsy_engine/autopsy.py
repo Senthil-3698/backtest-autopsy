@@ -596,6 +596,62 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     return _finish(result, findings)
 
 
+# ------------------------------------------------------------------ Workflow D: ML signals
+
+def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None) -> dict[str, Any]:
+    """Audit model predictions against realised labels, and the feature set for leakage."""
+    from autopsy_engine import ml
+
+    result: dict[str, Any] = {"meta": _meta("ml_signal_audit", cfg, fingerprint, "recalculated_from_predictions_and_labels"), "data_quality": dq}
+    findings: list[Finding] = [bias.check_data_quality(dq)]
+    if len(df) < ml.MIN_ROWS_SKILL:
+        result["limitations"] = [f"Fewer than {ml.MIN_ROWS_SKILL} usable rows: no ML-signal analysis performed."]
+        findings.append(bias.check_sample_size(len(df), None, None, None))
+        return _finish(result, findings)
+    idx = pd.DatetimeIndex(df.index)
+    has_end = "label_end" in df and bool(df["label_end"].notna().any())
+    spans = ml.label_spans(idx, df["label_end"] if has_end else None, cfg.label_horizon)
+    ov = ml.average_uniqueness(spans)
+    sk = ml.prediction_skill(df, ov["effective_n"], ov["max_span"], cfg.n_simulations, cfg.seed)
+    sp = ml.split_decay(df)
+    fcols = [c for c in df.columns if str(c).startswith("feature::")]
+    names = [str(c).split("::", 1)[1] for c in fcols]
+    complete = df.dropna(subset=fcols) if fcols else df
+    X = complete[fcols].to_numpy(dtype=float) if fcols else np.empty((len(complete), 0))
+    y = complete["label"].to_numpy(dtype=float)
+    cv = ml.cv_leakage_probe(X, y, ov["max_span"], cfg.cv_folds, cfg.seed)
+    screen = ml.feature_screen(X, y, names) if fcols else []
+    # A feature that mirrors the label dominates the k-NN distance and can mask leakage between
+    # neighbouring rows, so the probe is repeated without the features the screen flags.
+    flagged = {d["feature"] for d in screen if abs(d["rank_corr_with_label"] or 0.0) >= ml.MIRROR_RHO}
+    if cv.get("available") and flagged and len(flagged) < len(names):
+        keep = [j for j, nm in enumerate(names) if nm not in flagged]
+        cv["excluding_flagged"] = ml.cv_leakage_probe(X[:, keep], y, ov["max_span"], cfg.cv_folds, cfg.seed)
+        cv["excluding_flagged"]["excluded"] = sorted(flagged)
+    result["ml"] = {
+        "n_rows": int(len(df)), "n_features": len(names), "features": names,
+        "start": str(idx.min()), "end": str(idx.max()),
+        "label_span_source": "label-end column" if has_end else f"configured horizon of {cfg.label_horizon} row(s)",
+        "label_overlap": ov, "skill": sk, "split": sp, "cv_probe": cv, "feature_screen": screen[:50],
+    }
+    findings += [
+        bias.check_ml_skill(sk),
+        bias.check_ml_overlap(ov),
+        bias.check_ml_split(sp),
+        bias.check_ml_cv_leakage(cv),
+        bias.check_ml_feature_leakage(screen),
+        bias.check_ml_lookahead(),
+    ]
+    result["charts"] = {"ic_by_year": sk.get("by_year", []) if sk.get("available") else []}
+    result["limitations"] = [
+        "Predictions are audited as supplied; the model, its training procedure and its hyperparameter search are not visible.",
+        "Leakage probes use a transparent k-nearest-neighbour baseline on the supplied features, not the user's model.",
+        "One row per date (a single series); cross-sectional panels of several assets are not yet supported.",
+        "No trading P&L is computed: labels may be classes or multi-period returns, so a strategy return would need sizing and cost assumptions.",
+    ]
+    return _finish(result, findings)
+
+
 # ------------------------------------------------------------------ pipeline from raw bytes
 
 def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | None, config: dict[str, Any] | AnalysisConfig,
@@ -618,16 +674,22 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
         bdf, _ = validation.validate_returns(b_ing.frame, b_ing.mapping)
         bench = bdf["return"]
     grid = None
-    if trials_raw and ing.kind != "ohlcv":
+    if trials_raw and ing.kind in ("trades", "returns"):
         from autopsy_engine import trials
 
         grid = trials.parse_trial_matrix(trials_raw)
+    elif trials_raw:
+        ing.warnings.append(f"A trial-grid file was supplied but is not used for {ing.kind} audits"
+                            + (" (the grid is rebuilt by re-simulation)." if ing.kind == "ohlcv" else "."))
     if ing.kind == "trades":
         clean, rep = validation.validate_trades(ing.frame, m)
         out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid)
     elif ing.kind == "ohlcv":
         clean, rep = validation.validate_ohlcv(ing.frame, m)
         out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench)
+    elif ing.kind == "signals":
+        clean, rep = validation.validate_signals(ing.frame, m)
+        out = run_ml_audit(clean, rep.to_dict(), cfg, fp)
     else:
         clean, rep = validation.validate_returns(ing.frame, m)
         if bench is not None:

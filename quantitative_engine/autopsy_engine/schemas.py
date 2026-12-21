@@ -150,5 +150,7 @@ class AnalysisConfig(BaseModel):
     claimed: ClaimedMetrics = Field(default_factory=ClaimedMetrics)
     strategy: StrategyConfig | None = None
     walk_forward_folds: int = Field(5, ge=2, le=20)
+    label_horizon: int = Field(1, ge=1, le=2520, description="ML signals: rows each label spans when no label-end column is mapped")
+    cv_folds: int = Field(5, ge=3, le=20, description="ML signals: folds for the cross-validation leakage probe")
     pbo_blocks: int = Field(10, ge=4, le=16)
     selected_trial: str | None = Field(None, max_length=200, description="Column of the uploaded trial grid that is the strategy being audited")

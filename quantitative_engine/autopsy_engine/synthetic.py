@@ -86,6 +86,31 @@ def multi_asset_universe(seed: int = 31, n: int = 2000, n_symbols: int = 10) -> 
     return pd.concat(frames, ignore_index=True)
 
 
+def leaky_ml_signals(seed: int = 41, n: int = 2000, horizon: int = 10) -> pd.DataFrame:
+    """Daily rows of a synthetic ML signal with 10-day forward-return labels (overlapping, with a
+    label-end column), two legitimate features, one feature that accidentally uses the next 8 days
+    (a centred-window bug), and predictions from a model that fits its training rows far better
+    than the held-out rows (train = first 70%, test = last 30%)."""
+    rng = np.random.default_rng(seed)
+    idx = _bdays(n + horizon + 60)
+    r = 0.0002 + rng.normal(0, 0.01, idx.size)
+    mom = pd.Series(r).rolling(20).sum().shift(1).to_numpy()  # known at t: returns up to t-1
+    r[61:] += 0.04 * np.nan_to_num(mom[61:]) / 20  # weak genuine momentum
+    fwd = np.array([r[t + 1: t + 1 + horizon].sum() for t in range(idx.size - horizon)])
+    vol = pd.Series(r).rolling(20).std().shift(1).to_numpy()
+    leak = np.array([r[t + 1: t + 9].sum() for t in range(idx.size - horizon)])
+    sl = slice(60, 60 + n)
+    y, m, v, lk = fwd[sl], mom[sl], vol[sl], leak[sl]
+    train = np.arange(n) < int(0.7 * n)
+    pred = 0.3 * (m - np.nanmean(m)) / np.nanstd(m) + rng.normal(0, 1.0, n)
+    pred[train] += 2.0 * (y[train] - y.mean()) / y.std()  # memorised training labels
+    return pd.DataFrame({
+        "date": idx[sl].strftime("%Y-%m-%d"), "label_end": idx[61 + np.arange(n) + horizon - 1].strftime("%Y-%m-%d"),
+        "forward_return_10d": y.round(6), "prediction": pred.round(5), "split": np.where(train, "train", "test"),
+        "momentum_20d": m.round(6), "volatility_20d": v.round(6), "price_change_8d": lk.round(6),
+    })
+
+
 def high_turnover_trades(seed: int = 3, n: int = 1800) -> pd.DataFrame:
     """Intraday-style trade log with a tiny gross edge (~2 bps) and zero costs recorded."""
     rng = np.random.default_rng(seed)
@@ -169,6 +194,13 @@ SAMPLES: dict[str, Sample] = {
         {"costs": {"commission_bps": 5, "slippage_bps": 5}, "prices_adjusted": True, "universe_includes_delisted": True,
          "strategy": {"name": "donchian", "params": {"entry": 55, "exit": 20}, "allow_short": True,
                       "param_grid": {"entry": [20, 40, 55, 80], "exit": [10, 20, 30]}}},
+    ),
+    "leaky-ml-signal": Sample(
+        "leaky-ml-signal", "Synthetic: leaky ML signal",
+        "Daily predictions with overlapping 10-day forward-return labels, a train/test split, and three features, one of which accidentally uses the next 8 days.",
+        "Strong training skill that collapses on held-out rows; shuffled cross-validation is inflated and one feature mirrors the label.",
+        "signals", "synthetic_leaky_ml_signals.csv", leaky_ml_signals,
+        {"cv_folds": 5},
     ),
     "high-turnover": Sample(
         "high-turnover", "Synthetic: high-turnover scalper",

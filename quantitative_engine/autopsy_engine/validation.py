@@ -402,3 +402,71 @@ def validate_returns(df: pd.DataFrame, mapping: dict[str, str | None], percent: 
     rep.rows_excluded = int(bad.sum())
     _finalise_score(rep, int((warn_rows & ~bad).sum()))
     return clean, rep
+
+
+MAX_FEATURES = 200
+_SPLIT_MAP = {"train": "train", "training": "train", "is": "train", "insample": "train", "fit": "train", "0": "train", "false": "train",
+              "test": "test", "testing": "test", "oos": "test", "outofsample": "test", "holdout": "test", "validation": "test", "1": "test", "true": "test"}
+
+
+def validate_signals(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd.DataFrame, DataQualityReport]:
+    """ML-signal rows: timestamp and label required; prediction, label_end and split optional.
+    Every other column that is at least 90% numeric is a feature; the rest are listed and ignored."""
+    rep = DataQualityReport("signals", len(df), 0, 0)
+    for req in ("timestamp", "label"):
+        if not mapping.get(req):
+            raise ValidationError(f"Required field '{req}' is not mapped to a column.")
+    n = len(df)
+    bad = pd.Series(False, index=range(n))
+    warn_rows = pd.Series(False, index=range(n))
+    out = pd.DataFrame(index=range(n))
+    ts = _time(df[str(mapping["timestamp"])].reset_index(drop=True))
+    _flag(rep, ts.isna(), "timestamp", "invalid_timestamp", "timestamp missing or invalid", True, bad)
+    out["timestamp"] = ts
+    y = _num(df[str(mapping["label"])].reset_index(drop=True))
+    _flag(rep, y.isna(), "label", "missing_value", "label missing or not numeric", True, bad)
+    out["label"] = y
+    if mapping.get("prediction"):
+        p = _num(df[str(mapping["prediction"])].reset_index(drop=True))
+        _flag(rep, p.isna(), "prediction", "missing_optional", "prediction missing or not numeric (row kept, excluded from skill metrics)", False, warn_rows)
+        out["prediction"] = p
+    if mapping.get("label_end"):
+        le = _time(df[str(mapping["label_end"])].reset_index(drop=True))
+        before = le.notna() & ts.notna() & (le < ts)
+        _flag(rep, before, "label_end", "label_end_before_timestamp", "label end is before the row's timestamp (value ignored)", False, warn_rows)
+        out["label_end"] = le.where(~before)
+    if mapping.get("split"):
+        raw_s = df[str(mapping["split"])].reset_index(drop=True).astype(str).str.strip().str.lower().str.replace(r"[\s_-]", "", regex=True)
+        sp = raw_s.map(_SPLIT_MAP)
+        _flag(rep, sp.isna(), "split", "unknown_split", "split value not recognised as train or test (row kept, excluded from the split comparison)", False, warn_rows)
+        out["split"] = sp
+    used = {str(v) for v in mapping.values() if v}
+    features: list[str] = []
+    ignored: list[str] = []
+    for c in df.columns:
+        if str(c) in used:
+            continue
+        v = _num(df[c].reset_index(drop=True))
+        if v.notna().mean() >= 0.9:
+            features.append(str(c))
+            out[f"feature::{c}"] = v
+        else:
+            ignored.append(str(c))
+    if len(features) > MAX_FEATURES:
+        raise ValidationError(f"{len(features)} feature columns found; the limit is {MAX_FEATURES}.")
+    if features:
+        rep.assumptions.append(f"{len(features)} numeric column(s) treated as features available at each row's timestamp: {', '.join(features[:20])}{'…' if len(features) > 20 else ''}.")
+        miss = out[[f"feature::{c}" for c in features]].isna().any(axis=1)
+        _flag(rep, miss, None, "missing_feature", "a feature value is missing (row kept, excluded from the leakage probe)", False, warn_rows)
+    if ignored:
+        rep.assumptions.append(f"Ignored non-numeric column(s): {', '.join(ignored[:20])}.")
+    dup = ts.duplicated(keep="first") & ts.notna()
+    _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded); panels of several assets are not yet supported", True, bad)
+    if ts.notna().any() and not ts.dropna().is_monotonic_increasing:
+        rep.add(Issue(None, "timestamp", "unsorted", "rows were not in chronological order; sorted before analysis", False))
+    out["source_row"] = np.arange(1, n + 1)
+    clean = out[~bad].sort_values("timestamp").set_index("timestamp")
+    rep.rows_usable = int(len(clean))
+    rep.rows_excluded = int(bad.sum())
+    _finalise_score(rep, int((warn_rows & ~bad).sum()))
+    return clean, rep

@@ -42,6 +42,12 @@ _Last updated: 2026-12-21 · Merged to `main`_
 - **Parameter-aware grids**: variant names such as `fast=10|slow=50` unlock parameter stability,
   neighbour retention and a heatmap for uploaded grids; walk-forward re-selection now runs on every
   uploaded grid. Unparseable names are reported as not assessed with the reason.
+- **ML-signal audits (engine 0.4.0)**: a fourth workflow for model predictions against realised
+  labels. Rank IC on held-out rows with an overlap-adjusted sample size and a block bootstrap
+  interval; train/test decay; label uniqueness; a k-NN cross-validation leakage probe (shuffled vs
+  purged + embargoed folds, repeated without features that mirror the label); a same-row feature
+  screen. Signal Laboratory tab, PDF sections, API support and a labelled synthetic sample
+  ("leaky ML signal").
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
@@ -49,10 +55,10 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 92 passed |
+| `pytest quantitative_engine/tests` | 112 passed |
 | `mypy --strict` on `quantitative_engine` (pandas-stubs) | no issues |
-| `pytest backend/tests` (SQLite) | 28 passed |
-| `pytest backend/tests` (PostgreSQL 16) | 28 passed |
+| `pytest backend/tests` (SQLite) | 30 passed |
+| `pytest backend/tests` (PostgreSQL 16) | 30 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |
 | Docker: both images build; compose stack on PostgreSQL passes the E2E journey; data survives API restart | pass |
 | `pip-audit` (runtime deps) and `npm audit` | no known vulnerabilities |
@@ -63,7 +69,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 Sample outcomes (fixed by tests): robust-trend Strong Evidence (composite 95, coverage 0.90);
 overfit-random-walk High Integrity Concerns; high-turnover High Integrity Concerns;
-severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
+severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence;
+multi-asset-universe High Integrity Concerns; leaky-ml-signal High Integrity Concerns (composite 50:
+no held-out skill, test IC −0.018 vs train 0.879, CV inflation 0.204 without the mirroring feature).
 
 ## Not verified
 
@@ -80,5 +88,7 @@ severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
 - Portfolio audits use equal-capital sleeves only: no rebalancing and no cross-sectional ranking
   strategies. Delisting returns are applied only when the file supplies them.
 - Severity thresholds are documented judgement calls calibrated on synthetic data only.
-- CPCV and purged k-fold splitters exist in the engine but are not yet wired into a workflow
-  (no label-based ML workflow yet).
+- ML-signal audits accept one row per date only (no cross-sectional panels of many assets yet),
+  and cannot verify that features were available at their row's date. CPCV is not yet used.
+- The CV leakage probe uses a k-NN baseline; its thresholds (0.02 / 0.05 / 0.10 inflation) are
+  calibrated on synthetic data only.

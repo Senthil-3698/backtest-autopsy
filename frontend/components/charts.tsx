@@ -7,6 +7,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Legend,
   Line,
   LineChart,
@@ -330,6 +331,29 @@ export function GrowthCompareChart({ series, caption }: { series: { name: string
           <Line key={i} type="linear" dataKey={`s${i}`} name={s.name} stroke={SERIES[i]} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
         ))}
       </LineChart>
+    </ChartFrame>
+  );
+}
+
+export function IcByYearChart({ data }: { data: { year: number; n: number; rank_ic: number | null }[] }) {
+  const rows = data.filter((d) => d.rank_ic != null);
+  return (
+    <ChartFrame
+      title="Rank IC by calendar year"
+      caption="Spearman correlation between prediction and realised label within each year (years with at least 10 rows). Measured on the same rows as the headline skill."
+      table={{ head: ["Year", "Rows", "Rank IC"], rows: rows.map((d) => [d.year, d.n, num(d.rank_ic, 3)]) }}
+      height={220}
+    >
+      <BarChart data={rows} margin={{ top: 4, right: 8, bottom: 16, left: 8 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="year" label={{ value: "Year", position: "insideBottom", offset: -10 }} />
+        <YAxis width={56} tickFormatter={(v) => num(v as number, 3)} label={{ value: "Rank IC", angle: -90, position: "insideLeft" }} />
+        <ReferenceLine y={0} stroke="var(--muted)" />
+        <Tooltip {...tipStyle} cursor={{ fill: "var(--panel2)" }} formatter={(v) => num(v as number, 3)} labelFormatter={(l) => `${l}`} />
+        <Bar dataKey="rank_ic" name="Rank IC" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+          {rows.map((d) => <Cell key={d.year} fill={(d.rank_ic ?? 0) >= 0 ? C1 : NEG} />)}
+        </Bar>
+      </BarChart>
     </ChartFrame>
   );
 }

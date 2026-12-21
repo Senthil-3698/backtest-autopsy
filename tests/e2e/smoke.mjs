@@ -122,6 +122,22 @@ await page.getByRole("tab", { name: "Bias Diagnostics" }).click();
 await page.getByText("Universe history (survivorship evidence)").first().waitFor();
 await shot("06e-portfolio");
 
+step("ML signal sample");
+await page.goto(BASE);
+await page.locator("div.rounded-md", { hasText: "leaky ML signal" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.waitForURL(/\/audits\//);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 120_000 });
+await page.getByText("Headline signal statistics").waitFor();
+if (await page.getByRole("tab", { name: "Risk Laboratory" }).count()) throw new Error("performance tabs shown for an ML audit");
+await shot("06f-ml-summary");
+await page.getByRole("tab", { name: "Signal Laboratory" }).click();
+await page.getByRole("heading", { name: "Cross-validation leakage probe" }).waitFor();
+await page.getByText("mirrors the label").first().waitFor();
+await shot("06g-ml-signal-lab");
+const mlId = page.url().split("/audits/")[1].split("?")[0];
+const mlPdf = await page.request.get(`${BASE}/api/v1/analyses/${mlId}/report.pdf`);
+if (mlPdf.status() !== 200 || (await mlPdf.body()).subarray(0, 4).toString() !== "%PDF") throw new Error("ML PDF download failed");
+
 step("dashboard, reports, settings, lab redirect, docs");
 for (const p of ["/overview", "/reports", "/settings", "/docs", "/audits"]) {
   await page.goto(`${BASE}${p}`);

@@ -1,6 +1,6 @@
 // Typed client for the Backtest Autopsy API (proxied through Next.js at /api).
 
-export type Kind = "trades" | "ohlcv" | "returns";
+export type Kind = "trades" | "ohlcv" | "returns" | "signals";
 export type DatasetKind = Kind | "trials";
 export type SeverityKey = "critical" | "high" | "moderate" | "low" | "none_detected" | "unable_to_assess";
 
@@ -102,6 +102,7 @@ export interface AuditResult {
     parameter_stability?: Dict | null;
     walk_forward?: Dict | null;
   };
+  ml?: MlResult;
   overfitting?: { psr: Num; min_track_record_length: Num; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null; trial_grid?: TrialGridResult | null };
   verification?: { metric: string; claimed: Num; recalculated: Num; difference: Num; status: string }[];
   findings: Finding[];
@@ -121,7 +122,40 @@ export interface AuditResult {
     cost_curve?: { bps: number; net_profit: Num; sharpe: Num; cagr: Num }[];
     walk_forward?: { fold: number; is_sharpe: number; oos_sharpe: number }[];
     pbo_lambda_histogram?: Hist;
+    ic_by_year?: { year: number; n: number; rank_ic: number | null }[];
   };
+}
+
+export interface CvProbe {
+  available: boolean;
+  reason?: string;
+  k?: number;
+  label_span?: number;
+  embargo?: number;
+  baseline?: string;
+  n_features?: number;
+  n?: number;
+  inflation?: number | null;
+  schemes?: Record<"shuffled" | "contiguous" | "purged", { rank_ic: number | null; fold_rank_ic: number[]; folds: number }>;
+  excluding_flagged?: CvProbe & { excluded?: string[] };
+}
+
+export interface MlResult {
+  n_rows: number;
+  n_features: number;
+  features: string[];
+  start: string;
+  end: string;
+  label_span_source: string;
+  label_overlap: { mean_span: number; max_span: number; mean_concurrency: number; average_uniqueness: number; effective_n: number };
+  skill: {
+    available: boolean; reason?: string; scope?: string; out_of_sample?: boolean; n?: number; effective_n?: number; rank_ic?: number; pearson_ic?: number | null; hit_rate?: number | null;
+    t_stat?: number | null; p_value?: number | null; naive?: { t_stat: number | null; p_value: number | null };
+    bootstrap?: { available: boolean; reason?: string; lower?: number; upper?: number; mean_block_length?: number; n_boot?: number; share_at_or_below_zero?: number };
+  };
+  split: { available: boolean; reason?: string; train_ic?: number | null; test_ic?: number | null; n_train?: number; n_test?: number; test_after_train?: boolean; retention?: number | null };
+  cv_probe: CvProbe;
+  feature_screen: { feature: string; rank_corr_with_label: number | null }[];
 }
 
 export interface AnalysisSummary {

@@ -219,6 +219,81 @@ def _finding_block(f: dict[str, Any]) -> KeepTogether:
     return KeepTogether(parts)
 
 
+def _ic_by_year_chart(rows: list[dict[str, Any]]) -> Image | None:
+    rows = [r for r in rows if r.get("rank_ic") is not None]
+    if not rows:
+        return None
+    fig, ax = plt.subplots(figsize=(7, 2.4))
+    ax.bar([str(r["year"]) for r in rows], [r["rank_ic"] for r in rows], color=["#257de0" if r["rank_ic"] >= 0 else "#dc3c3d" for r in rows], width=0.6)
+    ax.axhline(0, color="#475569", lw=0.8)
+    _style_ax(ax, "Rank IC by calendar year (rows used for the skill measurement)", "Year", "Rank IC")
+    return _fig_to_img(fig)
+
+
+def _ml_sections(st: list[Any], result: dict[str, Any], findings: list[dict[str, Any]]) -> None:
+    """Sections 5-12 for an ML-signal audit, which has no equity curve or trade statistics."""
+    ml = result.get("ml") or {}
+    st.append(Paragraph("5. Predictive skill", H1))
+    sk = ml.get("skill") or {}
+    if sk.get("available"):
+        bs = sk.get("bootstrap") or {}
+        st.append(Paragraph(f"Measured on <b>{_esc(sk['scope'])}</b>: {sk['n']} rows, effective sample size {num(sk['effective_n'], 1)} after label overlap.", BODY))
+        st.append(_kv([("Rank IC (Spearman)", num(sk.get("rank_ic"), 3)), ("Pearson IC", num(sk.get("pearson_ic"), 3)), ("Hit rate (sign)", pct(sk.get("hit_rate"), 1)),
+                       ("t-stat (effective n)", num(sk.get("t_stat"))), ("p-value (effective n)", num(sk.get("p_value"), 4)), ("p-value if rows were independent", num((sk.get("naive") or {}).get("p_value"), 4)),
+                       ("Bootstrap 95% interval", f"[{num(bs.get('lower'), 3)}, {num(bs.get('upper'), 3)}]" if bs.get("available") else "not available"),
+                       ("Bootstrap mean block length", num(bs.get("mean_block_length"), 1) if bs.get("available") else "n/a")]))
+        img = _ic_by_year_chart(sk.get("by_year") or [])
+        if img:
+            st.append(img)
+    else:
+        st.append(Paragraph(f"Not performed: {_esc(sk.get('reason', ''))}", BODY))
+
+    st.append(Paragraph("6. Label overlap", H1))
+    ov = ml.get("label_overlap") or {}
+    st.append(Paragraph(f"Label spans from the {_esc(ml.get('label_span_source', ''))}.", BODY))
+    st.append(_kv([("Mean label span (rows)", num(ov.get("mean_span"), 1)), ("Longest span (rows)", num(ov.get("max_span"), 0)), ("Mean concurrency", num(ov.get("mean_concurrency"), 2)),
+                   ("Average uniqueness", num(ov.get("average_uniqueness"), 3)), ("Effective sample size", num(ov.get("effective_n"), 1)), ("Rows", num(ml.get("n_rows"), 0))]))
+
+    st.append(Paragraph("7. Train / test comparison", H1))
+    sp = ml.get("split") or {}
+    if sp.get("available"):
+        st.append(_kv([("Train rank IC", num(sp.get("train_ic"), 3)), ("Test rank IC", num(sp.get("test_ic"), 3)), ("Retention (test / train)", num(sp.get("retention"), 2)),
+                       ("Train rows", num(sp.get("n_train"), 0)), ("Test rows", num(sp.get("n_test"), 0)), ("Test strictly after training", "yes" if sp.get("test_after_train") else "no (interleaved)")]))
+    else:
+        st.append(Paragraph(f"Not performed: {_esc(sp.get('reason', ''))}", BODY))
+
+    st.append(Paragraph("8. Cross-validation leakage probe", H1))
+    cv = ml.get("cv_probe") or {}
+    if cv.get("available"):
+        for label, p in [("All features", cv)] + ([(f"Without {', '.join(cv['excluding_flagged']['excluded'])}", cv["excluding_flagged"])] if (cv.get("excluding_flagged") or {}).get("available") else []):
+            sc = p["schemes"]
+            st.append(Paragraph(f"{_esc(label)}: {_esc(p['baseline'])}, {p['n_features']} features, {p['k']} folds, embargo {p['embargo']} rows.", BODY))
+            st.append(_table([["Scheme", "Out-of-fold rank IC", "Folds"]] + [[name, num(sc[key]["rank_ic"], 3), sc[key]["folds"]] for key, name in
+                              (("shuffled", "Shuffled k-fold"), ("contiguous", "Contiguous k-fold"), ("purged", "Purged + embargoed k-fold"))]
+                             + [["Inflation (shuffled − purged)", num(p.get("inflation"), 3), ""]], [70 * mm, 45 * mm, 25 * mm]))
+        st.append(Paragraph("The probe fits a transparent baseline, not the user's model. It measures how much random-split validation would overstate skill on this data.", SMALL))
+    else:
+        st.append(Paragraph(f"Not performed: {_esc(cv.get('reason', ''))}", BODY))
+
+    st.append(Paragraph("9. Feature screen", H1))
+    fs = ml.get("feature_screen") or []
+    if fs:
+        st.append(_table([["Feature", "Same-row rank correlation with label"]] + [[d["feature"], num(d["rank_corr_with_label"], 3)] for d in fs[:20]], [90 * mm, 70 * mm]))
+        if len(fs) > 20:
+            st.append(Paragraph(f"{len(fs) - 20} further features not shown.", SMALL))
+    else:
+        st.append(Paragraph("No feature columns supplied.", BODY))
+
+    st.append(PageBreak())
+    st.append(Paragraph("10. Bias diagnostics and all findings", H1))
+    for f in findings:
+        st.append(_finding_block(f))
+    st.append(Paragraph("11. Model and training procedure", H1))
+    st.append(Paragraph("The model, its hyperparameter search and the way features were computed are not visible to the audit. Point-in-time availability of each feature is assumed, not verified.", BODY))
+    st.append(Paragraph("12. Benchmark comparison", H1))
+    st.append(Paragraph("Not applicable: ML-signal audits measure predictions against labels, not portfolio returns.", BODY))
+
+
 def render_pdf(result: dict[str, Any], title: str) -> bytes:
     buf = io.BytesIO()
     meta = result.get("meta", {})
@@ -286,9 +361,15 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
             if pf.get("excluded_symbols"):
                 st.append(Paragraph("Excluded symbols: " + _esc("; ".join(f"{k} ({v})" for k, v in pf["excluded_symbols"].items())), BODY))
     else:
-        st.append(Paragraph(f"Supplied {'trade history' if meta.get('workflow') == 'trade_audit' else 'return series'}. The strategy's signal logic was not provided and is not evaluated.", BODY))
+        if meta.get("workflow") == "ml_signal_audit":
+            st.append(Paragraph("Supplied model predictions, realised labels and feature values. The model and its training procedure were not provided and are not evaluated.", BODY))
+        else:
+            what = "trade history" if meta.get("workflow") == "trade_audit" else "return series"
+            st.append(Paragraph(f"Supplied {what}. The strategy's signal logic was not provided and is not evaluated.", BODY))
     st.append(Paragraph("3. Dataset information", H1))
     dq = result.get("data_quality", {})
+    if result.get("ml"):
+        perf = {"start": result["ml"].get("start", ""), "end": result["ml"].get("end", ""), "frequency": "one row per prediction date"}
     st.append(_kv([("Dataset", meta.get("dataset_name") or "(withheld)"), ("Kind", dq.get("kind")), ("Rows received", num(dq.get("rows_received"))), ("Rows analysed", num(dq.get("rows_usable"))),
                    ("Start", str(perf.get("start", ""))[:10]), ("End", str(perf.get("end", ""))[:10]), ("Frequency", perf.get("frequency")), ("Periods per year", num(perf.get("periods_per_year"), 0)),
                    ("SHA-256", str(meta.get("dataset_fingerprint_sha256", ""))[:32] + "…"), ("Synthetic", "yes" if synthetic else "no")]))
@@ -302,147 +383,150 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     for a in dq.get("assumptions", []) + [f"Derived: {d}" for d in dq.get("derived_fields", [])]:
         st.append(Paragraph(f"• {_esc(a)}", SMALL))
 
-    # 5. Performance verification
-    st.append(Paragraph("5. Performance verification", H1))
-    st.append(Paragraph(_esc((result.get("performance") or {}).get("basis", "")), SMALL))
-    st.append(_kv([("Total return", pct(perf.get("total_return"))), ("CAGR", pct(perf.get("cagr"))), ("Annualised volatility", pct(perf.get("annualized_volatility"))),
-                   ("Sharpe ratio", num(perf.get("sharpe"))), ("Sortino ratio", num(perf.get("sortino"))), ("Calmar ratio", num(perf.get("calmar"))),
-                   ("Max drawdown", pct(perf.get("max_drawdown"))), ("Average drawdown", pct(perf.get("average_drawdown"))), ("Skewness", num(perf.get("skewness"))),
-                   ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))]))
-    if trades.get("n_trades"):
-        st.append(Paragraph("Trade-level statistics (closed trades; not time-series metrics)", H2))
-        st.append(_kv([("Trades", num(trades.get("n_trades"))), ("Win rate", pct(trades.get("win_rate"), 1)), ("Profit factor", num(trades.get("profit_factor"))),
-                       ("Expectancy / trade", num(trades.get("expectancy"))), ("Payoff ratio", num(trades.get("payoff_ratio"))), ("Avg holding (days)", num(trades.get("average_holding_days"))),
-                       ("Best trade", num(trades.get("best_trade"))), ("Worst trade", num(trades.get("worst_trade"))), ("Max consecutive losses", num(trades.get("max_consecutive_losses"))),
-                       ("Total costs", num((trades.get("total_commission") or 0) + (trades.get("total_slippage") or 0)))]))
-    ver = result.get("verification") or []
-    if ver:
-        st.append(Paragraph("Claimed vs recalculated", H2))
-        st.append(_table([["Metric", "Claimed", "Recalculated", "Difference", "Status"]] + [[v["metric"], num(v["claimed"], 4), num(v["recalculated"], 4), num(v["difference"], 4), v["status"]] for v in ver], [40 * mm, 30 * mm, 35 * mm, 35 * mm, 40 * mm]))
-    ch = result.get("charts", {})
-    img = _line_chart([("Strategy", ch.get("equity", []), "#257de0")] + ([(ch.get("benchmark_label", "Benchmark"), ch["benchmark_equity"], "#94a3b8")] if ch.get("benchmark_equity") else []), "Equity curve", "Equity (currency)")
-    if img:
-        st.append(img)
-
-    # 6. Risk
-    st.append(Paragraph("6. Risk analysis", H1))
-    tails = (result.get("risk") or {}).get("tails") or {}
-    st.append(_kv([(f"Historical VaR {pct(tails.get('level'), 0)}", pct(tails.get("historical_var"))), ("Historical ES", pct(tails.get("historical_es"))),
-                   ("Gaussian VaR (model)", pct(tails.get("gaussian_var"))), ("Cornish–Fisher VaR", pct(tails.get("cornish_fisher_var"))),
-                   ("Historical VaR 99%", pct(tails.get("historical_var_99"))), ("Jarque–Bera p-value", num(tails.get("p_value"), 4))]))
-    st.append(Paragraph("VaR and ES are one-period losses expressed as positive fractions. Gaussian and Cornish–Fisher figures are model-based and shown for comparison only.", SMALL))
-    img = _bar_hist(ch.get("return_histogram", {}), "Distribution of period returns", "Period return (%)")
-    if img:
-        st.append(img)
-    img = _line_chart([("Rolling Sharpe", ch.get("rolling_sharpe", []), "#257de0")], "Rolling annualised Sharpe ratio", "Sharpe")
-    if img:
-        st.append(img)
-
-    # 7. Costs
-    st.append(Paragraph("7. Transaction cost stress testing", H1))
-    cost = result.get("costs") or {}
-    if cost.get("available"):
-        be = cost.get("break_even_extra_bps_per_side")
-        st.append(Paragraph(f"Break-even additional cost: <b>{'not reached in tested range' if be is None else f'{be:.1f} bps per side'}</b>. {_esc(cost.get('assumption', ''))}", BODY))
-        st.append(_table([["Scenario", "Net profit", "Total return", "CAGR", "Sharpe", "Max DD", "Profit factor"]] + [[r["scenario"], num(r.get("net_profit")), pct(r.get("total_return")), pct(r.get("cagr")), num(r.get("sharpe")), pct(r.get("max_drawdown")), num(r.get("profit_factor"))] for r in cost.get("scenarios", [])],
-                         [28 * mm, 28 * mm, 25 * mm, 22 * mm, 20 * mm, 22 * mm, 25 * mm]))
-        img = _cost_chart(ch.get("cost_curve", []), be)
+    if meta.get("workflow") == "ml_signal_audit":
+        _ml_sections(st, result, findings)
+    else:
+        # 5. Performance verification
+        st.append(Paragraph("5. Performance verification", H1))
+        st.append(Paragraph(_esc((result.get("performance") or {}).get("basis", "")), SMALL))
+        st.append(_kv([("Total return", pct(perf.get("total_return"))), ("CAGR", pct(perf.get("cagr"))), ("Annualised volatility", pct(perf.get("annualized_volatility"))),
+                       ("Sharpe ratio", num(perf.get("sharpe"))), ("Sortino ratio", num(perf.get("sortino"))), ("Calmar ratio", num(perf.get("calmar"))),
+                       ("Max drawdown", pct(perf.get("max_drawdown"))), ("Average drawdown", pct(perf.get("average_drawdown"))), ("Skewness", num(perf.get("skewness"))),
+                       ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))]))
+        if trades.get("n_trades"):
+            st.append(Paragraph("Trade-level statistics (closed trades; not time-series metrics)", H2))
+            st.append(_kv([("Trades", num(trades.get("n_trades"))), ("Win rate", pct(trades.get("win_rate"), 1)), ("Profit factor", num(trades.get("profit_factor"))),
+                           ("Expectancy / trade", num(trades.get("expectancy"))), ("Payoff ratio", num(trades.get("payoff_ratio"))), ("Avg holding (days)", num(trades.get("average_holding_days"))),
+                           ("Best trade", num(trades.get("best_trade"))), ("Worst trade", num(trades.get("worst_trade"))), ("Max consecutive losses", num(trades.get("max_consecutive_losses"))),
+                           ("Total costs", num((trades.get("total_commission") or 0) + (trades.get("total_slippage") or 0)))]))
+        ver = result.get("verification") or []
+        if ver:
+            st.append(Paragraph("Claimed vs recalculated", H2))
+            st.append(_table([["Metric", "Claimed", "Recalculated", "Difference", "Status"]] + [[v["metric"], num(v["claimed"], 4), num(v["recalculated"], 4), num(v["difference"], 4), v["status"]] for v in ver], [40 * mm, 30 * mm, 35 * mm, 35 * mm, 40 * mm]))
+        ch = result.get("charts", {})
+        img = _line_chart([("Strategy", ch.get("equity", []), "#257de0")] + ([(ch.get("benchmark_label", "Benchmark"), ch["benchmark_equity"], "#94a3b8")] if ch.get("benchmark_equity") else []), "Equity curve", "Equity (currency)")
         if img:
             st.append(img)
-        if cost.get("square_root_impact_bps_median") is not None:
-            st.append(Paragraph(f"Indicative square-root market impact for simulated order sizes: median {cost['square_root_impact_bps_median']:.2f} bps, 95th percentile {cost['square_root_impact_bps_p95']:.2f} bps. {_esc(cost.get('impact_note', ''))}", SMALL))
-    else:
-        st.append(Paragraph(f"Not performed: {_esc(cost.get('reason', ''))}", BODY))
 
-    # 8. Drawdown
-    st.append(Paragraph("8. Drawdown analysis", H1))
-    st.append(_kv([("Max drawdown", pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
-                   ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")]))
-    img = _line_chart([("Drawdown", ch.get("drawdown", []), "#dc3c3d")], "Drawdown from running peak", "Drawdown (%)", percent=True, fill=True)
-    if img:
-        st.append(img)
-    mc = (result.get("robustness") or {}).get("monte_carlo") or {}
-    if mc.get("available"):
-        q = mc["permutation_mdd_quantiles"]
-        st.append(Paragraph(f"Monte Carlo trade-order permutation ({mc['n_simulations']} runs, seed {mc['seed']}): median max drawdown {pct(q['0.5'])}, 5th percentile {pct(q['0.05'])}. Historical max drawdown sits at the {pct(mc['actual_mdd_percentile_in_permutations'], 0)} percentile. i.i.d. bootstrap probability of a net loss: {pct(mc['bootstrap_prob_loss'], 1)}.", BODY))
-
-    # 9. Robustness
-    st.append(Paragraph("9. Robustness testing", H1))
-    rob = result.get("robustness") or {}
-    bs = rob.get("bootstrap_sharpe") or {}
-    if bs.get("available"):
-        st.append(Paragraph(f"Stationary bootstrap 95% interval for annualised Sharpe: [{bs['lower']:.2f}, {bs['upper']:.2f}] (mean block length {bs['mean_block_length']:.1f}, {bs['n_boot']} resamples).", BODY))
-    wf = rob.get("walk_forward")
-    if wf and wf.get("available"):
-        st.append(Paragraph(f"Walk-forward ({len(wf['folds'])} folds): mean in-sample Sharpe {wf['mean_is_sharpe']:.2f}, stitched out-of-sample Sharpe {num(wf['oos_sharpe'])}, efficiency {num(wf.get('efficiency'))}."
-                            + (" Re-selection over the uploaded trial grid: this tests the selection process behind the grid, not the audited series itself." if wf.get("source") == "uploaded trial grid" else ""), BODY))
-        img = _wf_chart(ch.get("walk_forward", []))
+        # 6. Risk
+        st.append(Paragraph("6. Risk analysis", H1))
+        tails = (result.get("risk") or {}).get("tails") or {}
+        st.append(_kv([(f"Historical VaR {pct(tails.get('level'), 0)}", pct(tails.get("historical_var"))), ("Historical ES", pct(tails.get("historical_es"))),
+                       ("Gaussian VaR (model)", pct(tails.get("gaussian_var"))), ("Cornish–Fisher VaR", pct(tails.get("cornish_fisher_var"))),
+                       ("Historical VaR 99%", pct(tails.get("historical_var_99"))), ("Jarque–Bera p-value", num(tails.get("p_value"), 4))]))
+        st.append(Paragraph("VaR and ES are one-period losses expressed as positive fractions. Gaussian and Cornish–Fisher figures are model-based and shown for comparison only.", SMALL))
+        img = _bar_hist(ch.get("return_histogram", {}), "Distribution of period returns", "Period return (%)")
         if img:
             st.append(img)
-    ssp = rob.get("split_sample") or {}
-    if ssp.get("available"):
-        st.append(Paragraph(f"Chronological split: Sharpe {num(ssp['first_period']['sharpe'])} ({ssp['first_period']['start']} to {ssp['first_period']['end']}) vs {num(ssp['second_period']['sharpe'])} ({ssp['second_period']['start']} to {ssp['second_period']['end']}). {_esc(ssp['note'])}", BODY))
-    sub = rob.get("subperiods") or []
-    if sub:
-        st.append(Paragraph("Calendar-year subperiods", H2))
-        st.append(_table([["Year", "Obs", "Return", "Sharpe", "Max DD", "Volatility"]] + [[r["period"], r["observations"], pct(r["total_return"]), num(r["sharpe"]), pct(r["max_drawdown"]), pct(r["volatility"])] for r in sub], [25 * mm, 20 * mm, 30 * mm, 25 * mm, 30 * mm, 30 * mm]))
-    reg = rob.get("regimes") or {}
-    vr = reg.get("volatility_regimes") or []
-    if vr:
-        st.append(Paragraph("Market regimes (volatility terciles, lagged)", H2))
-        st.append(_table([["Regime", "Obs", "Ann. mean return", "Sharpe", "Total return"]] + [[r["regime"], r["observations"], pct(r["mean_return_annualized"]), num(r["sharpe"]), pct(r["total_return"])] for r in vr + (reg.get("trend_regimes") or [])], [50 * mm, 20 * mm, 35 * mm, 25 * mm, 30 * mm]))
-
-    # 10. Bias diagnostics
-    st.append(PageBreak())
-    st.append(Paragraph("10. Bias diagnostics and all findings", H1))
-    for f in findings:
-        st.append(_finding_block(f))
-
-    # 11. Parameter stability
-    st.append(Paragraph("11. Parameter stability", H1))
-    ps = rob.get("parameter_stability") or {}
-    if ps.get("available"):
-        st.append(Paragraph(f"{ps['n_combinations']} parameter combinations; {pct(ps['fraction_positive_sharpe'], 0)} with positive Sharpe; best {ps['best_sharpe']:.2f}, median {ps['median_sharpe']:.2f}. Neighbouring settings retain {pct(ps.get('neighbour_retention'), 0)} of the chosen Sharpe.", BODY))
-        if ps.get("centre_variant"):
-            st.append(Paragraph(f"Centre of the neighbourhood: {_esc(str(ps['centre_variant']))} ({_esc(str(ps.get('centre_source', '')))}).", BODY))
-        hm = (rob.get("parameter_grid") or {}).get("heatmap") or {}
-        img = _heatmap(hm)
+        img = _line_chart([("Rolling Sharpe", ch.get("rolling_sharpe", []), "#257de0")], "Rolling annualised Sharpe ratio", "Sharpe")
         if img:
             st.append(img)
-            st.append(Paragraph("The outlined cell is the centre setting." + (f" {_esc(hm['aggregation'])}" if hm.get("aggregation") else ""), BODY))
-    else:
-        st.append(Paragraph(f"Not performed: {_esc(ps.get('reason', 'no parameter grid supplied.'))}", BODY))
-    ov = result.get("overfitting") or {}
-    pbo = ov.get("pbo")
-    st.append(Paragraph("Overfitting statistics", H2))
-    st.append(_kv([("PSR (SR* = 0)", num(ov.get("psr"), 3)), ("Min. track record (obs, 95%)", num(ov.get("min_track_record_length"), 0)),
-                   ("Deflated Sharpe Ratio", num((ov.get("dsr") or {}).get("dsr"), 3) if ov.get("dsr") else "not assessed"),
-                   ("PBO (CSCV)", pct(pbo["pbo"], 1) if pbo else "not assessed")]))
-    if not pbo and ov.get("pbo_reason"):
-        st.append(Paragraph(f"PBO not assessed: {_esc(ov['pbo_reason'])}", SMALL))
-    grid = ov.get("trial_grid")
-    if grid:
-        sa = grid.get("trial_sharpe_annualised") or {}
-        txt = (f"Uploaded trial grid: {grid['n_variants']} variants over {grid['n_observations']} complete dates; "
-               f"{pct(grid.get('fraction_positive_sharpe'), 0)} with positive Sharpe (annualised min {num(sa.get('min'))}, median {num(sa.get('median'))}, max {num(sa.get('max'))}).")
-        sel = grid.get("selected")
-        if sel and sel.get("found"):
-            txt += f" Audited variant '{_esc(sel['name'])}' ranks at the {pct(sel['rank_percentile'], 0)} percentile" + (" (the best in the grid)." if sel.get("is_best") else ".")
-        if pbo:
-            txt += f" P(OOS loss of selected variant) = {pct(pbo.get('prob_oos_loss'), 1)} over {pbo['n_combinations']} splits."
-        if grid.get("dsr_reason"):
-            txt += f" {_esc(grid['dsr_reason'])}"
-        st.append(Paragraph(txt, BODY))
 
-    # 12. Benchmark
-    st.append(Paragraph("12. Benchmark comparison", H1))
-    bm = (result.get("risk") or {}).get("benchmark")
-    if bm and bm.get("beta") is not None:
-        st.append(Paragraph(f"Source: {_esc((result.get('risk') or {}).get('benchmark_source', 'user benchmark'))}.", SMALL))
-        st.append(_kv([("Beta", num(bm.get("beta"))), ("Correlation", num(bm.get("correlation"))), ("Alpha (annualised)", pct(bm.get("alpha_annualized"))), ("Tracking error", pct(bm.get("tracking_error"))),
-                       ("Information ratio", num(bm.get("information_ratio"))), ("Benchmark total return", pct(bm.get("benchmark_total_return")))]))
-    else:
-        st.append(Paragraph("No benchmark supplied.", BODY))
+        # 7. Costs
+        st.append(Paragraph("7. Transaction cost stress testing", H1))
+        cost = result.get("costs") or {}
+        if cost.get("available"):
+            be = cost.get("break_even_extra_bps_per_side")
+            st.append(Paragraph(f"Break-even additional cost: <b>{'not reached in tested range' if be is None else f'{be:.1f} bps per side'}</b>. {_esc(cost.get('assumption', ''))}", BODY))
+            st.append(_table([["Scenario", "Net profit", "Total return", "CAGR", "Sharpe", "Max DD", "Profit factor"]] + [[r["scenario"], num(r.get("net_profit")), pct(r.get("total_return")), pct(r.get("cagr")), num(r.get("sharpe")), pct(r.get("max_drawdown")), num(r.get("profit_factor"))] for r in cost.get("scenarios", [])],
+                             [28 * mm, 28 * mm, 25 * mm, 22 * mm, 20 * mm, 22 * mm, 25 * mm]))
+            img = _cost_chart(ch.get("cost_curve", []), be)
+            if img:
+                st.append(img)
+            if cost.get("square_root_impact_bps_median") is not None:
+                st.append(Paragraph(f"Indicative square-root market impact for simulated order sizes: median {cost['square_root_impact_bps_median']:.2f} bps, 95th percentile {cost['square_root_impact_bps_p95']:.2f} bps. {_esc(cost.get('impact_note', ''))}", SMALL))
+        else:
+            st.append(Paragraph(f"Not performed: {_esc(cost.get('reason', ''))}", BODY))
+
+        # 8. Drawdown
+        st.append(Paragraph("8. Drawdown analysis", H1))
+        st.append(_kv([("Max drawdown", pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
+                       ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")]))
+        img = _line_chart([("Drawdown", ch.get("drawdown", []), "#dc3c3d")], "Drawdown from running peak", "Drawdown (%)", percent=True, fill=True)
+        if img:
+            st.append(img)
+        mc = (result.get("robustness") or {}).get("monte_carlo") or {}
+        if mc.get("available"):
+            q = mc["permutation_mdd_quantiles"]
+            st.append(Paragraph(f"Monte Carlo trade-order permutation ({mc['n_simulations']} runs, seed {mc['seed']}): median max drawdown {pct(q['0.5'])}, 5th percentile {pct(q['0.05'])}. Historical max drawdown sits at the {pct(mc['actual_mdd_percentile_in_permutations'], 0)} percentile. i.i.d. bootstrap probability of a net loss: {pct(mc['bootstrap_prob_loss'], 1)}.", BODY))
+
+        # 9. Robustness
+        st.append(Paragraph("9. Robustness testing", H1))
+        rob = result.get("robustness") or {}
+        bs = rob.get("bootstrap_sharpe") or {}
+        if bs.get("available"):
+            st.append(Paragraph(f"Stationary bootstrap 95% interval for annualised Sharpe: [{bs['lower']:.2f}, {bs['upper']:.2f}] (mean block length {bs['mean_block_length']:.1f}, {bs['n_boot']} resamples).", BODY))
+        wf = rob.get("walk_forward")
+        if wf and wf.get("available"):
+            st.append(Paragraph(f"Walk-forward ({len(wf['folds'])} folds): mean in-sample Sharpe {wf['mean_is_sharpe']:.2f}, stitched out-of-sample Sharpe {num(wf['oos_sharpe'])}, efficiency {num(wf.get('efficiency'))}."
+                                + (" Re-selection over the uploaded trial grid: this tests the selection process behind the grid, not the audited series itself." if wf.get("source") == "uploaded trial grid" else ""), BODY))
+            img = _wf_chart(ch.get("walk_forward", []))
+            if img:
+                st.append(img)
+        ssp = rob.get("split_sample") or {}
+        if ssp.get("available"):
+            st.append(Paragraph(f"Chronological split: Sharpe {num(ssp['first_period']['sharpe'])} ({ssp['first_period']['start']} to {ssp['first_period']['end']}) vs {num(ssp['second_period']['sharpe'])} ({ssp['second_period']['start']} to {ssp['second_period']['end']}). {_esc(ssp['note'])}", BODY))
+        sub = rob.get("subperiods") or []
+        if sub:
+            st.append(Paragraph("Calendar-year subperiods", H2))
+            st.append(_table([["Year", "Obs", "Return", "Sharpe", "Max DD", "Volatility"]] + [[r["period"], r["observations"], pct(r["total_return"]), num(r["sharpe"]), pct(r["max_drawdown"]), pct(r["volatility"])] for r in sub], [25 * mm, 20 * mm, 30 * mm, 25 * mm, 30 * mm, 30 * mm]))
+        reg = rob.get("regimes") or {}
+        vr = reg.get("volatility_regimes") or []
+        if vr:
+            st.append(Paragraph("Market regimes (volatility terciles, lagged)", H2))
+            st.append(_table([["Regime", "Obs", "Ann. mean return", "Sharpe", "Total return"]] + [[r["regime"], r["observations"], pct(r["mean_return_annualized"]), num(r["sharpe"]), pct(r["total_return"])] for r in vr + (reg.get("trend_regimes") or [])], [50 * mm, 20 * mm, 35 * mm, 25 * mm, 30 * mm]))
+
+        # 10. Bias diagnostics
+        st.append(PageBreak())
+        st.append(Paragraph("10. Bias diagnostics and all findings", H1))
+        for f in findings:
+            st.append(_finding_block(f))
+
+        # 11. Parameter stability
+        st.append(Paragraph("11. Parameter stability", H1))
+        ps = rob.get("parameter_stability") or {}
+        if ps.get("available"):
+            st.append(Paragraph(f"{ps['n_combinations']} parameter combinations; {pct(ps['fraction_positive_sharpe'], 0)} with positive Sharpe; best {ps['best_sharpe']:.2f}, median {ps['median_sharpe']:.2f}. Neighbouring settings retain {pct(ps.get('neighbour_retention'), 0)} of the chosen Sharpe.", BODY))
+            if ps.get("centre_variant"):
+                st.append(Paragraph(f"Centre of the neighbourhood: {_esc(str(ps['centre_variant']))} ({_esc(str(ps.get('centre_source', '')))}).", BODY))
+            hm = (rob.get("parameter_grid") or {}).get("heatmap") or {}
+            img = _heatmap(hm)
+            if img:
+                st.append(img)
+                st.append(Paragraph("The outlined cell is the centre setting." + (f" {_esc(hm['aggregation'])}" if hm.get("aggregation") else ""), BODY))
+        else:
+            st.append(Paragraph(f"Not performed: {_esc(ps.get('reason', 'no parameter grid supplied.'))}", BODY))
+        ov = result.get("overfitting") or {}
+        pbo = ov.get("pbo")
+        st.append(Paragraph("Overfitting statistics", H2))
+        st.append(_kv([("PSR (SR* = 0)", num(ov.get("psr"), 3)), ("Min. track record (obs, 95%)", num(ov.get("min_track_record_length"), 0)),
+                       ("Deflated Sharpe Ratio", num((ov.get("dsr") or {}).get("dsr"), 3) if ov.get("dsr") else "not assessed"),
+                       ("PBO (CSCV)", pct(pbo["pbo"], 1) if pbo else "not assessed")]))
+        if not pbo and ov.get("pbo_reason"):
+            st.append(Paragraph(f"PBO not assessed: {_esc(ov['pbo_reason'])}", SMALL))
+        grid = ov.get("trial_grid")
+        if grid:
+            sa = grid.get("trial_sharpe_annualised") or {}
+            txt = (f"Uploaded trial grid: {grid['n_variants']} variants over {grid['n_observations']} complete dates; "
+                   f"{pct(grid.get('fraction_positive_sharpe'), 0)} with positive Sharpe (annualised min {num(sa.get('min'))}, median {num(sa.get('median'))}, max {num(sa.get('max'))}).")
+            sel = grid.get("selected")
+            if sel and sel.get("found"):
+                txt += f" Audited variant '{_esc(sel['name'])}' ranks at the {pct(sel['rank_percentile'], 0)} percentile" + (" (the best in the grid)." if sel.get("is_best") else ".")
+            if pbo:
+                txt += f" P(OOS loss of selected variant) = {pct(pbo.get('prob_oos_loss'), 1)} over {pbo['n_combinations']} splits."
+            if grid.get("dsr_reason"):
+                txt += f" {_esc(grid['dsr_reason'])}"
+            st.append(Paragraph(txt, BODY))
+
+        # 12. Benchmark
+        st.append(Paragraph("12. Benchmark comparison", H1))
+        bm = (result.get("risk") or {}).get("benchmark")
+        if bm and bm.get("beta") is not None:
+            st.append(Paragraph(f"Source: {_esc((result.get('risk') or {}).get('benchmark_source', 'user benchmark'))}.", SMALL))
+            st.append(_kv([("Beta", num(bm.get("beta"))), ("Correlation", num(bm.get("correlation"))), ("Alpha (annualised)", pct(bm.get("alpha_annualized"))), ("Tracking error", pct(bm.get("tracking_error"))),
+                           ("Information ratio", num(bm.get("information_ratio"))), ("Benchmark total return", pct(bm.get("benchmark_total_return")))]))
+        else:
+            st.append(Paragraph("No benchmark supplied.", BODY))
 
     # 13. Limitations
     st.append(Paragraph("13. Limitations and unverifiable claims", H1))
@@ -470,7 +554,10 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     cfg = meta.get("config", {})
     st.append(_kv([("Analysis ID", meta.get("analysis_id", "")), ("Engine version", meta.get("engine_version")), ("Generated (UTC)", str(meta.get("generated_at", ""))[:19]),
                    ("Random seed", num(meta.get("seed"))), ("Dataset SHA-256", meta.get("dataset_fingerprint_sha256", "")), ("Config SHA-256", meta.get("config_hash_sha256", ""))], cols=1))
-    st.append(Paragraph(f"Risk-free rate {pct(cfg.get('risk_free_rate'))} p.a.; initial capital {num(cfg.get('initial_capital'))}; costs {cfg.get('costs')}; VaR level {cfg.get('var_level')}; rolling window {cfg.get('rolling_window')}; simulations {cfg.get('n_simulations')}.", SMALL))
+    if meta.get("workflow") == "ml_signal_audit":
+        st.append(Paragraph(f"Label horizon {cfg.get('label_horizon')} row(s) where no label end is supplied; {cfg.get('cv_folds')} cross-validation folds; bootstrap resamples {cfg.get('n_simulations')}.", SMALL))
+    else:
+        st.append(Paragraph(f"Risk-free rate {pct(cfg.get('risk_free_rate'))} p.a.; initial capital {num(cfg.get('initial_capital'))}; costs {cfg.get('costs')}; VaR level {cfg.get('var_level')}; rolling window {cfg.get('rolling_window')}; simulations {cfg.get('n_simulations')}.", SMALL))
     st.append(Spacer(1, 8))
     st.append(Paragraph(_esc(meta.get("disclaimer", "")), SMALL))
     doc.build(st, onFirstPage=on_page, onLaterPages=on_page)

@@ -75,7 +75,7 @@ export default function Landing() {
         <section className="mx-auto max-w-6xl px-5 py-14">
           <h2 className="text-2xl font-semibold tracking-tight">Interactive demonstration</h2>
           <p className="mt-2 max-w-3xl text-[13px] text-muted">
-            Five synthetic strategies, each built to exhibit a different weakness, or none. Run any of them to see a complete audit with every finding, chart and PDF report. All five are generated data and do not represent real market or investment performance.
+            Synthetic strategies and one synthetic ML signal, each built to exhibit a different weakness, or none. Run any of them to see a complete audit with every finding, chart and PDF report. All of them are generated data and do not represent real market or investment performance.
           </p>
           <div className="mt-6"><SampleGrid /></div>
         </section>

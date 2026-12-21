@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 from autopsy_engine import ingestion, trials, validation
-from autopsy_engine.autopsy import run_returns_audit, run_strategy_audit, run_trade_audit
+from autopsy_engine.autopsy import run_ml_audit, run_returns_audit, run_strategy_audit, run_trade_audit
 from autopsy_engine.schemas import AnalysisConfig
 
 from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, utcnow
@@ -80,6 +80,10 @@ class JobRunner:
                 clean, rep = validation.validate_ohlcv(ing.frame, mapping)
                 self._stage(analysis_id, "simulating strategy and parameter grid", 0.45)
                 out = run_strategy_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench)
+            elif kind == "signals":
+                clean, rep = validation.validate_signals(ing.frame, mapping)
+                self._stage(analysis_id, "measuring skill and probing for leakage", 0.45)
+                out = run_ml_audit(clean, rep.to_dict(), cfg, sha)
             else:
                 clean, rep = validation.validate_returns(ing.frame, mapping, req.get("percent"))
                 if bench is not None:

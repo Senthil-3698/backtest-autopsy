@@ -48,7 +48,7 @@ export function SampleGrid() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {samples.map((s) => (
           <div key={s.id} className="flex flex-col rounded-md border border-line bg-panel p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-high">Synthetic · {s.kind === "ohlcv" ? "OHLCV + strategy" : s.kind === "trades" ? "Trade history" : "Return series"}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-widest text-high">Synthetic · {s.kind === "ohlcv" ? "OHLCV + strategy" : s.kind === "trades" ? "Trade history" : s.kind === "signals" ? "ML signals" : "Return series"}</div>
             <div className="mt-1 text-sm font-semibold">{s.title.replace(/^Synthetic: /, "")}</div>
             <p className="mt-1 flex-1 text-[12.5px] text-muted">{s.description}</p>
             <p className="mt-2 text-[12px]"><span className="text-muted">What the audit should reveal:</span> {s.expected_story}</p>

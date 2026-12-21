@@ -101,6 +101,19 @@ union of holding intervals / total span (`exposure_fraction`).
 - Delisting stress: re-run with r = −30%, −55%, −100% for dropped symbols with no supplied value
   and an open position (`delisting_stress`); hypothetical, labelled as such.
 
+## ML signals — `ml.py`
+
+- Span s_i = rows from t_i to label end (inclusive), else `label_horizon`; truncated at the last
+  row (`label_spans`). Concurrency c_t = #labels covering t; uniqueness u_i = mean(1/c_t over
+  span); n_eff = Σ u_i (`average_uniqueness`).
+- Rank IC = Spearman(p, y) (`spearman`); t = ρ √((n′−2)/(1−ρ²)), n′ = rows × average uniqueness,
+  Student-t with n′−2 d.o.f. (`ic_significance`); paired stationary bootstrap, mean block ≥ max
+  span (`ic_bootstrap`). Test rows only when ≥ 30 are marked (`prediction_skill`).
+- Retention = IC_test / IC_train (`split_decay`).
+- CV probe: 20-NN regression, out-of-fold rank IC under shuffled, contiguous and purged +
+  embargoed k-fold; inflation = IC_shuffled − IC_purged; repeated without features with
+  |ρ(feature, label)| ≥ 0.8 (`cv_leakage_probe`, `feature_screen`).
+
 ## Simulator — `strategies/simulator.py`
 
 Target from bar $t$ close, fill at bar $t+1$ open with price $O_{t+1}(1 \pm s)$; commission

@@ -355,3 +355,45 @@ def test_multi_symbol_ohlcv_portfolio_audit(client):
     assert "universe_history" in {f["check_id"] for f in res["result"]["findings"]}
     pdf = client.get(f"/api/v1/analyses/{res['id']}/report.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+
+
+def _signals_csv(n: int = 260) -> bytes:
+    import numpy as np
+
+    rng = np.random.default_rng(3)
+    y = rng.normal(size=n)
+    rows = ["date,fwd_return,prediction,split,mom"]
+    for i in range(n):
+        day = (np.datetime64("2021-01-01") + np.timedelta64(i, "D")).astype(str)
+        rows.append(f"{day},{y[i]:.6f},{0.5 * y[i] + rng.normal():.6f},{'train' if i < 180 else 'test'},{rng.normal():.6f}")
+    return "\n".join(rows).encode()
+
+
+def test_ml_signal_upload_audit_pdf_and_rules(client):
+    r = client.post("/api/v1/datasets", files={"file": ("signals.csv", _signals_csv(), "text/csv")})
+    assert r.status_code == 201, r.text
+    ds = r.json()["dataset"]
+    assert r.json()["preview"]["detected_kind"] == "signals"
+    v = client.post(f"/api/v1/datasets/{ds['id']}/validate", json={"kind": "signals", "mapping": {"label": "fwd_return"}})
+    assert v.status_code == 200, v.text
+    assert v.json()["report"]["rows_usable"] == 260
+    # benchmarks and trial grids do not apply to ML-signal audits
+    assert client.post("/api/v1/analyses", json={"dataset_id": ds["id"], "kind": "signals", "benchmark_dataset_id": ds["id"]}).status_code == 422
+    a = client.post("/api/v1/analyses", json={"dataset_id": ds["id"], "kind": "signals", "mapping": {"label": "fwd_return"}, "config": {"label_horizon": 1, "cv_folds": 5}})
+    assert a.status_code == 202, a.text
+    res = wait(client, a.json()["id"], timeout=120)
+    assert res["status"] == "completed", res
+    out = res["result"]
+    assert out["meta"]["workflow"] == "ml_signal_audit" and out["ml"]["skill"]["scope"] == "test rows only"
+    assert out["ml"]["skill"]["rank_ic"] > 0.2  # genuine skill built into the fixture
+    pdf = client.get(f"/api/v1/analyses/{a.json()['id']}/report.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+
+
+def test_ml_sample_runs(client):
+    r = client.post("/api/v1/samples/leaky-ml-signal/run")
+    assert r.status_code == 202, r.text
+    res = wait(client, r.json()["id"], timeout=120)
+    assert res["status"] == "completed" and res["result"]["meta"]["synthetic"] is True
+    assert res["result"]["scores"]["outcome_label"] == "High Integrity Concerns"
+    assert client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf").status_code == 200

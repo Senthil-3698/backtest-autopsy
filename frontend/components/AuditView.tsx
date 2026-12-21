@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import type { AuditResult, Finding, SeverityKey, TrialGridResult } from "@/lib/api";
+import type { AuditResult, CvProbe, Finding, SeverityKey, TrialGridResult } from "@/lib/api";
 import { SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
-import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
+import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, IcByYearChart, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
 import { Card, KV, Note, OutcomeBadge, SeverityBadge, Stat, SyntheticBanner, Table } from "./ui";
 
 export const TABS = [
   { id: "summary", label: "Summary" },
+  { id: "ml", label: "Signal Laboratory" },
   { id: "analytics", label: "Strategy Analytics" },
   { id: "risk", label: "Risk Laboratory" },
   { id: "robustness", label: "Robustness Laboratory" },
@@ -15,6 +16,12 @@ export const TABS = [
   { id: "data", label: "Data & Reproducibility" },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
+
+/** ML-signal audits have no equity curve, so they show the signal tab instead of the performance tabs. */
+export function tabsFor(r: AuditResult) {
+  const ml = r.meta.workflow === "ml_signal_audit";
+  return TABS.filter((t) => (ml ? !["analytics", "risk", "robustness"].includes(t.id) : t.id !== "ml"));
+}
 
 type R = AuditResult;
 const n = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
@@ -97,6 +104,7 @@ function Summary({ r }: { r: R }) {
           ))}
         </div>
       </Card>
+      {r.ml ? <MlHeadline r={r} /> : (
       <Card title="Headline metrics (recalculated)" className="lg:col-span-3">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
           <Stat label="Total return" value={pct(ts.total_return)} tone={n(ts.total_return) != null && (ts.total_return as number) < 0 ? "neg" : undefined} />
@@ -109,6 +117,7 @@ function Summary({ r }: { r: R }) {
         </div>
         {r.performance?.basis && <Note><span className="mt-3 block">{r.performance.basis}</span></Note>}
       </Card>
+      )}
       {top.length > 0 && (
         <div className="space-y-2 lg:col-span-3">
           <h3 className="text-[13px] font-semibold">Key concerns</h3>
@@ -123,6 +132,95 @@ function Summary({ r }: { r: R }) {
         </Card>
       )}
       {r.charts.equity && <Card className="lg:col-span-3"><EquityChart equity={r.charts.equity} benchmark={r.charts.benchmark_equity} benchLabel={r.charts.benchmark_label} /></Card>}
+    </div>
+  );
+}
+
+function MlHeadline({ r }: { r: R }) {
+  const ml = r.ml!;
+  const sk = ml.skill;
+  const sp = ml.split;
+  return (
+    <Card title="Headline signal statistics (recalculated from your predictions and labels)" className="lg:col-span-3">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
+        <Stat label="Rank IC" value={sk.available ? num(sk.rank_ic, 3) : "—"} hint={sk.available ? (sk.out_of_sample ? "test rows" : "all rows") : "no predictions"} tone={sk.available && (sk.rank_ic ?? 0) <= 0 ? "neg" : undefined} />
+        <Stat label="p-value" value={sk.available ? num(sk.p_value, 3) : "—"} hint="overlap-adjusted" />
+        <Stat label="Train → test IC" value={sp.available ? `${num(sp.train_ic, 2)} → ${num(sp.test_ic, 2)}` : "—"} />
+        <Stat label="Label uniqueness" value={num(ml.label_overlap.average_uniqueness, 2)} hint={`effective n ${num(ml.label_overlap.effective_n, 0)} of ${int(ml.n_rows)}`} />
+        <Stat label="CV inflation" value={ml.cv_probe.available ? num(worstInflation(ml.cv_probe), 3) : "—"} hint="shuffled − purged" />
+        <Stat label="Features" value={int(ml.n_features)} />
+      </div>
+      <Note><span className="mt-3 block">Predictions are audited as supplied; the model and its training procedure are not visible. Skill is measured on test rows when your file marks a train/test split.</span></Note>
+    </Card>
+  );
+}
+
+function worstInflation(cv: CvProbe): number | null {
+  const v = [cv.inflation, cv.excluding_flagged?.available ? cv.excluding_flagged.inflation : null].filter((x): x is number => typeof x === "number");
+  return v.length ? Math.max(...v) : null;
+}
+
+function ProbeTable({ p, label }: { p: CvProbe; label: string }) {
+  const sc = p.schemes!;
+  return (
+    <div className="mt-2">
+      <div className="mb-1 text-[12.5px] font-medium">{label} <span className="font-normal text-muted">· {p.n_features} feature(s), {p.k} folds, embargo {p.embargo} rows</span></div>
+      <Table head={["Validation scheme", "Out-of-fold rank IC", "Folds"]} align={["l", "r", "r"]}
+        rows={[["Shuffled k-fold", num(sc.shuffled.rank_ic, 3), int(sc.shuffled.folds)], ["Contiguous k-fold", num(sc.contiguous.rank_ic, 3), int(sc.contiguous.folds)],
+          ["Purged + embargoed k-fold", num(sc.purged.rank_ic, 3), int(sc.purged.folds)],
+          [<span key="i" className="font-semibold">Inflation (shuffled − purged)</span>, <span key="v" className="font-semibold">{num(p.inflation, 3)}</span>, ""]]} />
+    </div>
+  );
+}
+
+function SignalLab({ r }: { r: R }) {
+  const ml = r.ml;
+  if (!ml) return <Note>This audit has no ML-signal results.</Note>;
+  const sk = ml.skill;
+  const sp = ml.split;
+  const ov = ml.label_overlap;
+  const cv = ml.cv_probe;
+  const bs = sk.bootstrap;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card title="Predictive skill" subtitle={sk.available ? `Measured on ${sk.scope}` : undefined}>
+        {sk.available ? (
+          <KV cols={1} rows={[["Rows", int(sk.n)], ["Effective sample size", num(sk.effective_n, 1)], ["Rank IC (Spearman)", num(sk.rank_ic, 3)], ["Pearson IC", num(sk.pearson_ic, 3)],
+            ["Hit rate (sign agreement)", pct(sk.hit_rate, 1)], ["t-statistic (effective n)", num(sk.t_stat)], ["p-value (effective n)", num(sk.p_value, 4)],
+            ["p-value if rows were independent", num(sk.naive?.p_value, 4)],
+            ["Bootstrap 95% interval", bs?.available ? `[${num(bs.lower, 3)}, ${num(bs.upper, 3)}]` : "not available"],
+            ["Bootstrap mean block length", bs?.available ? num(bs.mean_block_length, 1) : "—"]]} />
+        ) : <Note>Not measured: {sk.reason}</Note>}
+      </Card>
+      <Card title="Label overlap" subtitle={`Spans from the ${ml.label_span_source}`}>
+        <KV cols={1} rows={[["Rows", int(ml.n_rows)], ["Mean label span (rows)", num(ov.mean_span, 1)], ["Longest span (rows)", int(ov.max_span)], ["Mean concurrency", num(ov.mean_concurrency, 2)],
+          ["Average uniqueness", num(ov.average_uniqueness, 3)], ["Effective sample size", num(ov.effective_n, 1)]]} />
+        <Note><span className="mt-2 block">Overlapping labels share the same future returns, so neighbouring rows are not independent. Significance tests above use the effective sample size (López de Prado 2018, ch. 4).</span></Note>
+      </Card>
+      <Card title="Train / test comparison">
+        {sp.available ? (
+          <KV cols={1} rows={[["Train rank IC", num(sp.train_ic, 3)], ["Test rank IC", num(sp.test_ic, 3)], ["Retention (test ÷ train)", num(sp.retention, 2)],
+            ["Train rows", int(sp.n_train)], ["Test rows", int(sp.n_test)], ["Test strictly after training", sp.test_after_train ? "yes" : "no (interleaved with training rows)"]]} />
+        ) : <Note>Not measured: {sp.reason}</Note>}
+      </Card>
+      <Card title="Cross-validation leakage probe" subtitle={cv.available ? cv.baseline : undefined}>
+        {cv.available ? (
+          <>
+            <ProbeTable p={cv} label="All features" />
+            {cv.excluding_flagged?.available && <ProbeTable p={cv.excluding_flagged} label={`Without ${cv.excluding_flagged.excluded?.join(", ")}`} />}
+            <Note><span className="mt-2 block">The same transparent baseline is fitted three ways. When shuffled folds score well above purged folds, information leaks between neighbouring rows and random-split validation overstates skill. This measures the data, not your model.</span></Note>
+          </>
+        ) : <Note>Not performed: {cv.reason}</Note>}
+      </Card>
+      {(r.charts.ic_by_year?.length ?? 0) > 0 && <Card className="lg:col-span-2"><IcByYearChart data={r.charts.ic_by_year!} /></Card>}
+      <Card title="Feature screen" subtitle="Same-row rank correlation of each feature with the label" className="lg:col-span-2">
+        {ml.feature_screen.length ? (
+          <div className="max-h-80 overflow-auto">
+            <Table head={["Feature", "Rank correlation with label", ""]} align={["l", "r", "l"]}
+              rows={ml.feature_screen.map((d) => [d.feature, num(d.rank_corr_with_label, 3), Math.abs(d.rank_corr_with_label ?? 0) >= 0.8 ? <span key="f" className="text-critical">mirrors the label</span> : ""])} />
+          </div>
+        ) : <Note>No feature columns supplied.</Note>}
+      </Card>
     </div>
   );
 }
@@ -431,12 +529,14 @@ function DataTab({ r }: { r: R }) {
   );
 }
 
-export function AuditView({ r, tab, onTab }: { r: R; tab: TabId; onTab: (t: TabId) => void }) {
+export function AuditView({ r, tab: requested, onTab }: { r: R; tab: TabId; onTab: (t: TabId) => void }) {
+  const tabs = tabsFor(r);
+  const tab: TabId = tabs.some((t) => t.id === requested) ? requested : "summary";
   return (
     <div className="space-y-4">
       {r.meta.synthetic && <SyntheticBanner />}
       <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Audit sections">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} type="button" onClick={() => onTab(t.id)}
             className={`whitespace-nowrap border-b-2 px-3 py-2 text-[13px] ${tab === t.id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink"}`}>
             {t.label}
@@ -445,13 +545,14 @@ export function AuditView({ r, tab, onTab }: { r: R; tab: TabId; onTab: (t: TabI
       </nav>
       <div role="tabpanel">
         {tab === "summary" && <Summary r={r} />}
+        {tab === "ml" && <SignalLab r={r} />}
         {tab === "analytics" && <Analytics r={r} />}
         {tab === "risk" && <Risk r={r} />}
         {tab === "robustness" && <Robustness r={r} />}
         {tab === "bias" && <Bias r={r} />}
         {tab === "data" && <DataTab r={r} />}
       </div>
-      <p className="border-t border-line pt-3 text-[11px] text-muted">{r.meta.disclaimer} Period: {date(String(r.performance?.timeseries?.start ?? ""))} to {date(String(r.performance?.timeseries?.end ?? ""))}.</p>
+      <p className="border-t border-line pt-3 text-[11px] text-muted">{r.meta.disclaimer} Period: {date(String(r.performance?.timeseries?.start ?? r.ml?.start ?? ""))} to {date(String(r.performance?.timeseries?.end ?? r.ml?.end ?? ""))}.</p>
     </div>
   );
 }

@@ -13,7 +13,7 @@ from typing import Literal
 
 import pandas as pd
 
-DatasetKind = Literal["trades", "ohlcv", "returns"]
+DatasetKind = Literal["trades", "ohlcv", "returns", "signals"]
 
 MAX_COLUMNS = 200
 
@@ -52,16 +52,27 @@ RETURNS_FIELDS: dict[str, list[str]] = {
     "benchmark": ["benchmark", "benchmarkreturn", "bench", "market", "marketreturn", "spy"],
 }
 
+# ML signals: one row per date. Every other numeric column is treated as a feature.
+SIGNAL_FIELDS: dict[str, list[str]] = {
+    "timestamp": ["date", "datetime", "time", "timestamp", "dt", "asof", "asofdate"],
+    "label": ["label", "target", "y", "forwardreturn", "fwdreturn", "fwdret", "futurereturn", "nextreturn", "outcome"],
+    "prediction": ["prediction", "pred", "predicted", "forecast", "yhat", "score", "signal", "modeloutput"],
+    "label_end": ["labelend", "t1", "labelendtime", "eventend", "labelenddate", "horizonend"],
+    "split": ["split", "set", "sample", "dataset", "partition", "istest", "oos"],
+}
+
 FIELDS_BY_KIND: dict[str, dict[str, list[str]]] = {
     "trades": TRADE_FIELDS,
     "ohlcv": OHLCV_FIELDS,
     "returns": RETURNS_FIELDS,
+    "signals": SIGNAL_FIELDS,
 }
 
 REQUIRED_BY_KIND: dict[str, list[str]] = {
     "trades": ["entry_time", "exit_time"],  # plus either net_pnl or (prices+quantity) — checked in validation
     "ohlcv": ["timestamp", "open", "high", "low", "close"],
     "returns": ["timestamp", "return"],
+    "signals": ["timestamp", "label"],
 }
 
 
@@ -170,7 +181,7 @@ def suggest_mapping(columns: list[str], kind: DatasetKind) -> tuple[dict[str, st
 
 def detect_kind(columns: list[str]) -> tuple[DatasetKind, dict[str, float]]:
     scores: dict[str, float] = {}
-    for kind in ("trades", "ohlcv", "returns"):
+    for kind in ("trades", "ohlcv", "returns", "signals"):
         mapping, conf = suggest_mapping(columns, kind)
         req = REQUIRED_BY_KIND[kind]
         req_score = sum(conf[f] for f in req) / len(req)
