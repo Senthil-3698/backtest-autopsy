@@ -135,6 +135,7 @@ await shot("06f-ml-summary");
 await page.getByRole("tab", { name: "Signal Laboratory" }).click();
 await page.getByRole("heading", { name: "Cross-validation leakage probe" }).waitFor();
 await page.getByText("mirrors the label").first().waitFor();
+await page.getByText("Shuffled k-fold beats every honest path.").first().waitFor();
 await shot("06g-ml-signal-lab");
 const mlId = page.url().split("/audits/")[1].split("?")[0];
 const mlPdf = await page.request.get(`${BASE}/api/v1/analyses/${mlId}/report.pdf`);

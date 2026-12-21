@@ -324,6 +324,16 @@ labels summing the next 10 i.i.d. shocks with persistent (random-walk) features 
 > 0.2; i.i.d. features, or span 1, give |inflation| < 0.05. The probe measures the data's
 exposure to leakage under random splits, not the user's model.
 
+**CPCV paths** (López de Prado 2018, ch. 12). The same baseline is also run under combinatorial
+purged cross-validation: the rows (dates for a panel) are cut into N = 6 contiguous groups, and
+every choice of 2 test groups is one split (C(6, 2) = 15 splits), purged and embargoed around each
+test group. Each group is tested in 5 splits; its j-th test is assigned to path j, giving
+φ = 2 · 15 / 6 = 5 complete paths, each predicting every row exactly once (checked in tests). Each
+path is scored like the probe. If the shuffled score does not exceed every purged path, the
+threshold rating is lowered one level, because the gap is then within path-to-path variation of
+honest validation. The rating is never raised by CPCV. With only 5 paths this is a coarse guard
+against false alarms, not a significance test.
+
 **Feature screen** (`ml_feature_leakage`). Same-row Spearman correlation of each feature with the
 label. The largest |ρ| ≥ 0.95 High, ≥ 0.8 Moderate. A legitimate feature rarely explains a
 forward label this well; a high value usually means the feature was computed with data from the

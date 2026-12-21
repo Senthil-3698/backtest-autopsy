@@ -621,22 +621,38 @@ def check_ml_cv_leakage(cv: dict[str, Any]) -> Finding:
                 f"contiguous = {fmt(sc['contiguous']['rank_ic'])}, purged + embargoed ({p['embargo']} {p.get('unit', 'rows')}, label span {p['label_span']}) = "
                 f"{fmt(sc['purged']['rank_ic'])}. Inflation from shuffling = {fmt(p.get('inflation'))}.")
 
+    def describe_cpcv(p: dict[str, Any]) -> str:
+        cp = p.get("cpcv") or {}
+        if not cp.get("available"):
+            return ""
+        return (f" CPCV ({cp['n_groups']} groups, {cp['n_test_groups']} test groups, {cp['n_splits']} splits, {cp['n_paths']} paths): purged path rank IC "
+                f"{fmt(cp['min'])} to {fmt(cp['max'])} (mean {fmt(cp['mean'])}); shuffled IC is "
+                + ("above every path." if cp.get("shuffled_above_every_path") else "within the range of the purged paths."))
+
     sc = cv["schemes"]
-    infs = [cv.get("inflation")]
-    text = describe(cv)
+    probes = [cv]
+    text = describe(cv) + describe_cpcv(cv)
     sub = cv.get("excluding_flagged")
     if isinstance(sub, dict) and sub.get("available"):
-        infs.append(sub.get("inflation"))
-        text += f" Repeated without the features that mirror the label ({', '.join(sub['excluded'][:10])}): " + describe(sub)
-    vals = [v for v in infs if v is not None]
-    inf = max(vals) if vals else None
+        probes.append(sub)
+        text += f" Repeated without the features that mirror the label ({', '.join(sub['excluded'][:10])}): " + describe(sub) + describe_cpcv(sub)
+    scored = [p for p in probes if p.get("inflation") is not None]
+    worst = max(scored, key=lambda p: float(p["inflation"])) if scored else None
+    inf = float(worst["inflation"]) if worst is not None else None
     sev = S.UNABLE if inf is None else S.HIGH if inf >= 0.10 else S.MODERATE if inf >= 0.05 else S.LOW if inf >= 0.02 else S.NONE_DETECTED
+    cp = (worst or {}).get("cpcv") or {}
+    within_paths = bool(cp.get("available")) and not cp.get("shuffled_above_every_path", True)
+    if within_paths and sev in (S.HIGH, S.MODERATE, S.LOW):
+        # the shuffled score does not beat the best honest path: the gap may be path-to-path noise
+        sev = {S.HIGH: S.MODERATE, S.MODERATE: S.LOW, S.LOW: S.NONE_DETECTED}[sev]
+        text += " Rating lowered one level because the shuffled score does not exceed every purged CPCV path."
     return _f("ml_cv_leakage", "Cross-validation leakage sensitivity", "Leakage", D.BIAS_EXPOSURE, sev,
               text,
               "We fitted the same simple model three ways. If shuffled cross-validation scores much better than purged cross-validation, "
               "information leaks between neighbouring rows, and any result validated with random splits on this data is overstated.",
-              {"inflation": inf, "shuffled_ic": sc["shuffled"]["rank_ic"], "purged_ic": sc["purged"]["rank_ic"]},
-              "Random k-fold on overlapping financial labels is the most common source of inflated ML backtests (López de Prado 2018, ch. 7).",
+              {"inflation": inf, "shuffled_ic": sc["shuffled"]["rank_ic"], "purged_ic": sc["purged"]["rank_ic"],
+               "cpcv_path_min": cp.get("min"), "cpcv_path_max": cp.get("max"), "shuffled_above_every_cpcv_path": cp.get("shuffled_above_every_path")},
+              "Random k-fold on overlapping financial labels is the most common source of inflated ML backtests (López de Prado 2018, ch. 7 and 12).",
               "Uses a transparent k-nearest-neighbour baseline, not your model; it measures the data's exposure to leakage, not your model's skill.")
 
 

@@ -226,3 +226,37 @@ def test_trial_grid_for_signals_is_reported_not_silently_used():
     df = pd.DataFrame({"date": _idx(100).strftime("%Y-%m-%d"), "label": rng.normal(size=100)})
     out = run_pipeline(_csv(df), "signals", None, {}, trials_raw=b"date,a\n2020-01-01,0.1\n")
     assert any("trial-grid" in w for w in out["meta"]["ingestion"]["warnings"])
+
+
+# ------------------------------------------------------------------ CPCV
+
+
+def test_cpcv_paths_count_and_coverage():
+    X, y = _overlap_case(1, persistent=False, n=600)
+    cp = ml.cpcv_paths(X, y, y.size, None, 1, 6)
+    # C(6, 2) = 15 splits; phi = 2 * 15 / 6 = 5 paths, each predicting every row exactly once
+    assert cp["available"] and cp["n_splits"] == 15 and cp["n_paths"] == 5 and len(cp["path_rank_ic"]) == 5
+    assert cp["path_coverage"] == 1.0
+    assert cp["min"] <= cp["mean"] <= cp["max"]
+    assert not ml.cpcv_paths(X[:10], y[:10], 10, None, 1, 0)["available"]
+
+
+def test_cpcv_in_probe_separates_leakage_from_noise():
+    X, y = _overlap_case(10, persistent=True)
+    cv = ml.cv_leakage_probe(X, y, 10, 5, 7)
+    assert cv["cpcv"]["shuffled_above_every_path"] and cv["cpcv"]["max"] < 0.15
+    X2, y2 = _overlap_case(1, persistent=False)
+    cv2 = ml.cv_leakage_probe(X2, y2, 1, 5, 7)
+    assert cv2["cpcv"]["available"] and abs(cv2["cpcv"]["mean"]) < 0.1
+
+
+def test_cv_rating_lowered_when_shuffled_within_cpcv_paths():
+    base = {"available": True, "k": 5, "label_span": 10, "embargo": 12, "n_features": 3, "unit": "rows",
+            "schemes": {k: {"rank_ic": v, "fold_rank_ic": [], "folds": 5} for k, v in (("shuffled", 0.15), ("contiguous", 0.03), ("purged", 0.03))},
+            "inflation": 0.12}
+    cp = {"available": True, "n_groups": 6, "n_test_groups": 2, "n_splits": 15, "n_paths": 5, "min": 0.0, "max": 0.1, "mean": 0.05}
+    above = bias.check_ml_cv_leakage(base | {"cpcv": cp | {"shuffled_above_every_path": True}})
+    within = bias.check_ml_cv_leakage(base | {"cpcv": cp | {"max": 0.2, "shuffled_above_every_path": False}})
+    assert above.severity == Severity.HIGH and within.severity == Severity.MODERATE
+    assert "lowered one level" in within.technical
+    assert bias.check_ml_cv_leakage(base).severity == Severity.HIGH  # no CPCV: thresholds alone

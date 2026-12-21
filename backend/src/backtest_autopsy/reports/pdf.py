@@ -321,6 +321,11 @@ def _ml_sections(st: list[Any], result: dict[str, Any], findings: list[dict[str,
             st.append(_table([["Scheme", "Out-of-fold rank IC", "Folds"]] + [[name, num(sc[key]["rank_ic"], 3), sc[key]["folds"]] for key, name in
                               (("shuffled", "Shuffled k-fold"), ("contiguous", "Contiguous k-fold"), ("purged", "Purged + embargoed k-fold"))]
                              + [["Inflation (shuffled − purged)", num(p.get("inflation"), 3), ""]], [70 * mm, 45 * mm, 25 * mm]))
+            cp = p.get("cpcv") or {}
+            if cp.get("available"):
+                st.append(Paragraph(f"CPCV: {cp['n_splits']} purged splits ({cp['n_groups']} groups, {cp['n_test_groups']} tested at a time) assembled into {cp['n_paths']} backtest paths. "
+                                    f"Path rank IC: {', '.join(num(v, 3) for v in cp['path_rank_ic'])} (mean {num(cp['mean'], 3)}). "
+                                    + ("Shuffled k-fold beats every honest path." if cp.get("shuffled_above_every_path") else "Shuffled k-fold stays within the range of honest paths."), SMALL))
         st.append(Paragraph("The probe fits a transparent baseline, not the user's model. It measures how much random-split validation would overstate skill on this data.", SMALL))
         if cv.get("sampling"):
             st.append(Paragraph(_esc(cv["sampling"]), SMALL))

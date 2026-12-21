@@ -27,7 +27,8 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Variant-grid upload (trial matrix from external backtesters) for trade and return audits.
 - [x] Label-based ML-signal workflow: held-out skill with overlap-adjusted significance, train/test decay, purged-CV leakage probe, feature screen.
 - [x] Cross-sectional ML panels (many assets per date): per-date IC, Newey-West inference, quintile spread, date-blocked purged probe.
-- [ ] CPCV path distributions for ML signals.
+- [x] CPCV path distributions for the ML leakage probe.
+- [ ] Rebalanced, ranking-based portfolio audits (for example top-N by momentum, monthly).
 - [x] Multi-asset portfolio audits (up to 50 symbols, equal-capital sleeves) with survivorship evidence from where each history ends.
 - [x] Delisting returns (optional column on the last bar) applied to open positions; survivorship check uses them.
 - [x] Point-in-time index membership files: leaver-vs-stayer coverage and universe look-ahead for portfolio and ML-panel audits.

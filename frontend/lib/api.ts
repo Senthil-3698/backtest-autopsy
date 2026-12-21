@@ -142,6 +142,8 @@ export interface CvProbe {
   score?: string;
   sampling?: string;
   inflation?: number | null;
+  cpcv?: { available: boolean; reason?: string; n_groups?: number; n_test_groups?: number; n_splits?: number; n_paths?: number; path_coverage?: number;
+    path_rank_ic?: (number | null)[]; mean?: number; min?: number; max?: number; share_at_or_below_zero?: number; shuffled_above_every_path?: boolean; shuffled_minus_best_path?: number };
   schemes?: Record<"shuffled" | "contiguous" | "purged", { rank_ic: number | null; fold_rank_ic: number[]; folds: number }>;
   excluding_flagged?: CvProbe & { excluded?: string[] };
 }

@@ -57,6 +57,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
   stayers; universe look-ahead counts trades or rows outside membership; ML panels also show IC on
   members only. Upload endpoint, wizard step, audit card, PDF block; the multi-asset sample ships
   with a synthetic membership file (4 missing leavers, one stock traded before it joined).
+- **CPCV for the ML leakage probe (engine 0.7.0)**: 15 purged splits assembled into 5 backtest
+  paths for the k-NN baseline (single series and panels); the leakage rating is lowered one level
+  when shuffled CV does not beat every honest path. Shown in the Signal Laboratory and PDF.
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
@@ -64,7 +67,7 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 132 passed |
+| `pytest quantitative_engine/tests` | 135 passed |
 | `mypy --strict` on `quantitative_engine` (pandas-stubs) | no issues |
 | `pytest backend/tests` (SQLite) | 32 passed |
 | `pytest backend/tests` (PostgreSQL 16) | 32 passed |
@@ -98,8 +101,8 @@ ml-factor-panel Strong Evidence (composite 90: mean test IC 0.051, Newey-West t 
 - Portfolio audits use equal-capital sleeves only: no rebalancing and no cross-sectional ranking
   strategies. Delisting returns are applied only when the file supplies them.
 - Severity thresholds are documented judgement calls calibrated on synthetic data only.
-- ML-signal audits cannot verify that features were available at their row's date. CPCV is not yet
-  used. Panel probes above 20,000 rows run on a subset of symbols; the panel universe may itself
+- ML-signal audits cannot verify that features were available at their row's date. CPCV is used only
+  for the baseline probe (the user's model cannot be retrained). Panel probes above 20,000 rows run on a subset of symbols; the panel universe may itself
   carry survivorship bias unless a membership file is attached.
 - The CV leakage probe uses a k-NN baseline; its thresholds (0.02 / 0.05 / 0.10 inflation) are
   calibrated on synthetic data only.

@@ -113,6 +113,8 @@ union of holding intervals / total span (`exposure_fraction`).
 - CV probe: 20-NN regression, out-of-fold rank IC under shuffled, contiguous and purged +
   embargoed k-fold; inflation = IC_shuffled − IC_purged; repeated without features with
   |ρ(feature, label)| ≥ 0.8 (`cv_leakage_probe`, `feature_screen`).
+- CPCV: N = 6 groups, 2 test groups, 15 splits, φ = 5 paths; rating lowered one level when
+  IC_shuffled ≤ max path IC (`cpcv_paths`).
 
 ## ML panels — `ml_panel.py`
 

@@ -169,6 +169,16 @@ function ProbeTable({ p, label }: { p: CvProbe; label: string }) {
         rows={[["Shuffled k-fold", num(sc.shuffled.rank_ic, 3), int(sc.shuffled.folds)], ["Contiguous k-fold", num(sc.contiguous.rank_ic, 3), int(sc.contiguous.folds)],
           ["Purged + embargoed k-fold", num(sc.purged.rank_ic, 3), int(sc.purged.folds)],
           [<span key="i" className="font-semibold">Inflation (shuffled − purged)</span>, <span key="v" className="font-semibold">{num(p.inflation, 3)}</span>, ""]]} />
+      {p.cpcv?.available && (
+        <div className="mt-2 text-[12px]">
+          <span className="text-muted">CPCV, {p.cpcv.n_splits} purged splits assembled into {p.cpcv.n_paths} backtest paths. Path rank IC: </span>
+          <span className="num">{(p.cpcv.path_rank_ic ?? []).map((v) => num(v, 3)).join(" · ")}</span>
+          <span className="text-muted"> (mean {num(p.cpcv.mean, 3)}). </span>
+          <span className={p.cpcv.shuffled_above_every_path ? "text-critical" : "text-ok"}>
+            {p.cpcv.shuffled_above_every_path ? "Shuffled k-fold beats every honest path." : "Shuffled k-fold stays within the range of honest paths."}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

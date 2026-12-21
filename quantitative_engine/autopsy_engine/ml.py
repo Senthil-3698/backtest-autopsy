@@ -220,6 +220,53 @@ def _rows_for(date_split: tuple[np.ndarray, np.ndarray], codes: np.ndarray) -> t
     return np.flatnonzero(np.isin(codes, train_d)), np.flatnonzero(np.isin(codes, test_d))
 
 
+CPCV_GROUPS = 6
+CPCV_TEST_GROUPS = 2  # C(6, 2) = 15 splits -> 15 * 2 / 6 = 5 complete backtest paths
+
+
+def cpcv_paths(X: np.ndarray, y: np.ndarray, units: int, codes: np.ndarray | None, max_span: int, embargo: int) -> dict[str, Any]:
+    """Combinatorial purged cross-validation of the k-NN baseline (López de Prado 2018, ch. 12).
+
+    The ``units`` (rows, or dates for a panel) are cut into N = 6 contiguous groups; every choice of
+    2 test groups is one split (15 splits), purged and embargoed around each test group. Each group
+    is tested in 5 splits; its j-th test goes to path j, so the out-of-fold predictions assemble into
+    φ = 2 · 15 / 6 = 5 complete backtest paths, each covering every row exactly once. Each path is
+    scored like the probe (pooled rank IC, or mean per-date rank IC for a panel)."""
+    from math import comb
+
+    n_g, k_g = CPCV_GROUPS, CPCV_TEST_GROUPS
+    if units < 2 * n_g:
+        return {"available": False, "reason": f"Fewer than {2 * n_g} {'dates' if codes is not None else 'rows'} for {n_g} CPCV groups."}
+    n_paths = k_g * comb(n_g, k_g) // n_g
+    unit_group = np.empty(units, dtype=np.int64)
+    for g, part in enumerate(np.array_split(np.arange(units), n_g)):
+        unit_group[part] = g
+    row_unit = np.arange(y.size) if codes is None else codes
+    row_group = unit_group[row_unit]
+    preds = np.full((n_paths, y.size), np.nan)
+    seen = [0] * n_g
+    n_splits = 0
+    for train_u, _, combo in overfitting.cpcv_splits(units, n_g, k_g, label_span=max_span, embargo=embargo):
+        train = np.flatnonzero(np.isin(row_unit, train_u)) if codes is not None else train_u
+        if train.size < KNN_K + 10:
+            return {"available": False, "reason": "Too few training rows left after purging for a CPCV split."}
+        test = np.flatnonzero(np.isin(row_group, combo))
+        pr = _knn_fit_predict(X, y, train, test)
+        for g in combo:
+            sel = row_group[test] == g
+            preds[seen[g], test[sel]] = pr[sel]
+            seen[g] += 1
+        n_splits += 1
+    coverage = float(np.isfinite(preds).mean(axis=1).min())  # 1.0: every path predicts every row once
+    ics = [_score(preds[p], y, codes) for p in range(n_paths)]
+    vals = np.array([v for v in ics if v is not None], dtype=float)
+    if vals.size == 0:
+        return {"available": False, "reason": "Rank IC undefined on every CPCV path."}
+    return {"available": True, "n_groups": n_g, "n_test_groups": k_g, "n_splits": n_splits, "n_paths": n_paths, "path_coverage": coverage,
+            "path_rank_ic": [None if v is None else float(v) for v in ics], "mean": float(vals.mean()), "min": float(vals.min()), "max": float(vals.max()),
+            "share_at_or_below_zero": float((vals <= 0).mean())}
+
+
 def cv_leakage_probe(X: np.ndarray, y: np.ndarray, max_span: int, k: int, seed: int, codes: np.ndarray | None = None) -> dict[str, Any]:
     """Out-of-fold rank IC of the same k-NN baseline under three validation schemes. The gap
     between shuffled and purged k-fold measures how much random-split validation would overstate
@@ -252,9 +299,13 @@ def cv_leakage_probe(X: np.ndarray, y: np.ndarray, max_span: int, k: int, seed: 
         purged = [_rows_for(sp, codes) for sp in overfitting.purged_kfold_splits(units, k, label_span=max_span, embargo=embargo)]
     res = {"shuffled": _oof_ic(X, target, shuffled, codes), "contiguous": _oof_ic(X, target, contiguous, codes), "purged": _oof_ic(X, target, purged, codes)}
     a, c = res["shuffled"]["rank_ic"], res["purged"]["rank_ic"]
+    cp = cpcv_paths(X, target, units, codes, max_span, embargo)
+    if cp.get("available") and a is not None:
+        cp["shuffled_above_every_path"] = bool(a > cp["max"])
+        cp["shuffled_minus_best_path"] = float(a - cp["max"])
     out: dict[str, Any] = {"available": True, "k": k, "label_span": int(max_span), "embargo": embargo, "baseline": f"{KNN_K}-nearest-neighbour regression on standardised features",
                            "n_features": int(X.shape[1]), "n": int(n), "schemes": res, "unit": "rows" if codes is None else "dates",
-                           "inflation": (a - c) if a is not None and c is not None else None}
+                           "inflation": (a - c) if a is not None and c is not None else None, "cpcv": cp}
     if codes is not None:
         out["n_dates"] = units
         out["score"] = "mean per-date rank IC of out-of-fold predictions; label demeaned within each date"
