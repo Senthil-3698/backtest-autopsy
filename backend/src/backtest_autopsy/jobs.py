@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
-from autopsy_engine import ingestion, validation
+from autopsy_engine import ingestion, trials, validation
 from autopsy_engine.autopsy import run_returns_audit, run_strategy_audit, run_trade_audit
 from autopsy_engine.schemas import AnalysisConfig
 
@@ -17,6 +17,10 @@ from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, utcnow
 from backtest_autopsy.storage import Storage
 
 log = logging.getLogger("backtest_autopsy.jobs")
+
+
+class JobInputError(RuntimeError):
+    """A problem with the user's inputs, safe to show to the user."""
 
 
 class JobRunner:
@@ -46,9 +50,13 @@ class JobRunner:
                 ds = s.get(Dataset, a.dataset_id)
                 bench_ds = s.get(Dataset, a.benchmark_dataset_id) if a.benchmark_dataset_id else None
                 if ds is None or not ds.storage_path:
-                    raise RuntimeError("Dataset file is no longer available (deleted or expired).")
+                    raise JobInputError("Dataset file is no longer available (deleted or expired).")
                 key, sha, kind = ds.storage_path, ds.sha256, req.get("kind") or ds.kind
                 bench_key = bench_ds.storage_path if bench_ds and bench_ds.storage_path else None
+                trial_ds = s.get(Dataset, req["trial_dataset_id"]) if req.get("trial_dataset_id") else None
+                if req.get("trial_dataset_id") and (trial_ds is None or not trial_ds.storage_path):
+                    raise JobInputError("The attached trial grid is no longer available (deleted or expired).")
+                trial_key = trial_ds.storage_path if trial_ds else None
             self._stage(analysis_id, "reading file", 0.1)
             raw = self.storage.get(key)
             cfg = AnalysisConfig.model_validate(req.get("config") or {})
@@ -59,11 +67,15 @@ class JobRunner:
                 b_ing = ingestion.ingest(self.storage.get(bench_key), "returns")
                 bdf, _ = validation.validate_returns(b_ing.frame, {**b_ing.mapping, **(req.get("benchmark_mapping") or {})})
                 bench = bdf["return"]
+            grid = None
+            if trial_key:
+                self._stage(analysis_id, "validating trial grid", 0.2)
+                grid = trials.parse_trial_matrix(self.storage.get(trial_key))
             self._stage(analysis_id, "validating data", 0.25)
             if kind == "trades":
                 clean, rep = validation.validate_trades(ing.frame, mapping)
                 self._stage(analysis_id, "running trade audit", 0.45)
-                out = run_trade_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench)
+                out = run_trade_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench, grid=grid)
             elif kind == "ohlcv":
                 clean, rep = validation.validate_ohlcv(ing.frame, mapping)
                 self._stage(analysis_id, "simulating strategy and parameter grid", 0.45)
@@ -73,7 +85,7 @@ class JobRunner:
                 if bench is not None:
                     clean = clean.assign(benchmark=bench.reindex(clean.index))
                 self._stage(analysis_id, "running return-series audit", 0.45)
-                out = run_returns_audit(clean, rep.to_dict(), cfg, sha)
+                out = run_returns_audit(clean, rep.to_dict(), cfg, sha, grid=grid)
             out["meta"]["analysis_id"] = analysis_id
             out["meta"]["column_mapping"] = mapping
             out["meta"]["dataset_name"] = req.get("dataset_name")
@@ -96,7 +108,7 @@ class JobRunner:
                 a.data_quality_score = out["data_quality"].get("score")
                 s.add(AuditLog(owner_hash=a.owner_hash, action="analysis_completed", object_id=analysis_id))
                 s.commit()
-        except (ValueError, ingestion.IngestionError, validation.ValidationError) as exc:
+        except (JobInputError, ValueError, ingestion.IngestionError, validation.ValidationError) as exc:
             self._fail(analysis_id, str(exc))
         except Exception as exc:  # noqa: BLE001 - recorded, never swallowed
             log.error("analysis %s failed: %s", analysis_id, traceback.format_exc())

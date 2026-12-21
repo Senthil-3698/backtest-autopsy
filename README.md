@@ -20,7 +20,11 @@ and its outcome labels describe the quality of the supplied evidence, not future
 |---|---|---|
 | A. Trade history audit | Trade-level CSV (flexible column mapping) | P&L reconciliation, trade statistics, realised equity, cost re-pricing, concentration, claimed-metric check |
 | B. Strategy audit | OHLCV CSV + one of 8 built-in strategies | Full re-simulation (signal at close *t*, fill at open *t+1*), cost grid, break-even cost, parameter grid, walk-forward, PBO, DSR |
-| C. Returns / research audit | Periodic return series, optional benchmark, optional trial matrix | Risk, tails, bootstrap CIs, PSR/DSR, PBO when trial returns exist, regime and subperiod analysis |
+| C. Returns / research audit | Periodic return series, optional benchmark | Risk, tails, bootstrap CIs, PSR/DSR, regime and subperiod analysis |
+
+Trade and return audits also accept a **variant grid** exported from any backtester (the returns
+of every parameter set tried). It enables PBO (CSCV), a measured Deflated Sharpe Ratio and a check
+of how the audited variant was selected. Completed audits can be **compared side by side**.
 
 Analytics include CAGR, Sharpe, Sortino, Calmar, drawdown episodes, historical / Gaussian /
 Cornish–Fisher VaR and ES, Jarque–Bera, rolling volatility and Sharpe, beta / alpha / information
@@ -72,7 +76,7 @@ docker compose up --build                                 # UI on http://127.0.0
 ## Test
 
 ```bash
-pytest quantitative_engine/tests backend/tests            # 77 tests
+pytest quantitative_engine/tests backend/tests            # 89 tests
 cd frontend && npx tsc --noEmit && npm run build
 node tests/e2e/smoke.mjs                                  # needs API on :8000, UI on :3000, Playwright installed
 ```

@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from autopsy_engine import ENGINE_VERSION, ingestion, validation
+from autopsy_engine import ENGINE_VERSION, ingestion, trials, validation
 from autopsy_engine.fingerprint import sha256_bytes
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.schemas import AnalysisConfig
@@ -33,6 +33,7 @@ from backtest_autopsy.config import Settings, get_settings
 from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ShareLink, new_id, utcnow
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
+from backtest_autopsy.compare import compare as build_comparison
 from backtest_autopsy.storage import Storage, StorageError, make_storage
 from backtest_autopsy.security import SECURITY_HEADERS, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, safe_display_name
 
@@ -244,6 +245,29 @@ def list_datasets(owner_h: str = Depends(owner)) -> list[dict[str, Any]]:
         return [_dataset_out(d) for d in s.scalars(select(Dataset).where(Dataset.owner_hash == owner_h).order_by(Dataset.created_at.desc()))]
 
 
+@app.post("/api/v1/trial-grids", status_code=201)
+async def upload_trial_grid(file: UploadFile = File(...), owner_h: str = Depends(owner)) -> dict[str, Any]:
+    """Upload the returns of every variant tried (optimisation grid) for PBO and DSR."""
+    max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
+    raw = await file.read(max_bytes + 1)
+    check_upload(file.filename, file.content_type, raw, max_bytes)
+    try:
+        tm = trials.parse_trial_matrix(raw)
+    except (validation.ValidationError, ingestion.IngestionError) as e:
+        raise HTTPException(422, str(e)) from e
+    ds_id = new_id()
+    key = f"{ds_id}.csv"
+    state.storage.put(key, raw)
+    ds = Dataset(id=ds_id, owner_hash=owner_h, display_name=safe_display_name(file.filename), kind="trials", sha256=sha256_bytes(raw), size_bytes=len(raw),
+                 n_rows=tm.report.rows_received, n_columns=int(tm.returns.shape[1]) + 1, storage_path=key,
+                 expires_at=utcnow() + timedelta(days=state.settings.retention_days))
+    with state.db.Session() as s:
+        s.add(ds)
+        s.add(AuditLog(owner_hash=owner_h, action="trial_grid_uploaded", object_id=ds_id, detail=f"{len(raw)} bytes, {tm.returns.shape[1]} variants"))
+        s.commit()
+    return {"dataset": _dataset_out(ds), "summary": tm.summary(), "report": tm.report.to_dict(), "all_variants": [str(c) for c in tm.returns.columns]}
+
+
 class ValidateRequest(BaseModel):
     kind: Literal["trades", "ohlcv", "returns"]
     mapping: dict[str, str | None] = Field(default_factory=dict)
@@ -256,8 +280,13 @@ def validate_dataset(ds_id: str, body: ValidateRequest, owner_h: str = Depends(o
         ds = _get_dataset(s, ds_id, owner_h)
         if not ds.storage_path:
             raise HTTPException(410, "The raw file has been deleted under the retention policy.")
+        if ds.kind == "trials":
+            raise HTTPException(422, "Trial grids are validated when uploaded; attach them to an audit with trial_dataset_id.")
         raw = _read(ds)
-    ing = ingestion.ingest(raw, body.kind)
+    try:
+        ing = ingestion.ingest(raw, body.kind)
+    except ingestion.IngestionError as e:
+        raise HTTPException(422, str(e)) from e
     mapping = {**ing.mapping, **body.mapping}
     for k, v in mapping.items():
         if v is not None and v not in ing.frame.columns:
@@ -298,6 +327,7 @@ class AnalysisRequest(BaseModel):
     mapping: dict[str, str | None] = Field(default_factory=dict)
     config: AnalysisConfig = Field(default_factory=AnalysisConfig)
     benchmark_dataset_id: str | None = None
+    trial_dataset_id: str | None = None
     percent: bool | None = None
 
 
@@ -311,10 +341,20 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Anal
         raise HTTPException(422, "pbo_blocks must be even.")
     with state.db.Session() as s:
         ds = _get_dataset(s, body.dataset_id, owner_h)
+        if ds.kind == "trials":
+            raise HTTPException(422, "A trial grid cannot be audited on its own; attach it to a trade or returns audit with trial_dataset_id.")
         if not ds.storage_path:
             raise HTTPException(410, "The raw file has been deleted under the retention policy.")
         if body.benchmark_dataset_id:
             _get_dataset(s, body.benchmark_dataset_id, owner_h)
+        if body.trial_dataset_id:
+            if body.kind == "ohlcv":
+                raise HTTPException(422, "OHLCV audits build their own variant grid; a trial grid applies to trade and return audits.")
+            tds = _get_dataset(s, body.trial_dataset_id, owner_h)
+            if tds.kind != "trials":
+                raise HTTPException(422, "trial_dataset_id must refer to an uploaded trial grid.")
+            if not tds.storage_path:
+                raise HTTPException(410, "The trial grid file has been deleted under the retention policy.")
         active = s.scalar(select(func.count()).select_from(Analysis).where(Analysis.owner_hash == owner_h, Analysis.status.in_(["queued", "running"])))
         if active and active >= state.settings.max_jobs_per_owner:
             raise HTTPException(429, "You already have analyses running. Wait for them to finish.")
@@ -366,6 +406,24 @@ def _pdf_response(a: Analysis) -> Response:
     pdf = render_pdf(a.result, a.name)
     fname = f"backtest-autopsy-{a.id[:8]}.pdf"
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+@app.get("/api/v1/compare")
+def compare_analyses(ids: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
+    """Compare 2 to 4 of the caller's completed audits. ``ids`` is comma-separated."""
+    wanted = list(dict.fromkeys(i.strip() for i in ids.split(",") if i.strip()))
+    if not 2 <= len(wanted) <= 4:
+        raise HTTPException(422, "Choose between two and four audits to compare.")
+    items = []
+    with state.db.Session() as s:
+        for i in wanted:
+            a = s.get(Analysis, i)
+            if a is None or a.owner_hash != owner_h:
+                raise HTTPException(404, "Analysis not found.")
+            if a.status != "completed" or not a.result_text:
+                raise HTTPException(409, f"Audit '{a.name}' has not completed.")
+            items.append((a, a.result))
+    return build_comparison(items)
 
 
 @app.get("/api/v1/analyses/{a_id}/report.pdf")

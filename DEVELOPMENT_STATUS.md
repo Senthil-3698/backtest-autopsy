@@ -22,6 +22,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
 - **Ops**: API and frontend Dockerfiles, compose with PostgreSQL 16, GitHub Actions CI
   (Python 3.11–3.13, API on PostgreSQL, frontend typecheck and build, Playwright smoke, Docker
   compose end-to-end, dependency audit).
+- **Variant grids and comparison (engine 0.2.0)**: upload the returns of every variant tried in an
+  external backtester for PBO, a measured DSR and a selection check on trade and return audits;
+  side-by-side comparison of 2 to 4 audits (`/compare`).
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
@@ -29,9 +32,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 55 passed |
-| `pytest backend/tests` (SQLite) | 22 passed |
-| `pytest backend/tests` (PostgreSQL 16) | 22 passed |
+| `pytest quantitative_engine/tests` | 64 passed |
+| `pytest backend/tests` (SQLite) | 25 passed |
+| `pytest backend/tests` (PostgreSQL 16) | 25 passed |
 | Docker: both images build; compose stack on PostgreSQL passes the E2E journey; data survives API restart | pass |
 | `pip-audit` (runtime deps) and `npm audit` | no known vulnerabilities |
 | `npx tsc --noEmit` (frontend) | pass |

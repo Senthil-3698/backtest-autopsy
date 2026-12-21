@@ -230,3 +230,75 @@ def test_migration_matches_models(db_url):
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
     db.engine.dispose()
     assert diff == []
+
+
+def _grid_and_returns():
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(5)
+    idx = pd.bdate_range("2019-01-01", periods=400)
+    g = pd.DataFrame({f"p{i}": rng.normal(0.0002, 0.01, 400) for i in range(12)}, index=idx)
+    best = g.columns[int(np.argmax(g.mean() / g.std()))]
+    grid = g.reset_index().rename(columns={"index": "date"}).to_csv(index=False).encode()
+    rets = pd.DataFrame({"date": idx.strftime("%Y-%m-%d"), "return": g[best].to_numpy()}).to_csv(index=False).encode()
+    return grid, rets, best
+
+
+def test_trial_grid_upload_and_audit(client):
+    grid, rets, best = _grid_and_returns()
+    up = client.post("/api/v1/trial-grids", files={"file": ("grid.csv", grid, "text/csv")})
+    assert up.status_code == 201, up.text
+    body = up.json()
+    assert body["dataset"]["kind"] == "trials" and body["summary"]["n_variants"] == 12
+    g_id = body["dataset"]["id"]
+    r_id = client.post("/api/v1/datasets", files={"file": ("r.csv", rets, "text/csv")}).json()["dataset"]["id"]
+    # a grid cannot be validated or audited on its own, nor attached to an OHLCV audit
+    assert client.post(f"/api/v1/datasets/{g_id}/validate", json={"kind": "returns"}).status_code == 422
+    assert client.post("/api/v1/analyses", json={"dataset_id": g_id, "kind": "returns"}).status_code == 422
+    # a normal dataset cannot pose as a grid
+    assert client.post("/api/v1/analyses", json={"dataset_id": r_id, "kind": "returns", "trial_dataset_id": r_id}).status_code == 422
+    a = client.post("/api/v1/analyses", json={"dataset_id": r_id, "kind": "returns", "trial_dataset_id": g_id, "config": {"selected_trial": best}})
+    assert a.status_code == 202, a.text
+    res = wait(client, a.json()["id"])
+    assert res["status"] == "completed", res.get("error")
+    ov = res["result"]["overfitting"]
+    assert ov["pbo"] is not None and ov["trial_grid"]["selected"]["found"]
+    ids = {f["check_id"] for f in res["result"]["findings"]}
+    assert "grid_selection" in ids
+    assert client.get(f"/api/v1/analyses/{a.json()['id']}/report.pdf").status_code == 200
+
+
+def test_trial_grid_owner_scoped_and_rejects_bad_files(client):
+    grid, _, _ = _grid_and_returns()
+    g_id = client.post("/api/v1/trial-grids", files={"file": ("grid.csv", grid, "text/csv")}).json()["dataset"]["id"]
+    r = client.post("/api/v1/trial-grids", files={"file": ("bad.csv", b"date,a\n2020-01-01,1\n", "text/csv")})
+    assert r.status_code == 422
+    client.cookies.clear()
+    r_id = client.post("/api/v1/datasets", files={"file": ("t.csv", TRADES, "text/csv")}).json()["dataset"]["id"]
+    resp = client.post("/api/v1/analyses", json={"dataset_id": r_id, "kind": "trades", "trial_dataset_id": g_id})
+    assert resp.status_code == 404  # another owner's grid is invisible
+
+
+def test_compare_audits(client):
+    ids = []
+    for sid in ("robust-trend", "overfit-random-walk"):
+        r = client.post(f"/api/v1/samples/{sid}/run")
+        assert r.status_code == 202, r.text
+        ids.append(r.json()["id"])
+    results = [wait(client, i, timeout=120) for i in ids]
+    assert all(x["status"] == "completed" for x in results)
+    cmp = client.get("/api/v1/compare", params={"ids": ",".join(ids)}).json()
+    a, b = cmp["analyses"]
+    # numbers are copied verbatim from each audit, never recomputed
+    assert a["metrics"]["sharpe"] == results[0]["result"]["performance"]["timeseries"]["sharpe"]
+    assert b["composite"] == results[1]["result"]["scores"]["composite"]
+    assert a["outcome_label"] == "Strong Evidence" and b["outcome_label"] == "High Integrity Concerns"
+    assert abs(a["growth"][0]["v"] - 1.0) < 1e-12
+    assert any("different datasets" in n for n in cmp["notes"]) and any("SYNTHETIC" in n for n in cmp["notes"])
+    pbo_row = next(c for c in cmp["checks"] if c["check_id"] == "pbo")
+    assert set(pbo_row["severity"]) == set(ids)
+    # validation and owner scoping
+    assert client.get("/api/v1/compare", params={"ids": ids[0]}).status_code == 422
+    client.cookies.clear()
+    assert client.get("/api/v1/compare", params={"ids": ",".join(ids)}).status_code == 404

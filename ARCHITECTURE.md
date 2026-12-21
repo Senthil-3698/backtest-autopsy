@@ -34,6 +34,7 @@ frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autop
 | `overfitting.py` | PSR, DSR, MinTRL, PBO (CSCV), purged k-fold, CPCV |
 | `robustness.py` | Stationary bootstrap, Monte Carlo, perturbation, subperiods, regimes, walk-forward, parameter stability |
 | `bias.py` | About 25 check functions, each returning a `Finding` |
+| `trials.py` | Uploaded variant grids: parsing, validation, PBO/DSR inputs, selection diagnostics |
 | `scoring.py` | Dimension scores, coverage, composite and outcome label |
 | `autopsy.py` | The three workflow pipelines and `run_pipeline` |
 | `synthetic.py` | Five labelled synthetic sample datasets with their configs |
@@ -50,6 +51,7 @@ frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autop
 | `security.py` | Owner cookie, upload checks, rate limiter, security headers |
 | `jobs.py` | `ThreadPoolExecutor` job runner with stage progress; retention purge |
 | `api.py` | Routes (see `documentation/API_DOCUMENTATION.md`), lifespan, middleware |
+| `compare.py` | Side-by-side comparison built from stored results (no recomputation) |
 | `reports/pdf.py` | ReportLab + Matplotlib 16-section PDF |
 
 ## Data flow for one audit

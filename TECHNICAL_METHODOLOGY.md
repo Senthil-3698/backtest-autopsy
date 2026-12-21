@@ -1,7 +1,8 @@
 # TECHNICAL_METHODOLOGY.md — Backtest Autopsy
 
 _Last updated: 2026-12-21 · Status: implemented in `quantitative_engine/autopsy_engine` (engine 0.1.0).
-Sections 0–9 are the method; section 10 lists the exact thresholds the code applies. Formula-level
+Sections 0–9 are the method; section 10 lists the exact thresholds the code applies; section 11
+covers uploaded variant grids. Formula-level
 detail with code references is in `documentation/QUANTITATIVE_FORMULAS.md`._
 
 ## 0. Conventions
@@ -179,6 +180,27 @@ composite = coverage-weighted mean of dimension scores (rounded to 5). Outcome r
 
 The thresholds are judgement calls, documented so they can be challenged. They were calibrated
 on the five synthetic samples (whose expected labels are fixed in tests) and not on real data.
+
+## 11. Uploaded variant grids (trade and return audits)
+
+Users may upload the periodic returns of every variant they tried (wide: date + one column per
+variant; or long: date, variant, return). `trials.py` validates it: invalid and duplicate dates
+are excluded and counted, constant or empty variants are listed and excluded, and dates on which
+any variant is missing are excluded from the matrix (CSCV needs a complete T × N matrix) and
+counted. Percent input is detected once for the whole grid. Up to 2,000 variants.
+
+- **PBO** is computed by CSCV on the grid. For large grids the number of splits is capped so that
+  splits × T × N ≤ 2·10⁹ (at least 200, at most 5,000), sampled with the audit seed and disclosed.
+- **DSR** uses N = max(declared trial count, grid variants), since the grid proves at least that
+  many were tried, and the variance of per-period trial Sharpe ratios measured from the grid. It
+  is computed from the grid only when the grid's inferred sampling frequency is within ±15% of the
+  audited series'; otherwise the reason is reported and declared values (if any) are used.
+- **Selection check** (`grid_selection`): Moderate if the named audited variant is not in the grid,
+  or if it is the best variant while fewer than 50% of variants have a positive Sharpe; Low if no
+  variant correlates ≥ 0.9 with the audited returns (grid may belong to another strategy) or the
+  grid cannot be tied to the audited series at all.
+- PBO was checked against an independent from-scratch CSCV implementation on the same matrix
+  (identical result) during development.
 
 ## References
 

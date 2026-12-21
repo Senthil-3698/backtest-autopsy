@@ -67,6 +67,45 @@ await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ time
 await page.getByRole("heading", { name: "Claimed vs recalculated" }).waitFor();
 await shot("06-upload-result");
 
+step("returns audit with an uploaded variant grid");
+{
+  // deterministic synthetic grid: 8 variants of noise with a small drift (labelled synthetic in the file name)
+  let seed = 7; // mulberry32: exact 32-bit integer arithmetic
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5; };
+  const days = [];
+  for (let d = new Date(Date.UTC(2021, 0, 4)); days.length < 300; d = new Date(d.getTime() + 864e5)) if (d.getUTCDay() % 6 !== 0) days.push(d.toISOString().slice(0, 10));
+  const grid = days.map(() => Array.from({ length: 8 }, () => 0.0003 + rnd() * 0.02));
+  fs.writeFileSync("/tmp/e2e_synthetic_grid.csv", ["date," + Array.from({ length: 8 }, (_, j) => `lookback=${10 * (j + 1)}`).join(","), ...days.map((d, i) => d + "," + grid[i].map((x) => x.toFixed(6)).join(","))].join("\n"));
+  fs.writeFileSync("/tmp/e2e_synthetic_returns.csv", ["date,return", ...days.map((d, i) => `${d},${grid[i][2].toFixed(6)}`)].join("\n"));
+}
+await page.goto(`${BASE}/autopsy/new`);
+await page.getByRole("radio", { name: /Return/ }).click();
+await page.locator('input[type="file"]').first().setInputFiles("/tmp/e2e_synthetic_returns.csv");
+await page.getByRole("button", { name: "Validate data" }).click();
+await page.getByRole("heading", { name: "Data-quality report" }).waitFor();
+await page.getByLabel("Trial grid CSV").setInputFiles("/tmp/e2e_synthetic_grid.csv");
+await page.getByText("Usable variants").waitFor();
+await page.locator("label", { hasText: "Which variant is the strategy being audited?" }).locator("select").selectOption("lookback=30");
+await shot("06b-grid-configure");
+await page.getByRole("button", { name: "Run autopsy" }).click();
+await page.waitForURL(/\/audits\//);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
+await page.getByRole("tab", { name: "Robustness Laboratory" }).click();
+await page.getByText("Uploaded variant grid").waitFor();
+await page.getByText("Probability of Backtest Overfitting").waitFor();
+await shot("06c-grid-result");
+
+step("compare audits");
+await page.goto(`${BASE}/audits`);
+const boxes = page.getByRole("checkbox", { name: /Select .* for comparison/ });
+await boxes.nth(0).check();
+await boxes.nth(1).check();
+await page.getByRole("link", { name: /Compare \(2\)/ }).click();
+await page.waitForURL(/\/compare\?ids=/);
+await page.getByRole("heading", { name: "Findings by check" }).waitFor();
+await page.getByText("Growth of 1").first().waitFor();
+await shot("06d-compare");
+
 step("dashboard, reports, settings, lab redirect, docs");
 for (const p of ["/overview", "/reports", "/settings", "/docs", "/audits"]) {
   await page.goto(`${BASE}${p}`);

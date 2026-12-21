@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { AuditResult, Finding, SeverityKey } from "@/lib/api";
+import type { AuditResult, Finding, SeverityKey, TrialGridResult } from "@/lib/api";
 import { SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
 import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
 import { Card, KV, Note, OutcomeBadge, SeverityBadge, Stat, SyntheticBanner, Table } from "./ui";
@@ -214,6 +214,23 @@ function Risk({ r }: { r: R }) {
   );
 }
 
+function TrialGridInfo({ g }: { g: TrialGridResult }) {
+  const sel = g.selected;
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <div className="mb-1 text-[12px] font-semibold">Uploaded variant grid</div>
+      <KV cols={1} rows={[
+        ["Variants × complete dates", `${int(g.n_variants)} × ${int(g.n_observations)}`],
+        ["Variants with positive Sharpe", pct(g.fraction_positive_sharpe, 0)],
+        ["Annualised Sharpe across variants (min / median / max)", `${num(g.trial_sharpe_annualised.min)} / ${num(g.trial_sharpe_annualised.median)} / ${num(g.trial_sharpe_annualised.max)}`],
+        ["Audited variant", sel ? (sel.found ? `${sel.name} · ${pct(sel.rank_percentile, 0)} percentile${sel.is_best ? " (best in grid)" : ""}` : `${sel.name} · not found in grid`) : "not specified"],
+        ["Closest variant to the audited returns", g.closest_variant ? `${g.closest_variant.name} (correlation ${num(g.closest_variant.correlation)})` : "—"],
+      ]} />
+      {g.dsr_reason && <Note><span className="mt-2 block">{g.dsr_reason}</span></Note>}
+    </div>
+  );
+}
+
 function Robustness({ r }: { r: R }) {
   const rb = r.robustness ?? {};
   const c = r.costs;
@@ -259,6 +276,7 @@ function Robustness({ r }: { r: R }) {
           <KV cols={1} rows={[["Probability of Backtest Overfitting", pct(pbo.pbo, 1)], ["Variants / blocks / splits", `${String(pbo.n_variants)} / ${String(pbo.n_blocks)} / ${String(pbo.n_combinations)}`],
             ["P(OOS Sharpe < 0 | selected)", pct(pbo.prob_oos_loss, 1)], ["IS→OOS degradation slope", num(pbo.degradation_slope, 3)], ["Mean OOS rank percentile", pct(pbo.mean_oos_rank_percentile, 0)]]} />
         ) : <Note>Not assessed: {ov?.pbo_reason}</Note>}
+        {ov?.trial_grid && <TrialGridInfo g={ov.trial_grid} />}
       </Card>
       {wf && wf.available === true && (
         <Card title="Walk-forward validation" className="lg:col-span-2">

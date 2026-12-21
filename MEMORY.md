@@ -59,6 +59,9 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | Split-sample (70/30) check can never be "No issue detected" | We don't know when the strategy was designed, so it is not true OOS |
 | 2026-12-21 | Alembic for schema migrations, run at startup; pre-migration databases stamped at 0001 | Safe schema evolution on PostgreSQL; a test fails on model/migration drift |
 | 2026-12-21 | Raw uploads behind a `Storage` interface: local disk or S3-compatible (boto3, optional `s3` extra) | Free hosts have ephemeral disks; S3 API covers AWS, R2, B2, MinIO with one client |
+| 2026-12-21 | External variant grids: DSR uses N = max(declared, grid) and grid-measured variance only when sampling frequencies match within 15% | Per-period Sharpe units must match; the grid proves a lower bound on trials |
+| 2026-12-21 | Comparison is a backend function that copies stored values; only equity is rebased to growth of 1 | Keeps all financial numbers in one audited place; nothing recomputed in the browser |
+| 2026-12-21 | Comparison chart uses categorical slots 1–4 (blue, orange, aqua, yellow); light mode needs legend + table view (contrast WARN) | Validated with the dataviz validator on our panel surfaces |
 | 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
 
 ## 4. Current state
@@ -67,7 +70,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   `build/audit-platform`. Tests: engine 55 passed, API 16 passed, frontend typecheck and build
   pass, Playwright smoke passes. Merged to `main` on 2026-12-21 with the owner's approval; CI passed on GitHub.
   Production hardening (owner chose it next): migrations, PostgreSQL tests, Docker compose
-  verified end to end, S3 storage, dependency audits. Remaining: hosted S3 test, deployment. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  verified end to end, S3 storage, dependency audits. Remaining: hosted S3 test, deployment.
+  Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, Card, ErrorBox, KV, Note, Table } from "@/components/ui";
-import { api, type DatasetInfo, type Kind, type Preview, type StrategyInfo } from "@/lib/api";
+import { api, type DatasetInfo, type Kind, type Preview, type StrategyInfo, type TrialGridUpload } from "@/lib/api";
 import { int, num } from "@/lib/format";
 
 type Report = Awaited<ReturnType<typeof api.validate>>["report"];
@@ -89,6 +89,10 @@ export default function NewAutopsy() {
   const [allowShort, setAllowShort] = useState(false);
   const [fraction, setFraction] = useState("1");
   const [benchFile, setBenchFile] = useState<File | null>(null);
+  const [gridUp, setGridUp] = useState<TrialGridUpload | null>(null);
+  const [gridBusy, setGridBusy] = useState(false);
+  const [gridErr, setGridErr] = useState<string | null>(null);
+  const [selectedTrial, setSelectedTrial] = useState("");
 
   useEffect(() => {
     api.meta().then((m) => setLimits({ mb: m.max_upload_mb, rows: m.max_rows, days: m.retention_days })).catch(() => undefined);
@@ -149,6 +153,9 @@ export default function NewAutopsy() {
     setDs(null);
     setFile(null);
     setErr(null);
+    setGridUp(null);
+    setSelectedTrial("");
+    setGridErr(null);
   };
 
   const missingRequired = preview ? preview.required[kind].filter((f) => !mapping[f]) : [];
@@ -165,6 +172,7 @@ export default function NewAutopsy() {
       n_simulations: Math.round(numOrNull(sims) ?? 1000),
       seed: Math.round(numOrNull(seed) ?? 0),
       n_trials_tested: numOrNull(nTrials),
+      selected_trial: kind !== "ohlcv" && gridUp && selectedTrial ? selectedTrial : null,
       trial_sharpe_variance: numOrNull(trialVar),
       universe_includes_delisted: delisted === "unknown" ? null : delisted === "yes",
       prices_adjusted: adjusted === "unknown" ? null : adjusted === "yes",
@@ -185,9 +193,24 @@ export default function NewAutopsy() {
       };
     }
     return c;
-  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction]);
+  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction, gridUp, selectedTrial]);
 
   const gridSize = Object.values(grid).map((v) => v.split(/[,\s]+/).filter((x) => x.trim() !== "").length).filter((n) => n > 0).reduce((a, b) => a * b, 1);
+
+  const uploadGrid = async (f: File | null) => {
+    setGridUp(null);
+    setSelectedTrial("");
+    setGridErr(null);
+    if (!f) return;
+    setGridBusy(true);
+    try {
+      setGridUp(await api.uploadTrialGrid(f));
+    } catch (e) {
+      setGridErr((e as Error).message);
+    } finally {
+      setGridBusy(false);
+    }
+  };
 
   const run = async () => {
     if (!ds) return;
@@ -199,7 +222,8 @@ export default function NewAutopsy() {
         const b = await api.upload(benchFile, "returns");
         benchId = b.dataset.id;
       }
-      const a = await api.createAnalysis({ dataset_id: ds.id, kind, name: name || "Untitled audit", mapping, config, benchmark_dataset_id: benchId });
+      const a = await api.createAnalysis({ dataset_id: ds.id, kind, name: name || "Untitled audit", mapping, config, benchmark_dataset_id: benchId,
+        trial_dataset_id: kind !== "ohlcv" && gridUp ? gridUp.dataset.id : null });
       router.push(`/audits/${a.id}`);
     } catch (e) {
       setErr((e as Error).message);
@@ -359,6 +383,43 @@ export default function NewAutopsy() {
               </div>
               {kind !== "ohlcv" && <Note>Trade and return audits use the costs already recorded in your data. The cost stress test adds extra cost on top of them.</Note>}
 
+              {kind !== "ohlcv" && (
+                <div className="rounded border border-line p-3">
+                  <div className="text-[13px] font-semibold">Variant grid from your backtester (optional)</div>
+                  <p className="mt-1 text-[12px] text-muted">
+                    Upload the returns of <b className="text-ink">every</b> parameter set or variant you tried, so the audit can measure selection bias with PBO (CSCV) and the Deflated Sharpe Ratio.
+                    Layout: a date column, then one column of periodic returns per variant. A long layout (date, variant, return) also works.
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field label="Trial grid CSV" hint={gridBusy ? "Validating…" : "Up to 2,000 variants"}>
+                      <input type="file" accept=".csv,.tsv,.txt" aria-label="Trial grid CSV" disabled={gridBusy}
+                        className="block w-full text-[12px] text-muted file:mr-2 file:rounded file:border file:border-line file:bg-panel2 file:px-2 file:py-1 file:text-ink"
+                        onChange={(e) => uploadGrid(e.target.files?.[0] ?? null)} />
+                    </Field>
+                    {gridUp && (
+                      <Field label="Which variant is the strategy being audited?" hint="Used to rank it within the grid">
+                        <select className={inputCls} value={selectedTrial} onChange={(e) => setSelectedTrial(e.target.value)}>
+                          <option value="">Not specified</option>
+                          {gridUp.all_variants.map((v) => <option key={v} value={v}>{v}</option>)}
+                        </select>
+                      </Field>
+                    )}
+                  </div>
+                  {gridErr && <div className="mt-2"><ErrorBox>{gridErr}</ErrorBox></div>}
+                  {gridUp && (
+                    <div className="mt-3 text-[12px]">
+                      <KV cols={2} rows={[["Usable variants", int(gridUp.summary.n_variants)], ["Complete dates", int(gridUp.summary.n_observations)],
+                        ["Period", `${gridUp.summary.start?.slice(0, 10) ?? "—"} to ${gridUp.summary.end?.slice(0, 10) ?? "—"}`], ["Rows excluded", int(gridUp.report.rows_excluded)]]} />
+                      {Object.keys(gridUp.report.issue_counts).length > 0 && (
+                        <div className="mt-2"><Table head={["Issue", "Rows"]} align={["l", "r"]} rows={Object.entries(gridUp.report.issue_counts).map(([k, v]) => [k.replaceAll("_", " "), int(v)])} /></div>
+                      )}
+                      {Object.entries(gridUp.summary.excluded_variants).map(([v, why]) => <Note key={v}><span className="mt-1 block">• Variant “{v}” excluded: {why}</span></Note>)}
+                      {gridUp.report.assumptions.map((a) => <Note key={a}><span className="mt-1 block">• {a}</span></Note>)}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <details className="rounded border border-line p-3" open>
                 <summary className="cursor-pointer text-[13px] font-semibold">Claims to verify and research context</summary>
                 <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -367,8 +428,8 @@ export default function NewAutopsy() {
                   ))}
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="Strategy variants tried before this one" hint="Needed for the Deflated Sharpe Ratio"><input className={inputCls} inputMode="numeric" value={nTrials} onChange={(e) => setNTrials(e.target.value)} /></Field>
-                  <Field label="Variance of trial Sharpe ratios (per period)" hint="Needed with the count above"><input className={inputCls} inputMode="decimal" value={trialVar} onChange={(e) => setTrialVar(e.target.value)} /></Field>
+                  <Field label="Strategy variants tried before this one" hint={gridUp ? "The larger of this and the grid's variant count is used" : "Needed for the Deflated Sharpe Ratio"}><input className={inputCls} inputMode="numeric" value={nTrials} onChange={(e) => setNTrials(e.target.value)} /></Field>
+                  <Field label="Variance of trial Sharpe ratios (per period)" hint={gridUp ? "Measured from the grid when its frequency matches" : "Needed with the count above"}><input className={inputCls} inputMode="decimal" value={trialVar} onChange={(e) => setTrialVar(e.target.value)} /></Field>
                   <Field label="Universe includes delisted assets?"><select className={inputCls} value={delisted} onChange={(e) => setDelisted(e.target.value as Tri)}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
                   <Field label="Prices adjusted for splits/dividends?"><select className={inputCls} value={adjusted} onChange={(e) => setAdjusted(e.target.value as Tri)}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
                 </div>

@@ -303,3 +303,32 @@ export function MonthlyReturns({ data }: { data: { year: number; month: number; 
     </figure>
   );
 }
+
+/** Categorical slots in fixed order (validated: dark passes all checks; light needs the legend and table view). */
+export const SERIES = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
+
+export function GrowthCompareChart({ series, caption }: { series: { name: string; points: Point[] }[]; caption: string }) {
+  const data = useMemo(() => {
+    const m = new Map<string, Record<string, number | string | null>>();
+    series.forEach((s, i) => {
+      for (const p of s.points) m.set(p.t, { ...(m.get(p.t) ?? { t: p.t }), [`s${i}`]: p.v });
+    });
+    return [...m.values()].sort((x, y) => (String(x.t) < String(y.t) ? -1 : 1)) as ({ t: string } & Record<string, number | null>)[];
+  }, [series]);
+  return (
+    <ChartFrame title="Growth of 1" caption={caption}
+      table={{ head: ["Date", ...series.map((s) => s.name)], rows: data.map((d) => [d.t.slice(0, 10), ...series.map((_, i) => (d[`s${i}`] == null ? "—" : num(d[`s${i}`] as number, 3)))]) }}>
+      <LineChart data={data} margin={{ top: 4, right: 8, bottom: 16, left: 8 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="t" ticks={yearTicks(data)} tickFormatter={yearTick} minTickGap={16} label={{ value: "Date", position: "insideBottom", offset: -10 }} />
+        <YAxis domain={["auto", "auto"]} tickFormatter={(v) => num(v, 2)} width={56} label={{ value: "Growth of 1", angle: -90, position: "insideLeft" }} />
+        <Tooltip {...tipStyle} formatter={(v) => num(v as number, 3)} labelFormatter={(l) => String(l).slice(0, 10)} />
+        <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} verticalAlign="top" height={24} />
+        <ReferenceLine y={1} stroke={CTX} strokeDasharray="3 3" />
+        {series.map((s, i) => (
+          <Line key={i} type="linear" dataKey={`s${i}`} name={s.name} stroke={SERIES[i]} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
+        ))}
+      </LineChart>
+    </ChartFrame>
+  );
+}

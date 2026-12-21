@@ -66,6 +66,14 @@ union of holding intervals / total span (`exposure_fraction`).
   sampled with the seed when $\binom{S}{S/2}$ is larger (`pbo_cscv`).
 - **Purged k-fold** with label span and embargo; **CPCV** splits (`purged_kfold_splits`, `cpcv_splits`).
 
+## Uploaded trial grids — `trials.py`
+
+- Per-period trial Sharpe $\widehat{SR}_k = \bar r_k / s_k$ (ddof = 1), the units DSR's
+  $V[\widehat{SR}_k]$ requires (`trial_sharpes`, hand-checked in tests).
+- Annualised trial Sharpe shown for context only: $\widehat{SR}_k\sqrt{P_{grid}}$.
+- Rank of the audited variant = share of variants with a lower full-sample Sharpe.
+- Closest variant = maximum Pearson correlation with the audited returns on common dates.
+
 ## Robustness — `robustness.py`
 
 - **Stationary bootstrap** (Politis & Romano 1994): blocks with geometric length of mean $b$,

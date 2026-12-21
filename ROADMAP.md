@@ -23,9 +23,10 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 ## Later (Phase 5: depth)
 
 - [ ] Optional accounts (email magic link) so audits follow the user across devices.
-- [ ] Optimisation-grid upload for Workflow C (trial matrix from external backtesters) in the UI.
+- [x] Variant-grid upload (trial matrix from external backtesters) for trade and return audits.
 - [ ] Label-based ML workflow using the existing purged k-fold and CPCV splitters.
 - [ ] Multi-asset portfolio audits; survivorship checks against a delisting list.
-- [ ] Strategy comparison view (two audits side by side).
+- [x] Audit comparison view (2 to 4 audits side by side).
+- [ ] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
 - [ ] Shared queue (Redis/RQ) for multi-instance scaling.
 - [ ] Calibrate severity thresholds against a library of documented real-world backtest failures.

@@ -186,7 +186,7 @@ def _equity_metrics_builder(trades: pd.DataFrame, capital: float, ppy: float, rf
 
 
 def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
-                    bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None) -> dict[str, Any]:
+                    bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None, grid: Any | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {"meta": _meta("trade_audit", cfg, fingerprint, "recalculated_from_trades"), "data_quality": dq}
     findings: list[Finding] = [bias.check_data_quality(dq)]
     if len(trades) == 0:
@@ -223,11 +223,13 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
     mc = robustness.monte_carlo_trades(trades["net_pnl"].to_numpy(), capital, cfg.n_simulations, cfg.seed)
     pert = robustness.price_perturbation_trades(trades, 5.0, min(cfg.n_simulations, 1000), cfg.seed + 1)
     result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {"monte_carlo": mc, "price_perturbation": pert}
+    go = _grid_overfitting(returns, ppy, cfg, grid)
     dsr = None
-    if cfg.n_trials_tested and cfg.trial_sharpe_variance is not None:
-        dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), cfg.n_trials_tested, cfg.trial_sharpe_variance)
-    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": None,
-                             "pbo_reason": "PBO requires the return series of every variant tested; a single trade list cannot provide it."}
+    if go["n_trials"] and go["var_sr"] is not None:
+        dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), go["n_trials"], go["var_sr"])
+    pbo_reason = go["pbo_reason"] if grid is not None else "PBO requires the return series of every variant tested; upload a trial grid exported from your backtester."
+    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": go["pbo"],
+                             "pbo_reason": None if go["pbo"] else pbo_reason, "trial_grid": go["grid"]}
     recalc = {"total_return": perf_ts["total_return"], "cagr": perf_ts["cagr"], "sharpe": perf_ts["sharpe"], "sortino": perf_ts["sortino"],
               "max_drawdown": perf_ts["max_drawdown"], "win_rate": tstats["win_rate"], "profit_factor": tstats["profit_factor"], "n_trades": tstats["n_trades"]}
     cf, rows = bias.check_claims(cfg.claimed, recalc)
@@ -236,7 +238,7 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         cf,
         bias.check_sample_size(len(returns), tstats["n_trades"], common["psr"], common["min_trl"]),
         bias.check_bootstrap_sharpe(common["bootstrap_sharpe"]),
-        bias.check_dsr(returns.to_numpy(), cfg.n_trials_tested, cfg.trial_sharpe_variance, dsr, "user-declared"),
+        bias.check_dsr(returns.to_numpy(), go["n_trials"], go["var_sr"], dsr, go["source"]),
         bias.check_tail_risk(common["tails"], perf_ts["excess_kurtosis"], perf_ts["skewness"]),
         bias.check_drawdown(perf_ts["max_drawdown"], perf_ts["max_drawdown_recovery_periods"], perf_ts["currently_in_drawdown"], perf_ts["cagr"]),
         bias.check_trade_concentration(conc),
@@ -251,9 +253,9 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         bias.check_regime(common["period_concentration"], common["regimes"]),
         bias.check_split_sample(common["split_sample"]),
         bias.check_walk_forward(None),
-        bias.check_pbo(None),
+        bias.check_pbo(go["pbo"], pbo_reason),
         bias.check_param_stability(None),
-    ]
+    ] + ([bias.check_grid_selection(go["grid"])] if go["grid"] else [])
     ch = _charts(returns, eq, cfg, ppy, benchmark)
     ch["trade_pnl_histogram"] = _hist(trades["net_pnl"].to_numpy())
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in cost.get("scenarios", []) if r.get("extra_bps_per_side") is not None]
@@ -267,10 +269,35 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
     return _finish(result, findings)
 
 
+# ------------------------------------------------------------------ uploaded trial grids
+
+def _grid_overfitting(returns: pd.Series, ppy: float, cfg: AnalysisConfig, grid: Any | None) -> dict[str, Any]:
+    """PBO / DSR inputs from an uploaded trial grid, falling back to user-declared N and variance.
+
+    N for DSR is the larger of the declared trial count and the number of grid variants (the grid
+    proves at least that many were tried); the variance is measured from the grid when the grid's
+    sampling frequency matches the audited series.
+    """
+    out: dict[str, Any] = {"grid": None, "pbo": None, "pbo_reason": "No trial grid supplied.", "n_trials": cfg.n_trials_tested,
+                           "var_sr": cfg.trial_sharpe_variance, "source": "user-declared"}
+    if grid is None:
+        return out
+    from autopsy_engine import trials
+
+    g = trials.grid_overfitting(grid.returns, returns, cfg.pbo_blocks, cfg.seed, cfg.selected_trial, ppy)
+    g["validation"] = grid.report.to_dict() | {"summary": grid.summary()}
+    out["grid"], out["pbo"], out["pbo_reason"] = g, g["pbo"], g["pbo_reason"]
+    if g["dsr_comparable"]:
+        out["n_trials"] = max(cfg.n_trials_tested or 0, g["n_variants"])
+        out["var_sr"] = g["trial_sharpe_variance"]
+        out["source"] = "uploaded trial grid" + (" (N raised to the declared count)" if (cfg.n_trials_tested or 0) > g["n_variants"] else "")
+    return out
+
+
 # ------------------------------------------------------------------ Workflow C: returns
 
 def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
-                      trial_returns: pd.DataFrame | None = None) -> dict[str, Any]:
+                      grid: Any | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {"meta": _meta("returns_audit", cfg, fingerprint, "recalculated_from_returns"), "data_quality": dq}
     findings: list[Finding] = [bias.check_data_quality(dq)]
     returns = df["return"].astype(float)
@@ -288,22 +315,12 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
     result["risk"] = {"tails": common["tails"], "trade_concentration": None, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"]}
     result["costs"] = {"available": False, "reason": "A return series carries no trade sizes or turnover, so cost stress testing in basis points is not possible. Upload trades or use the OHLCV workflow."}
     result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")}
-    pbo = None
-    pbo_reason = "No trial-return matrix supplied."
+    go = _grid_overfitting(returns, ppy, cfg, grid)
+    pbo, pbo_reason, n_trials, var_sr, src = go["pbo"], go["pbo_reason"], go["n_trials"], go["var_sr"], go["source"]
     dsr = None
-    n_trials, var_sr, src = cfg.n_trials_tested, cfg.trial_sharpe_variance, "user-declared"
-    if trial_returns is not None and trial_returns.shape[1] >= 2:
-        tr = trial_returns.dropna()
-        try:
-            pbo = overfitting.pbo_cscv(tr.to_numpy(), cfg.pbo_blocks, seed=cfg.seed)
-        except ValueError as e:
-            pbo_reason = str(e)
-        srs = [overfitting._moments(tr[c].to_numpy())[0] for c in tr.columns if tr[c].std() > 0]
-        if n_trials is None:
-            n_trials, var_sr, src = tr.shape[1], float(np.var(srs, ddof=1)), "trial matrix"
     if n_trials and var_sr is not None:
         dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
-    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo, "pbo_reason": None if pbo else pbo_reason}
+    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo, "pbo_reason": None if pbo else pbo_reason, "trial_grid": go["grid"]}
     recalc = {k: perf.get(k) for k in ("total_return", "cagr", "sharpe", "sortino", "max_drawdown")}
     cf, rows = bias.check_claims(cfg.claimed, recalc)
     result["verification"] = rows
@@ -324,7 +341,7 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
         bias.check_walk_forward(None),
         bias.check_pbo(pbo, pbo_reason),
         bias.check_param_stability(None),
-    ]
+    ] + ([bias.check_grid_selection(go["grid"])] if go["grid"] else [])
     result["charts"] = _charts(returns, eq, cfg, ppy, benchmark)
     result["limitations"] = [
         "Returns are taken as supplied; how they were generated (signals, fills, costs) cannot be verified.",
@@ -517,8 +534,12 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
 # ------------------------------------------------------------------ pipeline from raw bytes
 
 def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | None, config: dict[str, Any] | AnalysisConfig,
-                 benchmark_raw: bytes | None = None) -> dict[str, Any]:
-    """Ingest, validate and audit one uploaded file. ``mapping`` overrides the auto-mapping."""
+                 benchmark_raw: bytes | None = None, trials_raw: bytes | None = None) -> dict[str, Any]:
+    """Ingest, validate and audit one uploaded file. ``mapping`` overrides the auto-mapping.
+
+    ``trials_raw``: optional trial-grid CSV (see ``trials.py``) for PBO / DSR on trade and
+    returns audits. Ignored for OHLCV audits, which build their own grid by re-simulation.
+    """
     from autopsy_engine import ingestion, validation
     from autopsy_engine.fingerprint import sha256_bytes
 
@@ -531,9 +552,14 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
         b_ing = ingestion.ingest(benchmark_raw, "returns")
         bdf, _ = validation.validate_returns(b_ing.frame, b_ing.mapping)
         bench = bdf["return"]
+    grid = None
+    if trials_raw and ing.kind != "ohlcv":
+        from autopsy_engine import trials
+
+        grid = trials.parse_trial_matrix(trials_raw)
     if ing.kind == "trades":
         clean, rep = validation.validate_trades(ing.frame, m)
-        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench)
+        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid)
     elif ing.kind == "ohlcv":
         clean, rep = validation.validate_ohlcv(ing.frame, m)
         out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench)
@@ -541,7 +567,7 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
         clean, rep = validation.validate_returns(ing.frame, m)
         if bench is not None:
             clean = clean.assign(benchmark=bench.reindex(clean.index))
-        out = run_returns_audit(clean, rep.to_dict(), cfg, fp)
+        out = run_returns_audit(clean, rep.to_dict(), cfg, fp, grid=grid)
     out["meta"]["column_mapping"] = m
     out["meta"]["ingestion"] = {"delimiter": ing.delimiter, "encoding": ing.encoding, "detected_kind": ing.kind, "kind_scores": ing.kind_scores, "warnings": ing.warnings}
     return out

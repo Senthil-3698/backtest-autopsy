@@ -151,3 +151,4 @@ class AnalysisConfig(BaseModel):
     strategy: StrategyConfig | None = None
     walk_forward_folds: int = Field(5, ge=2, le=20)
     pbo_blocks: int = Field(10, ge=4, le=16)
+    selected_trial: str | None = Field(None, max_length=200, description="Column of the uploaded trial grid that is the strategy being audited")

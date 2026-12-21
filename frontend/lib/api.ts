@@ -1,6 +1,7 @@
 // Typed client for the Backtest Autopsy API (proxied through Next.js at /api).
 
 export type Kind = "trades" | "ohlcv" | "returns";
+export type DatasetKind = Kind | "trials";
 export type SeverityKey = "critical" | "high" | "moderate" | "low" | "none_detected" | "unable_to_assess";
 
 export interface Finding {
@@ -96,7 +97,7 @@ export interface AuditResult {
     parameter_stability?: Dict | null;
     walk_forward?: Dict | null;
   };
-  overfitting?: { psr: Num; min_track_record_length: Num; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null };
+  overfitting?: { psr: Num; min_track_record_length: Num; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null; trial_grid?: TrialGridResult | null };
   verification?: { metric: string; claimed: Num; recalculated: Num; difference: Num; status: string }[];
   findings: Finding[];
   scores: Scores;
@@ -157,10 +158,57 @@ export interface Preview {
   warnings: string[];
 }
 
+export interface TrialGridSummary {
+  layout: "wide" | "long";
+  n_variants: number;
+  n_observations: number;
+  start: string | null;
+  end: string | null;
+  percent_input: boolean;
+  excluded_variants: Record<string, string>;
+}
+
+export interface TrialGridUpload {
+  dataset: DatasetInfo;
+  summary: TrialGridSummary;
+  report: { rows_received: number; rows_usable: number; rows_excluded: number; issue_counts: Record<string, number>; assumptions: string[] };
+  all_variants: string[];
+}
+
+export interface TrialGridResult {
+  n_variants: number;
+  n_observations: number;
+  grid_periods_per_year: number;
+  trial_sharpe_variance: number;
+  trial_sharpe_annualised: { min: number; median: number; max: number };
+  fraction_positive_sharpe: number;
+  best_full_sample_variant: string;
+  selected?: { name: string; found: boolean; rank_percentile?: number; is_best?: boolean };
+  closest_variant?: { name: string; correlation: number };
+  overlap_fraction?: number;
+  dsr_comparable: boolean;
+  dsr_reason: string | null;
+}
+
+export interface Comparison {
+  analyses: {
+    id: string; name: string; workflow: string; created_at: string | null; synthetic: boolean;
+    outcome_label: string | null; outcome_reason: string | null; composite: number | null; coverage: number | null;
+    dimensions: Record<string, number | null>; metrics: Record<string, number | null>;
+    dataset_sha256: string | null; config_hash: string | null; engine_version: string | null; seed: number | null; verification_level: string | null;
+    growth: Point[];
+  }[];
+  metrics: { key: string; label: string; format: "pct" | "num" | "bps" | "int" }[];
+  dimensions: { key: string; label: string }[];
+  checks: { check_id: string; title: string; dimension: string | null; severity: Record<string, SeverityKey | null> }[];
+  notes: string[];
+  growth_basis: string;
+}
+
 export interface DatasetInfo {
   id: string;
   name: string;
-  kind: Kind;
+  kind: DatasetKind;
   sha256: string;
   size_bytes: number;
   n_rows: number;
@@ -235,6 +283,12 @@ export const api = {
     if (kind) fd.append("kind", kind);
     return call<{ dataset: DatasetInfo; preview: Preview }>("/api/v1/datasets", { method: "POST", body: fd });
   },
+  uploadTrialGrid: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return call<TrialGridUpload>("/api/v1/trial-grids", { method: "POST", body: fd });
+  },
+  compare: (ids: string[]) => call<Comparison>(`/api/v1/compare?ids=${ids.map(encodeURIComponent).join(",")}`),
   datasets: () => call<DatasetInfo[]>("/api/v1/datasets"),
   deleteDataset: (id: string) => call<void>(`/api/v1/datasets/${id}`, { method: "DELETE" }),
   validate: (id: string, kind: Kind, mapping: Record<string, string | null>, percent?: boolean | null) =>

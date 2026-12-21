@@ -41,6 +41,24 @@ file purged by retention.
 | GET | `/api/v1/shared/{token}` | Redacted result (no file name, mapping or raw issue text) |
 | GET | `/api/v1/shared/{token}/report.pdf` | Redacted PDF |
 
+## Trial grids (optimisation results)
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/v1/trial-grids` | multipart `file`: wide (date + one return column per variant) or long (date, variant, return). 201 `{dataset, summary, report, all_variants}`; 422 if fewer than 2 usable variants or 20 complete dates |
+
+Attach a grid to a trade or returns audit with `trial_dataset_id` in `POST /api/v1/analyses`, and
+optionally name the audited variant with `config.selected_trial`. OHLCV audits reject a grid
+(they build their own by re-simulation). A grid cannot be validated or audited on its own.
+
+## Comparison
+
+`GET /api/v1/compare?ids=a,b[,c,d]`: 2 to 4 of the caller's completed audits side by side:
+outcome, composite, coverage, dimension scores, key metrics, every check's severity per audit,
+reproducibility hashes, growth-of-1 curves and notes on whether the audits are like-for-like.
+Values are copied from the stored results, never recomputed. 404 for another owner's audit,
+409 if one has not completed.
+
 ## Samples (synthetic)
 
 | Method | Path | Notes |

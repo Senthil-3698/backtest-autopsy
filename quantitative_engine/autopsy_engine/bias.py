@@ -487,3 +487,30 @@ def check_param_stability(ps: dict[str, Any] | None) -> Finding:
               "Robust strategies keep working when their settings change a little. A strategy that only works at one exact setting is likely fitted to noise.",
               {"fraction_positive": frac, "neighbour_retention": ret, "best_sharpe": ps["best_sharpe"], "median_sharpe": ps["median_sharpe"]},
               "Sharp peaks in parameter space are a classic overfitting signature.", "Only the supplied grid is explored.")
+
+
+def check_grid_selection(grid: dict[str, Any]) -> Finding:
+    """How the audited strategy relates to the uploaded grid of variants it was chosen from."""
+    sel, close = grid.get("selected"), grid.get("closest_variant")
+    frac = grid.get("fraction_positive_sharpe")
+    notes, sev = [], S.NONE_DETECTED
+    if sel and not sel.get("found"):
+        sev = S.MODERATE
+        notes.append(f"The named variant '{sel['name']}' is not a column of the grid, so the grid cannot be tied to the audited strategy.")
+    elif sel and sel.get("is_best") and frac is not None and frac < 0.5:
+        sev = S.MODERATE
+        notes.append(f"The audited variant is the best of {grid['n_variants']} variants, and only {frac:.0%} of them had a positive Sharpe ratio: it was picked from a mostly losing set.")
+    elif sel and sel.get("found"):
+        notes.append(f"The audited variant ranks at the {sel['rank_percentile']:.0%} percentile of the grid by full-sample Sharpe.")
+    if close is not None and close["correlation"] < 0.9 and not (sel and sel.get("found")):
+        sev = max(sev, S.LOW, key=lambda x: [S.NONE_DETECTED, S.LOW, S.MODERATE, S.HIGH, S.CRITICAL].index(x))
+        notes.append(f"No grid variant tracks the audited returns closely (best correlation {close['correlation']:.2f}); check that the grid belongs to this strategy.")
+    if not sel and close is None:
+        sev = S.LOW
+        notes.append("No variant was named as the audited one and the grid could not be aligned with the audited series by date.")
+    return _f("grid_selection", "Selection from the uploaded variant grid", "Overfitting", D.PARAMETER_STABILITY, sev,
+              " ".join(notes) or "The audited series corresponds to a variant in the grid.",
+              "This checks whether the strategy you are auditing is one of the variants in the uploaded grid, and how it was chosen from them.",
+              {"selected": sel, "closest_variant": close, "fraction_positive_sharpe": frac, "n_variants": grid.get("n_variants")},
+              "Choosing the best of many mostly unprofitable variants is a classic route to an overfitted backtest.",
+              "The grid is taken as complete. Variants that were tried but not exported cannot be accounted for.")

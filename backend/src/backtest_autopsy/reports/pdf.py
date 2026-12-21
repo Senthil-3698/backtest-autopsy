@@ -394,6 +394,19 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
                    ("PBO (CSCV)", pct(pbo["pbo"], 1) if pbo else "not assessed")]))
     if not pbo and ov.get("pbo_reason"):
         st.append(Paragraph(f"PBO not assessed: {_esc(ov['pbo_reason'])}", SMALL))
+    grid = ov.get("trial_grid")
+    if grid:
+        sa = grid.get("trial_sharpe_annualised") or {}
+        txt = (f"Uploaded trial grid: {grid['n_variants']} variants over {grid['n_observations']} complete dates; "
+               f"{pct(grid.get('fraction_positive_sharpe'), 0)} with positive Sharpe (annualised min {num(sa.get('min'))}, median {num(sa.get('median'))}, max {num(sa.get('max'))}).")
+        sel = grid.get("selected")
+        if sel and sel.get("found"):
+            txt += f" Audited variant '{_esc(sel['name'])}' ranks at the {pct(sel['rank_percentile'], 0)} percentile" + (" (the best in the grid)." if sel.get("is_best") else ".")
+        if pbo:
+            txt += f" P(OOS loss of selected variant) = {pct(pbo.get('prob_oos_loss'), 1)} over {pbo['n_combinations']} splits."
+        if grid.get("dsr_reason"):
+            txt += f" {_esc(grid['dsr_reason'])}"
+        st.append(Paragraph(txt, BODY))
 
     # 12. Benchmark
     st.append(Paragraph("12. Benchmark comparison", H1))

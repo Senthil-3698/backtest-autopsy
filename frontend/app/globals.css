@@ -40,6 +40,10 @@
   --na: #6b7785;
   --chart-grid: #1d2631;
   --chart-1: #338ced;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
   --chart-ctx: #6f7b88;
   --chart-neg: #eb6263;
   --div-pos: #338ced;
@@ -65,6 +69,10 @@
   --na: #6b7785;
   --chart-grid: #e3e8ee;
   --chart-1: #257de0;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
   --chart-ctx: #8a96a3;
   --chart-neg: #dc3c3d;
   --div-pos: #257de0;

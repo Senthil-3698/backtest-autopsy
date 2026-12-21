@@ -116,14 +116,14 @@ export function Progress({ value, label }: { value: number; label?: string }) {
   );
 }
 
-export function Table({ head, rows, align }: { head: string[]; rows: ReactNode[][]; align?: ("l" | "r")[] }) {
+export function Table({ head, rows, align }: { head: ReactNode[]; rows: ReactNode[][]; align?: ("l" | "r")[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[12.5px]">
         <thead>
           <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-muted">
             {head.map((h, i) => (
-              <th key={h} className={`px-2 py-1.5 font-medium ${align?.[i] === "r" ? "text-right" : ""}`}>{h}</th>
+              <th key={i} className={`px-2 py-1.5 font-medium ${align?.[i] === "r" ? "text-right" : ""}`}>{h}</th>
             ))}
           </tr>
         </thead>
