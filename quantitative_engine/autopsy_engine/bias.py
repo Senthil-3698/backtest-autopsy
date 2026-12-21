@@ -585,8 +585,11 @@ def check_ml_skill(sk: dict[str, Any]) -> Finding:
         sev = S.LOW  # in-sample rows can carry fitted skill
     naive_p = (sk.get("naive") or {}).get("p_value")
     return _f("ml_predictive_skill", "Predictive skill of the model's predictions", "Statistical", D.STATISTICAL_RELIABILITY, sev,
-              f"Rank IC = {ic:.3f} on {sk['scope']}: {sk['n']} rows (effective n = {sk['effective_n']:.0f} after label overlap); p = {p if p is None else f'{p:.4f}'}"
-              f" (naive p ignoring overlap = {naive_p if naive_p is None else f'{naive_p:.4f}'}); 95% bootstrap interval "
+              (f"Mean cross-sectional rank IC = {ic:.3f} over {sk['n']} dates ({sk['mean_assets_per_date']:.0f} assets per date on average) on {sk['scope']}; "
+               f"ICIR = {'n/a' if sk.get('icir') is None else format(sk['icir'], '.2f')}; Newey-West p = {p if p is None else f'{p:.4f}'} (lag {sk['newey_west_lag']})"
+               if sk.get("panel") else
+               f"Rank IC = {ic:.3f} on {sk['scope']}: {sk['n']} rows (effective n = {sk['effective_n']:.0f} after label overlap); p = {p if p is None else f'{p:.4f}'}")
+              + f" (naive p ignoring overlap = {naive_p if naive_p is None else f'{naive_p:.4f}'}); 95% bootstrap interval "
               + (f"[{bs['lower']:.3f}, {bs['upper']:.3f}]" if bs.get("available") else "unavailable") + ".",
               "We measured how well the predictions rank the outcomes that followed, counting overlapping labels only once.",
               {"rank_ic": ic, "p_value": p, "naive_p_value": naive_p, "effective_n": sk["effective_n"], "ci_lower": lo},
@@ -594,12 +597,12 @@ def check_ml_skill(sk: dict[str, Any]) -> Finding:
               "Measures the supplied predictions only; how they were produced is not visible.")
 
 
-def check_ml_overlap(ov: dict[str, Any]) -> Finding:
+def check_ml_overlap(ov: dict[str, Any], unit: str = "rows") -> Finding:
     u = ov["average_uniqueness"]
     sev = S.MODERATE if u < 0.2 else S.LOW if u < 0.5 else S.NONE_DETECTED
     return _f("ml_label_overlap", "Overlapping labels", "Statistical", D.STATISTICAL_RELIABILITY, sev,
-              f"Labels span {ov['mean_span']:.1f} rows on average (max {ov['max_span']}); average uniqueness {u:.2f}; effective sample size {ov['effective_n']:.0f}.",
-              "When each label covers several periods, neighbouring rows share outcomes, so there is less independent evidence than the row count suggests.",
+              f"Labels span {ov['mean_span']:.1f} {unit} on average (max {ov['max_span']}); average uniqueness {u:.2f}; effective sample size {ov['effective_n']:.0f} {unit}.",
+              "When each label covers several periods, neighbouring dates share outcomes, so there is less independent evidence than the count suggests.",
               ov, "Ignoring overlap overstates significance by roughly the square root of the label span.",
               "Spans come from the label-end column, or the configured horizon when none is mapped.")
 
@@ -614,7 +617,7 @@ def check_ml_cv_leakage(cv: dict[str, Any]) -> Finding:
     def describe(p: dict[str, Any]) -> str:
         sc = p["schemes"]
         return (f"{KNN_LABEL} on {p['n_features']} features, {p['k']} folds: out-of-fold rank IC shuffled = {fmt(sc['shuffled']['rank_ic'])}, "
-                f"contiguous = {fmt(sc['contiguous']['rank_ic'])}, purged + embargoed ({p['embargo']} rows, label span {p['label_span']}) = "
+                f"contiguous = {fmt(sc['contiguous']['rank_ic'])}, purged + embargoed ({p['embargo']} {p.get('unit', 'rows')}, label span {p['label_span']}) = "
                 f"{fmt(sc['purged']['rank_ic'])}. Inflation from shuffling = {fmt(p.get('inflation'))}.")
 
     sc = cv["schemes"]
@@ -645,7 +648,7 @@ def check_ml_feature_leakage(screen: list[dict[str, Any]]) -> Finding:
     flagged = [d["feature"] for d in screen if abs(d["rank_corr_with_label"] or 0.0) >= MIRROR_RHO]
     sev = S.HIGH if r >= 0.95 else S.MODERATE if r >= 0.8 else S.NONE_DETECTED
     return _f("ml_feature_leakage", "Features that mirror the label", "Leakage", D.BIAS_EXPOSURE, sev,
-              f"Highest same-row rank correlation with the label: {top['feature']} = {top['rank_corr_with_label']:.3f}. "
+              f"Highest same-row rank correlation with the label (mean per date for a panel): {top['feature']} = {top['rank_corr_with_label']:.3f}. "
               + (f"Features at |ρ| ≥ 0.8: {', '.join(flagged[:10])}." if flagged else "No feature reaches |ρ| ≥ 0.8."),
               "Real predictors of future returns are weakly correlated with them. A feature that almost equals the outcome was usually built with data from after the prediction date.",
               {"top_feature": top["feature"], "top_rank_corr": top["rank_corr_with_label"], "flagged": flagged},
@@ -669,7 +672,8 @@ def check_ml_split(sp: dict[str, Any]) -> Finding:
     if not sp.get("test_after_train") and sev == S.NONE_DETECTED:
         sev = S.LOW
     return _f("ml_oos_decay", "Train vs test decay", "Out-of-sample", D.OOS_ROBUSTNESS, sev,
-              f"Rank IC train = {tr if tr is None else f'{tr:.3f}'} ({sp['n_train']} rows), test = {te if te is None else f'{te:.3f}'} ({sp['n_test']} rows); "
+              f"{'Mean cross-sectional rank IC' if sp.get('panel') else 'Rank IC'} train = {tr if tr is None else f'{tr:.3f}'} ({sp['n_train']} {sp.get('unit', 'rows')}), "
+              f"test = {te if te is None else f'{te:.3f}'} ({sp['n_test']} {sp.get('unit', 'rows')}); "
               f"retention = {ret if ret is None else f'{ret:.0%}'}. Test rows {'all come after' if sp['test_after_train'] else 'are interleaved with'} training rows.",
               "We compared how well the predictions worked on data the model was trained on with data it never saw.",
               {"train_ic": tr, "test_ic": te, "retention": ret, "test_after_train": sp["test_after_train"]},

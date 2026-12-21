@@ -171,7 +171,38 @@ def _knn_fit_predict(X: np.ndarray, y: np.ndarray, train: np.ndarray, test: np.n
     return out
 
 
-def _oof_ic(X: np.ndarray, y: np.ndarray, splits: list[tuple[np.ndarray, np.ndarray]]) -> dict[str, Any]:
+MIN_ASSETS_PER_DATE = 5  # dates with fewer valid (prediction, label) pairs get no cross-sectional IC
+
+
+def cross_sectional_ic(a: np.ndarray, b: np.ndarray, codes: np.ndarray) -> pd.DataFrame:
+    """Spearman correlation of ``a`` and ``b`` within each date code (average ranks for ties).
+    Returns one row per date code with at least MIN_ASSETS_PER_DATE finite pairs and non-constant
+    ranks: columns ``ic`` and ``n``, indexed by code."""
+    ok = np.isfinite(a) & np.isfinite(b)
+    d = pd.DataFrame({"c": codes[ok], "a": a[ok], "b": b[ok]})
+    if d.empty:
+        return pd.DataFrame({"ic": [], "n": []})
+    g = d.groupby("c", sort=True)
+    ra = g["a"].rank()
+    rb = g["b"].rank()
+    xa = ra - ra.groupby(d["c"]).transform("mean")
+    xb = rb - rb.groupby(d["c"]).transform("mean")
+    num = (xa * xb).groupby(d["c"]).sum()
+    den = np.sqrt((xa * xa).groupby(d["c"]).sum() * (xb * xb).groupby(d["c"]).sum())
+    n = g.size()
+    out = pd.DataFrame({"ic": num / den.where(den > 0), "n": n})
+    return out[(out["n"] >= MIN_ASSETS_PER_DATE) & out["ic"].notna()]
+
+
+def _score(pred: np.ndarray, y: np.ndarray, codes: np.ndarray | None) -> float | None:
+    """Pooled rank IC for a single series; mean per-date rank IC for a panel."""
+    if codes is None:
+        return spearman(pred, y)
+    cs = cross_sectional_ic(pred, y, codes)
+    return float(cs["ic"].mean()) if len(cs) else None
+
+
+def _oof_ic(X: np.ndarray, y: np.ndarray, splits: list[tuple[np.ndarray, np.ndarray]], codes: np.ndarray | None = None) -> dict[str, Any]:
     oof = np.full(y.size, np.nan)
     fold_ic = []
     for train, test in splits:
@@ -179,15 +210,25 @@ def _oof_ic(X: np.ndarray, y: np.ndarray, splits: list[tuple[np.ndarray, np.ndar
             continue
         pr = _knn_fit_predict(X, y, train, test)
         oof[test] = pr
-        fold_ic.append(spearman(pr, y[test]))
+        fold_ic.append(_score(pr, y[test], None if codes is None else codes[test]))
     ics = [v for v in fold_ic if v is not None]
-    return {"rank_ic": spearman(oof, y), "fold_rank_ic": ics, "folds": len(ics)}
+    return {"rank_ic": _score(oof, y, codes), "fold_rank_ic": ics, "folds": len(ics)}
 
 
-def cv_leakage_probe(X: np.ndarray, y: np.ndarray, max_span: int, k: int, seed: int) -> dict[str, Any]:
+def _rows_for(date_split: tuple[np.ndarray, np.ndarray], codes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    train_d, test_d = date_split
+    return np.flatnonzero(np.isin(codes, train_d)), np.flatnonzero(np.isin(codes, test_d))
+
+
+def cv_leakage_probe(X: np.ndarray, y: np.ndarray, max_span: int, k: int, seed: int, codes: np.ndarray | None = None) -> dict[str, Any]:
     """Out-of-fold rank IC of the same k-NN baseline under three validation schemes. The gap
     between shuffled and purged k-fold measures how much random-split validation would overstate
-    skill on this dataset."""
+    skill on this dataset.
+
+    ``codes`` (one integer date code per row, rows sorted by date) switches to a cross-sectional
+    panel: contiguous and purged folds are blocks of dates, the label is demeaned within each date
+    and the score is the mean per-date rank IC. Shuffled folds still split individual rows, which
+    is what a random k-fold on a panel does."""
     n = y.size
     if X.shape[1] == 0:
         return {"available": False, "reason": "No feature columns supplied."}
@@ -196,14 +237,28 @@ def cv_leakage_probe(X: np.ndarray, y: np.ndarray, max_span: int, k: int, seed: 
     rng = np.random.default_rng(seed)
     perm = rng.permutation(n)
     shuffled = [(np.setdiff1d(perm, f), np.sort(f)) for f in np.array_split(perm, k)]
-    contiguous = list(overfitting.purged_kfold_splits(n, k, label_span=1, embargo=0))
-    embargo = max(int(max_span), int(math.ceil(0.01 * n)))
-    purged = list(overfitting.purged_kfold_splits(n, k, label_span=max_span, embargo=embargo))
-    res = {"shuffled": _oof_ic(X, y, shuffled), "contiguous": _oof_ic(X, y, contiguous), "purged": _oof_ic(X, y, purged)}
+    if codes is None:
+        units, target = n, y
+        contiguous = list(overfitting.purged_kfold_splits(n, k, label_span=1, embargo=0))
+        embargo = max(int(max_span), int(math.ceil(0.01 * n)))
+        purged = list(overfitting.purged_kfold_splits(n, k, label_span=max_span, embargo=embargo))
+    else:
+        units = int(codes.max()) + 1
+        if units < 2 * k:
+            return {"available": False, "reason": f"Fewer than {2 * k} dates with complete features for {k} date-blocked folds."}
+        target = y - pd.Series(y).groupby(codes).transform("mean").to_numpy()
+        embargo = max(int(max_span), int(math.ceil(0.01 * units)))
+        contiguous = [_rows_for(sp, codes) for sp in overfitting.purged_kfold_splits(units, k, label_span=1, embargo=0)]
+        purged = [_rows_for(sp, codes) for sp in overfitting.purged_kfold_splits(units, k, label_span=max_span, embargo=embargo)]
+    res = {"shuffled": _oof_ic(X, target, shuffled, codes), "contiguous": _oof_ic(X, target, contiguous, codes), "purged": _oof_ic(X, target, purged, codes)}
     a, c = res["shuffled"]["rank_ic"], res["purged"]["rank_ic"]
-    return {"available": True, "k": k, "label_span": int(max_span), "embargo": embargo, "baseline": f"{KNN_K}-nearest-neighbour regression on standardised features",
-            "n_features": int(X.shape[1]), "n": int(n), "schemes": res,
-            "inflation": (a - c) if a is not None and c is not None else None}
+    out: dict[str, Any] = {"available": True, "k": k, "label_span": int(max_span), "embargo": embargo, "baseline": f"{KNN_K}-nearest-neighbour regression on standardised features",
+                           "n_features": int(X.shape[1]), "n": int(n), "schemes": res, "unit": "rows" if codes is None else "dates",
+                           "inflation": (a - c) if a is not None and c is not None else None}
+    if codes is not None:
+        out["n_dates"] = units
+        out["score"] = "mean per-date rank IC of out-of-fold predictions; label demeaned within each date"
+    return out
 
 
 def feature_screen(X: np.ndarray, y: np.ndarray, names: list[str]) -> list[dict[str, Any]]:

@@ -235,7 +235,23 @@ def _ml_sections(st: list[Any], result: dict[str, Any], findings: list[dict[str,
     ml = result.get("ml") or {}
     st.append(Paragraph("5. Predictive skill", H1))
     sk = ml.get("skill") or {}
-    if sk.get("available"):
+    if sk.get("available") and sk.get("panel"):
+        bs = sk.get("bootstrap") or {}
+        st.append(Paragraph(f"Cross-sectional panel of {ml.get('n_symbols')} symbols. Measured on <b>{_esc(sk['scope'])}</b>: {sk['n']} dates, {num(sk['mean_assets_per_date'], 0)} assets per date on average. "
+                            "Skill is the Spearman correlation between prediction and label across symbols on each date, averaged over dates.", BODY))
+        st.append(_kv([("Mean rank IC", num(sk.get("rank_ic"), 3)), ("IC standard deviation", num(sk.get("ic_std"), 3)), ("ICIR (per date)", num(sk.get("icir"), 2)),
+                       ("Dates with positive IC", pct(sk.get("positive_ic_share"), 1)), ("Newey-West t-stat", num(sk.get("t_stat"))), (f"Newey-West p-value (lag {sk.get('newey_west_lag')})", num(sk.get("p_value"), 4)),
+                       ("p-value ignoring overlap", num((sk.get("naive") or {}).get("p_value"), 4)),
+                       ("Bootstrap 95% interval (mean IC)", f"[{num(bs.get('lower'), 3)}, {num(bs.get('upper'), 3)}]" if bs.get("available") else "not available")]))
+        qs = sk.get("quantile_spread") or {}
+        if qs.get("available"):
+            st.append(Paragraph(f"Quintile spread over {qs['n_dates']} dates: top minus bottom mean label {num(qs['mean_spread'], 4)} (t = {num(qs.get('t_stat'))}, positive on {pct(qs.get('hit_rate'), 0)} of dates). {_esc(qs['note'])}", BODY))
+            st.append(_table([["Quintile (1 = lowest prediction)"] + [str(i + 1) for i in range(qs["n_quantiles"])], ["Mean label"] + [num(v, 4) for v in qs["mean_label_by_quantile"]]],
+                             [50 * mm] + [24 * mm] * qs["n_quantiles"]))
+        img = _ic_by_year_chart(sk.get("by_year") or [])
+        if img:
+            st.append(img)
+    elif sk.get("available"):
         bs = sk.get("bootstrap") or {}
         st.append(Paragraph(f"Measured on <b>{_esc(sk['scope'])}</b>: {sk['n']} rows, effective sample size {num(sk['effective_n'], 1)} after label overlap.", BODY))
         st.append(_kv([("Rank IC (Spearman)", num(sk.get("rank_ic"), 3)), ("Pearson IC", num(sk.get("pearson_ic"), 3)), ("Hit rate (sign)", pct(sk.get("hit_rate"), 1)),
@@ -251,14 +267,16 @@ def _ml_sections(st: list[Any], result: dict[str, Any], findings: list[dict[str,
     st.append(Paragraph("6. Label overlap", H1))
     ov = ml.get("label_overlap") or {}
     st.append(Paragraph(f"Label spans from the {_esc(ml.get('label_span_source', ''))}.", BODY))
-    st.append(_kv([("Mean label span (rows)", num(ov.get("mean_span"), 1)), ("Longest span (rows)", num(ov.get("max_span"), 0)), ("Mean concurrency", num(ov.get("mean_concurrency"), 2)),
-                   ("Average uniqueness", num(ov.get("average_uniqueness"), 3)), ("Effective sample size", num(ov.get("effective_n"), 1)), ("Rows", num(ml.get("n_rows"), 0))]))
+    u = "dates" if ml.get("panel") else "rows"
+    st.append(_kv([(f"Mean label span ({u})", num(ov.get("mean_span"), 1)), (f"Longest span ({u})", num(ov.get("max_span"), 0)), ("Mean concurrency", num(ov.get("mean_concurrency"), 2)),
+                   ("Average uniqueness", num(ov.get("average_uniqueness"), 3)), (f"Effective sample size ({u})", num(ov.get("effective_n"), 1)),
+                   ("Rows" if not ml.get("panel") else "Dates", num(ml.get("n_rows") if not ml.get("panel") else ml.get("n_dates"), 0))]))
 
     st.append(Paragraph("7. Train / test comparison", H1))
     sp = ml.get("split") or {}
     if sp.get("available"):
         st.append(_kv([("Train rank IC", num(sp.get("train_ic"), 3)), ("Test rank IC", num(sp.get("test_ic"), 3)), ("Retention (test / train)", num(sp.get("retention"), 2)),
-                       ("Train rows", num(sp.get("n_train"), 0)), ("Test rows", num(sp.get("n_test"), 0)), ("Test strictly after training", "yes" if sp.get("test_after_train") else "no (interleaved)")]))
+                       (f"Train {sp.get('unit', 'rows')}", num(sp.get("n_train"), 0)), (f"Test {sp.get('unit', 'rows')}", num(sp.get("n_test"), 0)), ("Test strictly after training", "yes" if sp.get("test_after_train") else "no (interleaved)")]))
     else:
         st.append(Paragraph(f"Not performed: {_esc(sp.get('reason', ''))}", BODY))
 
@@ -267,18 +285,21 @@ def _ml_sections(st: list[Any], result: dict[str, Any], findings: list[dict[str,
     if cv.get("available"):
         for label, p in [("All features", cv)] + ([(f"Without {', '.join(cv['excluding_flagged']['excluded'])}", cv["excluding_flagged"])] if (cv.get("excluding_flagged") or {}).get("available") else []):
             sc = p["schemes"]
-            st.append(Paragraph(f"{_esc(label)}: {_esc(p['baseline'])}, {p['n_features']} features, {p['k']} folds, embargo {p['embargo']} rows.", BODY))
+            st.append(Paragraph(f"{_esc(label)}: {_esc(p['baseline'])}, {p['n_features']} features, {p['k']} folds, embargo {p['embargo']} {p.get('unit', 'rows')}."
+                                + (f" Folds are blocks of dates; {_esc(p['score'])}." if p.get("unit") == "dates" else ""), BODY))
             st.append(_table([["Scheme", "Out-of-fold rank IC", "Folds"]] + [[name, num(sc[key]["rank_ic"], 3), sc[key]["folds"]] for key, name in
                               (("shuffled", "Shuffled k-fold"), ("contiguous", "Contiguous k-fold"), ("purged", "Purged + embargoed k-fold"))]
                              + [["Inflation (shuffled − purged)", num(p.get("inflation"), 3), ""]], [70 * mm, 45 * mm, 25 * mm]))
         st.append(Paragraph("The probe fits a transparent baseline, not the user's model. It measures how much random-split validation would overstate skill on this data.", SMALL))
+        if cv.get("sampling"):
+            st.append(Paragraph(_esc(cv["sampling"]), SMALL))
     else:
         st.append(Paragraph(f"Not performed: {_esc(cv.get('reason', ''))}", BODY))
 
     st.append(Paragraph("9. Feature screen", H1))
     fs = ml.get("feature_screen") or []
     if fs:
-        st.append(_table([["Feature", "Same-row rank correlation with label"]] + [[d["feature"], num(d["rank_corr_with_label"], 3)] for d in fs[:20]], [90 * mm, 70 * mm]))
+        st.append(_table([["Feature", "Mean per-date rank correlation with label" if ml.get("panel") else "Same-row rank correlation with label"]] + [[d["feature"], num(d["rank_corr_with_label"], 3)] for d in fs[:20]], [90 * mm, 70 * mm]))
         if len(fs) > 20:
             st.append(Paragraph(f"{len(fs) - 20} further features not shown.", SMALL))
     else:

@@ -114,6 +114,17 @@ union of holding intervals / total span (`exposure_fraction`).
   embargoed k-fold; inflation = IC_shuffled − IC_purged; repeated without features with
   |ρ(feature, label)| ≥ 0.8 (`cv_leakage_probe`, `feature_screen`).
 
+## ML panels — `ml_panel.py`
+
+- IC_t = per-date Spearman across assets (≥ 5 assets) (`ml.cross_sectional_ic`); skill = mean IC_t;
+  ICIR = mean / SD.
+- Newey-West: S = γ0 + 2 Σ_{L=1..lag} (1 − L/(lag+1)) γL, SE = √(S/n), lag = max span − 1
+  (`newey_west_mean`).
+- Quintile spread_t = mean label (top quintile) − mean label (bottom quintile), dates with ≥ 10
+  assets (`quantile_spread`).
+- Probe: date-blocked purged folds, label demeaned per date, score = mean per-date IC; whole-symbol
+  subsample up to 20,000 rows (`probe_sample`).
+
 ## Simulator — `strategies/simulator.py`
 
 Target from bar $t$ close, fill at bar $t+1$ open with price $O_{t+1}(1 \pm s)$; commission

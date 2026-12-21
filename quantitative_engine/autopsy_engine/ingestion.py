@@ -52,13 +52,15 @@ RETURNS_FIELDS: dict[str, list[str]] = {
     "benchmark": ["benchmark", "benchmarkreturn", "bench", "market", "marketreturn", "spy"],
 }
 
-# ML signals: one row per date. Every other numeric column is treated as a feature.
+# ML signals: one row per date, or per (date, symbol) for a cross-sectional panel. Every other
+# numeric column is treated as a feature.
 SIGNAL_FIELDS: dict[str, list[str]] = {
     "timestamp": ["date", "datetime", "time", "timestamp", "dt", "asof", "asofdate"],
     "label": ["label", "target", "y", "forwardreturn", "fwdreturn", "fwdret", "futurereturn", "nextreturn", "outcome"],
     "prediction": ["prediction", "pred", "predicted", "forecast", "yhat", "score", "signal", "modeloutput"],
     "label_end": ["labelend", "t1", "labelendtime", "eventend", "labelenddate", "horizonend"],
     "split": ["split", "set", "sample", "dataset", "partition", "istest", "oos"],
+    "symbol": ["symbol", "ticker", "asset", "instrument", "security", "permno", "secid", "isin", "cusip", "stock"],
 }
 
 FIELDS_BY_KIND: dict[str, dict[str, list[str]]] = {

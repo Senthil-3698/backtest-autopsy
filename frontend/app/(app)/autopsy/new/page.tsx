@@ -16,7 +16,7 @@ const KIND_HELP: Record<Kind, string> = {
   trades: "One row per closed trade: entry/exit time, prices, quantity, side, P&L, costs.",
   ohlcv: "One row per bar: date, open, high, low, close, optional volume and adjusted close. Add a symbol column with up to 50 symbols for an equal-capital portfolio audit.",
   returns: "One row per period: date and strategy return (decimal or %), optional benchmark return.",
-  signals: "One row per date: realised label (e.g. forward return), optional model prediction, label end date, train/test marker, and feature columns.",
+  signals: "One row per date, or per date and symbol for a cross-sectional panel: realised label (e.g. forward return), optional prediction, label end date, train/test marker, features.",
 };
 const FIELD_LABEL: Record<string, string> = {
   trade_id: "Trade ID", symbol: "Symbol", entry_time: "Entry time", exit_time: "Exit time", entry_price: "Entry price", exit_price: "Exit price", quantity: "Quantity",

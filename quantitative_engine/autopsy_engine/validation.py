@@ -405,12 +405,14 @@ def validate_returns(df: pd.DataFrame, mapping: dict[str, str | None], percent: 
 
 
 MAX_FEATURES = 200
+MAX_SIGNAL_SYMBOLS = 5000
 _SPLIT_MAP = {"train": "train", "training": "train", "is": "train", "insample": "train", "fit": "train", "0": "train", "false": "train",
               "test": "test", "testing": "test", "oos": "test", "outofsample": "test", "holdout": "test", "validation": "test", "1": "test", "true": "test"}
 
 
 def validate_signals(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd.DataFrame, DataQualityReport]:
-    """ML-signal rows: timestamp and label required; prediction, label_end and split optional.
+    """ML-signal rows: timestamp and label required; prediction, label_end, split and symbol optional.
+    With a symbol column the file is a cross-sectional panel: one row per (date, symbol).
     Every other column that is at least 90% numeric is a feature; the rest are listed and ignored."""
     rep = DataQualityReport("signals", len(df), 0, 0)
     for req in ("timestamp", "label"):
@@ -440,6 +442,14 @@ def validate_signals(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[
         sp = raw_s.map(_SPLIT_MAP)
         _flag(rep, sp.isna(), "split", "unknown_split", "split value not recognised as train or test (row kept, excluded from the split comparison)", False, warn_rows)
         out["split"] = sp
+    if mapping.get("symbol"):
+        sym = df[str(mapping["symbol"])].reset_index(drop=True).astype(str).str.strip()
+        sym = sym.where(~sym.isin(["", "nan", "None", "NaN"]))
+        _flag(rep, sym.isna(), "symbol", "missing_symbol", "symbol missing", True, bad)
+        out["symbol"] = sym
+        n_sym = int(sym.nunique())
+        if n_sym > MAX_SIGNAL_SYMBOLS:
+            raise ValidationError(f"{n_sym} symbols found; the limit for an ML-signal panel is {MAX_SIGNAL_SYMBOLS}.")
     used = {str(v) for v in mapping.values() if v}
     features: list[str] = []
     ignored: list[str] = []
@@ -460,12 +470,18 @@ def validate_signals(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[
         _flag(rep, miss, None, "missing_feature", "a feature value is missing (row kept, excluded from the leakage probe)", False, warn_rows)
     if ignored:
         rep.assumptions.append(f"Ignored non-numeric column(s): {', '.join(ignored[:20])}.")
-    dup = ts.duplicated(keep="first") & ts.notna()
-    _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded); panels of several assets are not yet supported", True, bad)
+    if "symbol" in out:
+        dup = out.duplicated(subset=["timestamp", "symbol"], keep="first") & ts.notna() & out["symbol"].notna()
+        _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate (timestamp, symbol) pair (later row excluded)", True, bad)
+        rep.assumptions.append(f"Cross-sectional panel: {int(out.loc[~bad, 'symbol'].nunique())} symbols; skill is measured across symbols on each date.")
+    else:
+        dup = ts.duplicated(keep="first") & ts.notna()
+        _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded); map a symbol column for a panel of several assets", True, bad)
     if ts.notna().any() and not ts.dropna().is_monotonic_increasing:
         rep.add(Issue(None, "timestamp", "unsorted", "rows were not in chronological order; sorted before analysis", False))
     out["source_row"] = np.arange(1, n + 1)
-    clean = out[~bad].sort_values("timestamp").set_index("timestamp")
+    keys = ["timestamp", "symbol"] if "symbol" in out else ["timestamp"]
+    clean = out[~bad].sort_values(keys, kind="mergesort").set_index("timestamp")
     rep.rows_usable = int(len(clean))
     rep.rows_excluded = int(bad.sum())
     _finalise_score(rep, int((warn_rows & ~bad).sum()))

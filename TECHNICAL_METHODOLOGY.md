@@ -329,6 +329,36 @@ label. The largest |ρ| ≥ 0.95 High, ≥ 0.8 Moderate. A legitimate feature ra
 forward label this well; a high value usually means the feature was computed with data from the
 label's own window.
 
+### 13.2 Cross-sectional panels (`ml_panel.py`)
+
+A file with a mapped symbol column is a panel: one row per (date, symbol), duplicates of the pair
+excluded and reported, at most 5,000 symbols.
+
+- **Date grid and overlap.** Spans and uniqueness are computed on the sorted unique dates. A date's
+  label end is the latest label end among its rows (else `label_horizon` dates).
+- **Cross-sectional IC.** For each date with at least 5 assets carrying both values, IC_t is the
+  Spearman correlation of prediction and label across assets (average ranks for ties). Skill is
+  the mean of IC_t over test dates (at least 30), or over all dates labelled as possibly
+  in-sample. ICIR = mean / sample SD of IC_t (per date, not annualised).
+- **Inference.** Newey-West t-test of mean IC_t = 0 with Bartlett weights and lag = longest span
+  − 1: S = γ0 + 2 Σ_{L≤lag} (1 − L/(lag+1)) γL, γL = (1/n) Σ e_t e_{t−L}, SE = √(S/n), Student-t
+  with n − 1 d.o.f. Toy check: x = [1, 2, 3, 4], lag 1 → S = 1.25 + 0.3125 = 1.5625, SE = 0.625.
+  The naive (lag 0) p-value is shown beside it. Interval: stationary bootstrap of the IC_t series,
+  mean block ≥ longest span. The grading of `ml_predictive_skill` is unchanged.
+- **Quintile spread.** On dates with at least 10 assets, assets are split into quintiles by
+  prediction rank; spread_t = mean label of the top quintile − mean label of the bottom quintile.
+  It is reported with a Newey-West t-statistic, equal-weighted and gross of costs, in label units.
+  It is not a tradable portfolio return.
+- **Train/test decay.** Mean IC_t on training dates vs test dates; the same grading applies.
+- **Leakage probe.** Contiguous and purged + embargoed folds are blocks of whole dates (purge and
+  embargo in dates). Shuffled folds split individual rows, as a random k-fold on a panel would.
+  The label is demeaned within each date. The score is the mean per-date rank IC of the
+  out-of-fold predictions. Panels above 20,000 rows are probed on a seeded random subset of whole
+  symbols, which keeps each kept symbol's full history and label overlap; the report states the
+  subset. In tests, persistent per-asset features with 10-date overlapping labels give inflation
+  above 0.1, and i.i.d. features with span 1 give less than 0.05.
+- **Feature screen.** Mean per-date rank correlation of each feature with the label.
+
 ## References
 
 - Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.

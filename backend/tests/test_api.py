@@ -397,3 +397,14 @@ def test_ml_sample_runs(client):
     assert res["status"] == "completed" and res["result"]["meta"]["synthetic"] is True
     assert res["result"]["scores"]["outcome_label"] == "High Integrity Concerns"
     assert client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf").status_code == 200
+
+
+def test_ml_panel_sample_runs_with_pdf(client):
+    r = client.post("/api/v1/samples/ml-factor-panel/run")
+    assert r.status_code == 202, r.text
+    res = wait(client, r.json()["id"], timeout=180)
+    assert res["status"] == "completed", res
+    ml = res["result"]["ml"]
+    assert ml["panel"] and ml["n_symbols"] == 60 and res["result"]["meta"]["synthetic"] is True
+    pdf = client.get(f"/api/v1/analyses/{r.json()['id']}/report.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"

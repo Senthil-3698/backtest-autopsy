@@ -31,7 +31,7 @@ file purged by retention.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/v1/analyses` | `{dataset_id, kind, name, mapping, config, benchmark_dataset_id?, percent?}` → 202 with status `queued`. `config` is `AnalysisConfig` (see `schemas.py`); `kind=ohlcv` requires `config.strategy`; `kind=signals` uses `config.label_horizon` (1–2520) and `config.cv_folds` (3–20) and rejects a benchmark or trial grid (422); `pbo_blocks` must be even; 429 if the owner already has 3 running |
+| POST | `/api/v1/analyses` | `{dataset_id, kind, name, mapping, config, benchmark_dataset_id?, percent?}` → 202 with status `queued`. `config` is `AnalysisConfig` (see `schemas.py`); `kind=ohlcv` requires `config.strategy`; `kind=signals` (map `symbol` for a cross-sectional panel) uses `config.label_horizon` (1–2520) and `config.cv_folds` (3–20) and rejects a benchmark or trial grid (422); `pbo_blocks` must be even; 429 if the owner already has 3 running |
 | GET | `/api/v1/analyses` | Summaries, newest first (max 200) |
 | GET | `/api/v1/analyses/{id}` | Status, progress stage, and `result` once completed |
 | DELETE | `/api/v1/analyses/{id}` | 204 |

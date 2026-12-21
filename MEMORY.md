@@ -78,6 +78,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | The CV probe is repeated without features whose same-row absolute ρ with the label ≥ 0.8; the larger inflation is graded | A mirroring feature dominates the k-NN distance and hides row-to-row leakage in the other features |
 | 2026-12-21 | ML significance uses n′ = rows × average uniqueness (López de Prado ch. 4) | Overlapping labels are not independent; naive p-values are shown beside it for contrast |
 
+| 2026-12-21 | ML panels: skill = mean per-date rank IC with Newey-West (lag = span − 1) inference; probe folds are whole dates; above 20,000 rows the probe samples whole symbols | Standard factor-research practice; NW handles overlap-induced autocorrelation of IC_t; whole-symbol sampling keeps each asset's overlap structure while bounding the O(n²) k-NN cost |
+
 ## 4. Current state
 
 - **2026-12-21:** Engine, API, web UI, PDF, sharing, Docker, CI and docs implemented on branch
@@ -88,7 +90,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
   Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
   Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids.
-  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

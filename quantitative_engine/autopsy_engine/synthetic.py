@@ -111,6 +111,38 @@ def leaky_ml_signals(seed: int = 41, n: int = 2000, horizon: int = 10) -> pd.Dat
     })
 
 
+def ml_factor_panel(seed: int = 57, n_symbols: int = 60, n_days: int = 760, horizon: int = 5) -> pd.DataFrame:
+    """Synthetic cross-sectional panel: 60 symbols x ~750 business days. Each symbol carries a slowly
+    moving hidden factor that adds a small amount to its next-day return. Labels are overlapping
+    5-day forward returns with a label-end column. The model's prediction is a noisy reading of the
+    factor, estimated on the first 60% of dates (train) and applied to the rest (test). Features:
+    a noisy factor reading, 60-day momentum and 20-day volatility, all computed from data up to t."""
+    rng = np.random.default_rng(seed)
+    idx = _bdays(n_days + horizon + 61)
+    T = idx.size
+    f = np.zeros((T, n_symbols))
+    f[0] = rng.normal(size=n_symbols)
+    for t in range(1, T):  # AR(1) with unit stationary variance
+        f[t] = 0.98 * f[t - 1] + np.sqrt(1 - 0.98**2) * rng.normal(size=n_symbols)
+    r = 0.0003 + 0.02 * rng.normal(size=(T, n_symbols))
+    r[1:] += 0.0005 * f[:-1]  # factor known at t-1 lifts return on t
+    csum = np.vstack([np.zeros(n_symbols), np.cumsum(r, axis=0)])
+    fwd = csum[np.arange(T - horizon) + 1 + horizon] - csum[np.arange(T - horizon) + 1]  # r[t+1..t+h]
+    mom = pd.DataFrame(r).rolling(60).sum().to_numpy()  # known at t: returns up to t
+    vol = pd.DataFrame(r).rolling(20).std().to_numpy()
+    sl = np.arange(61, 61 + n_days)
+    rows = []
+    split_at = int(0.6 * n_days)
+    noise_f = 0.6 * rng.normal(size=(T, n_symbols))
+    noise_p = 1.0 * rng.normal(size=(T, n_symbols))
+    for k, t in enumerate(sl.tolist()):
+        part = "train" if k < split_at else "test"
+        for j in range(n_symbols):
+            rows.append((idx[t].strftime("%Y-%m-%d"), f"SYN-{j + 1:02d}", idx[t + horizon].strftime("%Y-%m-%d"), round(float(fwd[t, j]), 6),
+                         round(float(f[t, j] + noise_p[t, j]), 5), part, round(float(f[t, j] + noise_f[t, j]), 5), round(float(mom[t, j]), 6), round(float(vol[t, j]), 6)))
+    return pd.DataFrame(rows, columns=["date", "symbol", "label_end", "forward_return_5d", "prediction", "split", "value_score", "momentum_60d", "volatility_20d"])
+
+
 def high_turnover_trades(seed: int = 3, n: int = 1800) -> pd.DataFrame:
     """Intraday-style trade log with a tiny gross edge (~2 bps) and zero costs recorded."""
     rng = np.random.default_rng(seed)
@@ -161,7 +193,7 @@ class Sample:
     title: str
     description: str
     expected_story: str
-    kind: str  # trades | ohlcv | returns
+    kind: str  # trades | ohlcv | returns | signals
     filename: str
     build: Callable[[], pd.DataFrame]
     config: dict[str, Any]
@@ -200,6 +232,13 @@ SAMPLES: dict[str, Sample] = {
         "Daily predictions with overlapping 10-day forward-return labels, a train/test split, and three features, one of which accidentally uses the next 8 days.",
         "Strong training skill that collapses on held-out rows; shuffled cross-validation is inflated and one feature mirrors the label.",
         "signals", "synthetic_leaky_ml_signals.csv", leaky_ml_signals,
+        {"cv_folds": 5},
+    ),
+    "ml-factor-panel": Sample(
+        "ml-factor-panel", "Synthetic: cross-sectional ML factor",
+        "60 synthetic stocks over about three years: a model's daily scores with overlapping 5-day forward-return labels, a train/test split and three point-in-time features.",
+        "A small but genuine cross-sectional edge that survives on held-out dates; overlapping labels and persistent features mean random-split validation would still overstate it.",
+        "signals", "synthetic_ml_factor_panel.csv", ml_factor_panel,
         {"cv_folds": 5},
     ),
     "high-turnover": Sample(

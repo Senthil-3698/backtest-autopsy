@@ -123,6 +123,7 @@ export interface AuditResult {
     walk_forward?: { fold: number; is_sharpe: number; oos_sharpe: number }[];
     pbo_lambda_histogram?: Hist;
     ic_by_year?: { year: number; n: number; rank_ic: number | null }[];
+    cumulative_ic?: Point[];
   };
 }
 
@@ -135,12 +136,19 @@ export interface CvProbe {
   baseline?: string;
   n_features?: number;
   n?: number;
+  unit?: "rows" | "dates";
+  n_dates?: number;
+  score?: string;
+  sampling?: string;
   inflation?: number | null;
   schemes?: Record<"shuffled" | "contiguous" | "purged", { rank_ic: number | null; fold_rank_ic: number[]; folds: number }>;
   excluding_flagged?: CvProbe & { excluded?: string[] };
 }
 
 export interface MlResult {
+  panel?: boolean;
+  n_symbols?: number;
+  n_dates?: number;
   n_rows: number;
   n_features: number;
   features: string[];
@@ -152,8 +160,10 @@ export interface MlResult {
     available: boolean; reason?: string; scope?: string; out_of_sample?: boolean; n?: number; effective_n?: number; rank_ic?: number; pearson_ic?: number | null; hit_rate?: number | null;
     t_stat?: number | null; p_value?: number | null; naive?: { t_stat: number | null; p_value: number | null };
     bootstrap?: { available: boolean; reason?: string; lower?: number; upper?: number; mean_block_length?: number; n_boot?: number; share_at_or_below_zero?: number };
+    panel?: boolean; unit?: string; n_rows?: number; mean_assets_per_date?: number; ic_std?: number; icir?: number | null; positive_ic_share?: number; newey_west_lag?: number;
+    quantile_spread?: { available: boolean; reason?: string; n_quantiles?: number; n_dates?: number; mean_spread?: number; t_stat?: number | null; p_value?: number | null; hit_rate?: number; mean_label_by_quantile?: number[]; note?: string };
   };
-  split: { available: boolean; reason?: string; train_ic?: number | null; test_ic?: number | null; n_train?: number; n_test?: number; test_after_train?: boolean; retention?: number | null };
+  split: { available: boolean; reason?: string; panel?: boolean; unit?: string; train_ic?: number | null; test_ic?: number | null; n_train?: number; n_test?: number; test_after_train?: boolean; retention?: number | null };
   cv_probe: CvProbe;
   feature_screen: { feature: string; rank_corr_with_label: number | null }[];
 }

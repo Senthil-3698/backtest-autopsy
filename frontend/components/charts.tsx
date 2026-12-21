@@ -340,7 +340,7 @@ export function IcByYearChart({ data }: { data: { year: number; n: number; rank_
   return (
     <ChartFrame
       title="Rank IC by calendar year"
-      caption="Spearman correlation between prediction and realised label within each year (years with at least 10 rows). Measured on the same rows as the headline skill."
+      caption="Rank IC within each calendar year (years with at least 10 rows or dates); for a panel, the mean of that year's per-date ICs. Measured on the same rows as the headline skill."
       table={{ head: ["Year", "Rows", "Rank IC"], rows: rows.map((d) => [d.year, d.n, num(d.rank_ic, 3)]) }}
       height={220}
     >

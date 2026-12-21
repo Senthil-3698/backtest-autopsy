@@ -138,6 +138,17 @@ const mlId = page.url().split("/audits/")[1].split("?")[0];
 const mlPdf = await page.request.get(`${BASE}/api/v1/analyses/${mlId}/report.pdf`);
 if (mlPdf.status() !== 200 || (await mlPdf.body()).subarray(0, 4).toString() !== "%PDF") throw new Error("ML PDF download failed");
 
+step("cross-sectional ML panel sample");
+await page.goto(BASE);
+await page.locator("div.rounded-md", { hasText: "cross-sectional ML factor" }).last().getByRole("button", { name: "Run autopsy" }).click();
+await page.waitForURL(/\/audits\//);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 180_000 });
+await page.getByText("Symbols").first().waitFor();
+await page.getByRole("tab", { name: "Signal Laboratory" }).click();
+await page.getByRole("heading", { name: "Quintile spread" }).waitFor();
+await page.getByText("Cumulative rank IC").first().waitFor();
+await shot("06h-ml-panel");
+
 step("dashboard, reports, settings, lab redirect, docs");
 for (const p of ["/overview", "/reports", "/settings", "/docs", "/audits"]) {
   await page.goto(`${BASE}${p}`);

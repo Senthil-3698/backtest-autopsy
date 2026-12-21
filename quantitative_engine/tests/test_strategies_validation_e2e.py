@@ -127,6 +127,7 @@ EXPECTED = {
     "regime-dependent": "Insufficient Evidence",
     "multi-asset-universe": "High Integrity Concerns",  # tail risk + trade concentration (delisting jumps)
     "leaky-ml-signal": "High Integrity Concerns",  # no held-out skill, OOS collapse, shuffled-CV inflation
+    "ml-factor-panel": "Strong Evidence",  # genuine held-out cross-sectional edge; data still exposed to shuffled-CV leakage
 }
 
 
@@ -156,6 +157,13 @@ def test_sample_audits_tell_their_story(sid):
         assert sev["ml_label_overlap"] in ("low", "moderate") and sev["look_ahead"] == "unable_to_assess"
         assert out["ml"]["feature_screen"][0]["feature"] == "price_change_8d"
         assert out["ml"]["cv_probe"]["excluding_flagged"]["excluded"] == ["price_change_8d"]
+    if sid == "ml-factor-panel":
+        m = out["ml"]
+        assert m["panel"] and m["n_symbols"] == 60 and m["skill"]["out_of_sample"] and m["skill"]["rank_ic"] > 0.02
+        assert sev["ml_predictive_skill"] == "none_detected" and sev["ml_oos_decay"] == "none_detected"
+        assert sev["ml_cv_leakage"] in ("moderate", "high") and sev["ml_label_overlap"] == "moderate"
+        assert sev["ml_feature_leakage"] == "none_detected" and "sampling" in m["cv_probe"]
+        assert m["skill"]["naive"]["p_value"] < m["skill"]["p_value"]  # overlap-aware inference is more conservative
     if sid == "robust-trend":
         assert sev["walk_forward"] == "none_detected" and sev["look_ahead"] == "none_detected"
 

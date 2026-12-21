@@ -143,12 +143,12 @@ function MlHeadline({ r }: { r: R }) {
   return (
     <Card title="Headline signal statistics (recalculated from your predictions and labels)" className="lg:col-span-3">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
-        <Stat label="Rank IC" value={sk.available ? num(sk.rank_ic, 3) : "—"} hint={sk.available ? (sk.out_of_sample ? "test rows" : "all rows") : "no predictions"} tone={sk.available && (sk.rank_ic ?? 0) <= 0 ? "neg" : undefined} />
-        <Stat label="p-value" value={sk.available ? num(sk.p_value, 3) : "—"} hint="overlap-adjusted" />
+        <Stat label={ml.panel ? "Mean rank IC" : "Rank IC"} value={sk.available ? num(sk.rank_ic, 3) : "—"} hint={sk.available ? `${sk.out_of_sample ? "test" : "all"} ${ml.panel ? "dates" : "rows"}` : "no predictions"} tone={sk.available && (sk.rank_ic ?? 0) <= 0 ? "neg" : undefined} />
+        <Stat label="p-value" value={sk.available ? num(sk.p_value, 3) : "—"} hint={ml.panel ? "Newey-West" : "overlap-adjusted"} />
         <Stat label="Train → test IC" value={sp.available ? `${num(sp.train_ic, 2)} → ${num(sp.test_ic, 2)}` : "—"} />
-        <Stat label="Label uniqueness" value={num(ml.label_overlap.average_uniqueness, 2)} hint={`effective n ${num(ml.label_overlap.effective_n, 0)} of ${int(ml.n_rows)}`} />
+        <Stat label="Label uniqueness" value={num(ml.label_overlap.average_uniqueness, 2)} hint={`effective n ${num(ml.label_overlap.effective_n, 0)} of ${int(ml.panel ? ml.n_dates : ml.n_rows)} ${ml.panel ? "dates" : "rows"}`} />
         <Stat label="CV inflation" value={ml.cv_probe.available ? num(worstInflation(ml.cv_probe), 3) : "—"} hint="shuffled − purged" />
-        <Stat label="Features" value={int(ml.n_features)} />
+        {ml.panel ? <Stat label="Symbols" value={int(ml.n_symbols)} hint={`${int(ml.n_dates)} dates`} /> : <Stat label="Features" value={int(ml.n_features)} />}
       </div>
       <Note><span className="mt-3 block">Predictions are audited as supplied; the model and its training procedure are not visible. Skill is measured on test rows when your file marks a train/test split.</span></Note>
     </Card>
@@ -164,7 +164,7 @@ function ProbeTable({ p, label }: { p: CvProbe; label: string }) {
   const sc = p.schemes!;
   return (
     <div className="mt-2">
-      <div className="mb-1 text-[12.5px] font-medium">{label} <span className="font-normal text-muted">· {p.n_features} feature(s), {p.k} folds, embargo {p.embargo} rows</span></div>
+      <div className="mb-1 text-[12.5px] font-medium">{label} <span className="font-normal text-muted">· {p.n_features} feature(s), {p.k} folds{p.unit === "dates" ? " of whole dates" : ""}, embargo {p.embargo} {p.unit ?? "rows"}</span></div>
       <Table head={["Validation scheme", "Out-of-fold rank IC", "Folds"]} align={["l", "r", "r"]}
         rows={[["Shuffled k-fold", num(sc.shuffled.rank_ic, 3), int(sc.shuffled.folds)], ["Contiguous k-fold", num(sc.contiguous.rank_ic, 3), int(sc.contiguous.folds)],
           ["Purged + embargoed k-fold", num(sc.purged.rank_ic, 3), int(sc.purged.folds)],
@@ -181,10 +181,20 @@ function SignalLab({ r }: { r: R }) {
   const ov = ml.label_overlap;
   const cv = ml.cv_probe;
   const bs = sk.bootstrap;
+  const u = ml.panel ? "dates" : "rows";
+  const qs = sk.quantile_spread;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card title="Predictive skill" subtitle={sk.available ? `Measured on ${sk.scope}` : undefined}>
-        {sk.available ? (
+        {sk.available && sk.panel ? (
+          <>
+            <KV cols={1} rows={[["Dates", int(sk.n)], ["Assets per date (mean)", num(sk.mean_assets_per_date, 0)], ["Mean rank IC", num(sk.rank_ic, 3)], ["IC standard deviation", num(sk.ic_std, 3)],
+              ["ICIR (per date)", num(sk.icir, 2)], ["Dates with positive IC", pct(sk.positive_ic_share, 1)], ["Newey-West t-statistic", num(sk.t_stat)],
+              [`Newey-West p-value (lag ${sk.newey_west_lag})`, num(sk.p_value, 4)], ["p-value ignoring overlap", num(sk.naive?.p_value, 4)],
+              ["Bootstrap 95% interval (mean IC)", bs?.available ? `[${num(bs.lower, 3)}, ${num(bs.upper, 3)}]` : "not available"]]} />
+            <Note><span className="mt-2 block">IC is the rank correlation between prediction and label across symbols on each date. Newey-West errors allow for overlapping labels making consecutive dates&apos; ICs dependent.</span></Note>
+          </>
+        ) : sk.available ? (
           <KV cols={1} rows={[["Rows", int(sk.n)], ["Effective sample size", num(sk.effective_n, 1)], ["Rank IC (Spearman)", num(sk.rank_ic, 3)], ["Pearson IC", num(sk.pearson_ic, 3)],
             ["Hit rate (sign agreement)", pct(sk.hit_rate, 1)], ["t-statistic (effective n)", num(sk.t_stat)], ["p-value (effective n)", num(sk.p_value, 4)],
             ["p-value if rows were independent", num(sk.naive?.p_value, 4)],
@@ -193,14 +203,14 @@ function SignalLab({ r }: { r: R }) {
         ) : <Note>Not measured: {sk.reason}</Note>}
       </Card>
       <Card title="Label overlap" subtitle={`Spans from the ${ml.label_span_source}`}>
-        <KV cols={1} rows={[["Rows", int(ml.n_rows)], ["Mean label span (rows)", num(ov.mean_span, 1)], ["Longest span (rows)", int(ov.max_span)], ["Mean concurrency", num(ov.mean_concurrency, 2)],
-          ["Average uniqueness", num(ov.average_uniqueness, 3)], ["Effective sample size", num(ov.effective_n, 1)]]} />
-        <Note><span className="mt-2 block">Overlapping labels share the same future returns, so neighbouring rows are not independent. Significance tests above use the effective sample size (López de Prado 2018, ch. 4).</span></Note>
+        <KV cols={1} rows={[[ml.panel ? "Dates" : "Rows", int(ml.panel ? ml.n_dates : ml.n_rows)], [`Mean label span (${u})`, num(ov.mean_span, 1)], [`Longest span (${u})`, int(ov.max_span)], ["Mean concurrency", num(ov.mean_concurrency, 2)],
+          ["Average uniqueness", num(ov.average_uniqueness, 3)], [`Effective sample size (${u})`, num(ov.effective_n, 1)]]} />
+        <Note><span className="mt-2 block">Overlapping labels share the same future returns, so neighbouring {u} are not independent. {ml.panel ? "The panel's significance tests use Newey-West errors with a lag of the longest span minus one." : "Significance tests above use the effective sample size (López de Prado 2018, ch. 4)."}</span></Note>
       </Card>
       <Card title="Train / test comparison">
         {sp.available ? (
           <KV cols={1} rows={[["Train rank IC", num(sp.train_ic, 3)], ["Test rank IC", num(sp.test_ic, 3)], ["Retention (test ÷ train)", num(sp.retention, 2)],
-            ["Train rows", int(sp.n_train)], ["Test rows", int(sp.n_test)], ["Test strictly after training", sp.test_after_train ? "yes" : "no (interleaved with training rows)"]]} />
+            [`Train ${u}`, int(sp.n_train)], [`Test ${u}`, int(sp.n_test)], ["Test strictly after training", sp.test_after_train ? "yes" : "no (interleaved with training rows)"]]} />
         ) : <Note>Not measured: {sp.reason}</Note>}
       </Card>
       <Card title="Cross-validation leakage probe" subtitle={cv.available ? cv.baseline : undefined}>
@@ -208,12 +218,26 @@ function SignalLab({ r }: { r: R }) {
           <>
             <ProbeTable p={cv} label="All features" />
             {cv.excluding_flagged?.available && <ProbeTable p={cv.excluding_flagged} label={`Without ${cv.excluding_flagged.excluded?.join(", ")}`} />}
+            {cv.sampling && <Note><span className="mt-2 block">{cv.sampling}</span></Note>}
             <Note><span className="mt-2 block">The same transparent baseline is fitted three ways. When shuffled folds score well above purged folds, information leaks between neighbouring rows and random-split validation overstates skill. This measures the data, not your model.</span></Note>
           </>
         ) : <Note>Not performed: {cv.reason}</Note>}
       </Card>
+      {qs?.available && (
+        <Card title="Quintile spread" subtitle={`${int(qs.n_dates)} dates with at least 10 assets`} className="lg:col-span-2">
+          <div className="grid gap-4 md:grid-cols-[1fr_2fr]">
+            <KV cols={1} rows={[["Top minus bottom (mean label)", num(qs.mean_spread, 4)], ["Newey-West t-statistic", num(qs.t_stat)], ["Dates with positive spread", pct(qs.hit_rate, 1)]]} />
+            <Table head={["Quintile", ...(qs.mean_label_by_quantile ?? []).map((_, i) => (i === 0 ? "1 (lowest)" : i === (qs.n_quantiles ?? 5) - 1 ? `${i + 1} (highest)` : String(i + 1)))]} align={["l", "r", "r", "r", "r", "r"]}
+              rows={[["Mean label", ...(qs.mean_label_by_quantile ?? []).map((v) => num(v, 4))]]} />
+          </div>
+          <Note><span className="mt-2 block">{qs.note}</span></Note>
+        </Card>
+      )}
+      {(r.charts.cumulative_ic?.length ?? 0) > 0 && (
+        <Card className="lg:col-span-2"><SeriesChart title="Cumulative rank IC" data={r.charts.cumulative_ic!} ylabel="Cumulative IC" caption="Running sum of each date's cross-sectional rank IC on the rows used for the skill measurement. A steady upward slope means consistent skill; flat or falling stretches show when it stopped working." /></Card>
+      )}
       {(r.charts.ic_by_year?.length ?? 0) > 0 && <Card className="lg:col-span-2"><IcByYearChart data={r.charts.ic_by_year!} /></Card>}
-      <Card title="Feature screen" subtitle="Same-row rank correlation of each feature with the label" className="lg:col-span-2">
+      <Card title="Feature screen" subtitle={ml.panel ? "Mean per-date rank correlation of each feature with the label" : "Same-row rank correlation of each feature with the label"} className="lg:col-span-2">
         {ml.feature_screen.length ? (
           <div className="max-h-80 overflow-auto">
             <Table head={["Feature", "Rank correlation with label", ""]} align={["l", "r", "l"]}
