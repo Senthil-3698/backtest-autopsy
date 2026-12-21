@@ -75,6 +75,8 @@ _Last updated: 2026-12-21 · Merged to `main`_
   empty states), refined spacing and 12 px cards, responsive sidebar with an accessible mobile drawer
   (Escape and focus return), no horizontal overflow at 390, 820 or 1440 px. Text colours meet
   4.5:1 contrast on their surfaces; chart series pass the colour-vision checks.
+  Verified: CI run 50889054929 8/8 green; Windows 11 (Python 3.13) at 31c70d3: engine 157 passed,
+  API 34 passed, build succeeded, ranking-momentum sample completes (High Integrity Concerns).
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
