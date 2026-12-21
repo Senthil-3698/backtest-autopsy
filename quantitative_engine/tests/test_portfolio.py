@@ -221,3 +221,19 @@ def test_delisting_stress_hand_check_and_severity():
     b2.loc[b2.index[-1], "delisting_return"] = -0.1
     p2 = portfolio.split_panel(pd.concat([a.assign(delisting_return=np.nan), b2]))
     assert not portfolio.delisting_stress(p2, long, ZERO, 1000.0, 1.0, 252.0, years=30 / 252)["available"]
+
+
+def test_buy_and_hold_benchmark_and_sleeve_metrics_include_delisting():
+    days = pd.bdate_range("2021-01-04", periods=30)
+    a = _bars(np.full(30, 100.0), days, "A").assign(delisting_return=np.nan)
+    b = _bars(np.linspace(50, 60, 20), days[:20], "B").assign(delisting_return=np.nan)
+    b.loc[b.index[-1], "delisting_return"] = -0.4
+    panel = portfolio.split_panel(pd.concat([a, b]))
+    bh = portfolio.buy_and_hold(panel, 1000.0).to_numpy()
+    assert bh[19] == pytest.approx(500 + 500 * 60 / 50)  # last bar of B: before the delisting
+    assert bh[20:] == pytest.approx(np.full(10, 500 + 0.6 * 500 * 60 / 50))  # buy-and-hold bears the -40%
+    long = {s: np.ones(len(panel.bars[s])) for s in panel.symbols}
+    sb = {x["symbol"]: x for x in portfolio.simulate_portfolio(panel, long, ZERO, 1000.0, 1.0, 252.0).sleeves}["B"]
+    # sleeve total return includes the delisting step and matches its net P&L
+    assert sb["total_return"] == pytest.approx(sb["net_pnl"] / 500.0)
+    assert sb["max_drawdown"] == pytest.approx(-0.4)

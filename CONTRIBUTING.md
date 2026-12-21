@@ -16,7 +16,8 @@ Read `CLAUDE.md` (rules), `DEVELOPMENT_STATUS.md` and `ROADMAP.md` before propos
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e quantitative_engine[test] -e backend[dev]
+pip install -c requirements/dev.lock -e quantitative_engine[test] -e backend[dev] mypy pandas-stubs scipy-stubs
+(cd quantitative_engine && mypy autopsy_engine)      # strict mode, enforced in CI
 pytest quantitative_engine/tests backend/tests
 
 cd frontend && npm ci && npm run typecheck && npm run build
@@ -24,6 +25,20 @@ cd frontend && npm ci && npm run typecheck && npm run build
 
 End-to-end: start the API on :8000 and `npm start` on :3000, install Playwright with Chromium,
 then `node tests/e2e/smoke.mjs`. See `documentation/TESTING.md`.
+
+## Dependency pinning
+
+`requirements/runtime.lock` (what the Docker image installs) and `requirements/dev.lock` (CI and
+development) are generated with [uv](https://github.com/astral-sh/uv) for Python 3.11 to 3.13 and
+used as pip constraints, so every install resolves the same versions. After changing a
+dependency range in a `pyproject.toml`, regenerate both:
+
+```bash
+uv pip compile --universal --python-version 3.11 quantitative_engine/pyproject.toml backend/pyproject.toml \
+  --extra postgres --extra s3 -o requirements/runtime.lock
+uv pip compile --universal --python-version 3.11 quantitative_engine/pyproject.toml backend/pyproject.toml \
+  requirements/dev.in --extra postgres --extra s3 --extra dev --extra test -o requirements/dev.lock
+```
 
 ## Pull requests
 

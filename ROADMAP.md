@@ -18,7 +18,7 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] `pip-audit` and `npm audit` in CI.
 - [x] Public demo kit: Render Blueprint, demo mode, Vercel build guard.
 - [ ] Deploy the public demo (needs the owner's Render and Vercel accounts).
-- [ ] Pin Python dependency versions with a lock file.
+- [x] Pin Python dependency versions with a lock file (`requirements/*.lock`), and enforce `mypy --strict` on the engine in CI.
 - [ ] Shared rate-limit store and job queue for more than one API instance.
 
 ## Later (Phase 5: depth)

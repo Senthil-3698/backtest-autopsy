@@ -1,0 +1,4 @@
+# Development-only tools (type checking). Runtime and test dependencies come from the pyproject files.
+mypy
+pandas-stubs
+scipy-stubs

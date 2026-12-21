@@ -5,6 +5,7 @@ VaR and ES are reported as POSITIVE loss fractions per period (e.g. 0.021 = 2.1%
 
 from __future__ import annotations
 
+from typing import Any
 import math
 
 import numpy as np
@@ -134,12 +135,13 @@ def pnl_concentration(trades: pd.DataFrame) -> dict[str, object]:
     return out
 
 
-def period_concentration(returns: pd.Series) -> dict[str, float | int | None]:
+def period_concentration(returns: pd.Series) -> dict[str, Any]:
     """How much of the compounded result comes from the best calendar months/years."""
     if len(returns) < 2:
         return {}
-    monthly = (1 + returns).groupby(returns.index.to_period("M")).prod() - 1
-    yearly = (1 + returns).groupby(returns.index.to_period("Y")).prod() - 1
+    idx = pd.DatetimeIndex(returns.index)
+    monthly = (1 + returns).groupby(idx.to_period("M")).prod() - 1
+    yearly = (1 + returns).groupby(idx.to_period("Y")).prod() - 1
     lm = np.log1p(monthly.clip(lower=-0.999999))
     total_log = float(lm.sum())
     k = max(1, int(math.ceil(0.1 * lm.size)))
@@ -180,6 +182,6 @@ def benchmark_relation(returns: pd.Series, benchmark: pd.Series, periods_per_yea
         "alpha_annualized": alpha,
         "tracking_error": te,
         "information_ratio": float(active.mean() * periods_per_year / te) if te > 0 else None,
-        "benchmark_total_return": float((1 + df["b"]).prod() - 1),
-        "strategy_total_return": float((1 + df["s"]).prod() - 1),
+        "benchmark_total_return": float(np.prod(1 + df["b"].to_numpy(dtype=float)) - 1),
+        "strategy_total_return": float(np.prod(1 + df["s"].to_numpy(dtype=float)) - 1),
     }

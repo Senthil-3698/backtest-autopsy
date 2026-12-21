@@ -6,9 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
     BA_DATA_DIR=/data
 WORKDIR /app
+COPY requirements/runtime.lock ./requirements/runtime.lock
 COPY quantitative_engine ./quantitative_engine
 COPY backend ./backend
-RUN pip install --no-cache-dir ./quantitative_engine "./backend[postgres,s3]" \
+# Exact versions from the lock file (see documentation/DEPLOYMENT.md, "Dependency pinning").
+RUN pip install --no-cache-dir -c requirements/runtime.lock ./quantitative_engine "./backend[postgres,s3]" \
  && useradd --system --uid 10001 autopsy && mkdir -p /data && chown autopsy /data
 USER autopsy
 VOLUME ["/data"]

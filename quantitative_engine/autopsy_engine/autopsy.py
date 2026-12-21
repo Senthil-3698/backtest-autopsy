@@ -14,7 +14,8 @@ from __future__ import annotations
 import itertools
 import math
 from datetime import datetime, timezone
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -73,19 +74,21 @@ def _hist(r: np.ndarray, bins: int = 40) -> dict[str, list[float]]:
 
 
 def _monthly_table(returns: pd.Series) -> list[dict[str, Any]]:
-    m = (1 + returns).groupby([returns.index.year, returns.index.month]).prod() - 1
-    return [{"year": int(y), "month": int(mo), "return": float(v)} for (y, mo), v in m.items()]
+    idx = pd.DatetimeIndex(returns.index)
+    m = (1 + returns).groupby([idx.year, idx.month]).prod() - 1
+    keys = cast("list[tuple[int, int]]", list(m.index))
+    return [{"year": int(y), "month": int(mo), "return": float(v)} for (y, mo), v in zip(keys, m.to_numpy(dtype=float))]
 
 
-def _ppy(index: pd.DatetimeIndex, cfg: AnalysisConfig) -> tuple[float, str, bool]:
+def _ppy(index: pd.Index, cfg: AnalysisConfig) -> tuple[float, str, bool]:
     if cfg.periods_per_year:
         return float(cfg.periods_per_year), "user-specified", False
-    return ts.infer_periods_per_year(index)
+    return ts.infer_periods_per_year(pd.DatetimeIndex(index))
 
 
 def _series_block(returns: pd.Series, cfg: AnalysisConfig, ppy: float, freq_desc: str, irregular: bool) -> dict[str, Any]:
     r = returns.to_numpy(dtype=float)
-    years = ts.elapsed_years(returns.index) if len(returns) > 1 else None
+    years = ts.elapsed_years(pd.DatetimeIndex(returns.index)) if len(returns) > 1 else None
     # elapsed time between first and last return understates by one period; add it back
     if years:
         years += 1.0 / ppy
@@ -148,7 +151,8 @@ def _finish(result: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
     result["findings"] = [f.model_dump(mode="json") | {"severity_label": f.severity.label} for f in findings]
     result["scores"] = scoring.score(findings)
     result["unable_to_assess"] = [{"check_id": f.check_id, "title": f.title, "reason": f.technical} for f in findings if f.severity.value == "unable_to_assess"]
-    return _json(result)
+    out: dict[str, Any] = _json(result)
+    return out
 
 
 # ------------------------------------------------------------------ Workflow A: trades
@@ -168,7 +172,7 @@ def realized_equity(trades: pd.DataFrame, pnl: pd.Series, capital: float) -> pd.
     return capital + daily.cumsum()
 
 
-def _equity_metrics_builder(trades: pd.DataFrame, capital: float, ppy: float, rf: float):
+def _equity_metrics_builder(trades: pd.DataFrame, capital: float, ppy: float, rf: float) -> Callable[[pd.Series], dict[str, float | None]]:
     def build(pnl: pd.Series) -> dict[str, float | None]:
         eq = realized_equity(trades, pnl, capital)
         eq = pd.concat([pd.Series([capital], index=[eq.index[0] - pd.Timedelta(days=1)]), eq])
@@ -423,7 +427,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     perf = _series_block(returns, cfg, ppy, desc, irregular)
     perf["exposure_fraction"] = sim.exposure
     perf["turnover_annual"] = sim.turnover_annual
-    tstats = tm.trade_statistics(sim.trades) if len(sim.trades) else {"n_trades": 0}
+    tstats: dict[str, Any] = tm.trade_statistics(sim.trades) if len(sim.trades) else {"n_trades": 0}
     tstats["total_commission"] = sim.total_commission
     tstats["total_slippage"] = sim.total_slippage
     market = portfolio.buy_and_hold(panel, cfg.initial_capital) if panel is not None else bars["close"]
@@ -474,14 +478,14 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         cost["reason"] = "The strategy never traded."
     if "volume" in bars and sim.n_fills and len(sim.trades):
         parts = []
-        for sym, b in (panel.bars.items() if panel is not None else [("SIM", bars)]):
-            tr = sim.trades[sim.trades["symbol"] == sym] if panel is not None else sim.trades
-            if not len(tr):
+        for sym, sym_bars in (panel.bars.items() if panel is not None else [("SIM", bars)]):
+            st_ = sim.trades[sim.trades["symbol"] == sym] if panel is not None else sim.trades
+            if not len(st_):
                 continue
-            adv = (b["close"] * b["volume"]).rolling(20).mean().shift(1)
-            dvol = b["close"].pct_change().rolling(20).std().shift(1)
-            ent = tr["entry_time"]
-            parts.append(costs.square_root_impact_bps(tr["entry_notional"].to_numpy(), adv.reindex(ent).to_numpy(), dvol.reindex(ent).to_numpy()))
+            adv = (sym_bars["close"] * sym_bars["volume"]).rolling(20).mean().shift(1)
+            dvol = sym_bars["close"].pct_change().rolling(20).std().shift(1)
+            ent = st_["entry_time"]
+            parts.append(costs.square_root_impact_bps(st_["entry_notional"].to_numpy(), adv.reindex(ent).to_numpy(), dvol.reindex(ent).to_numpy()))
         if parts:
             imp = np.concatenate(parts)
             imp = imp[np.isfinite(imp)]

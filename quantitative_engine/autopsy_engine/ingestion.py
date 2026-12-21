@@ -171,7 +171,7 @@ def suggest_mapping(columns: list[str], kind: DatasetKind) -> tuple[dict[str, st
 def detect_kind(columns: list[str]) -> tuple[DatasetKind, dict[str, float]]:
     scores: dict[str, float] = {}
     for kind in ("trades", "ohlcv", "returns"):
-        mapping, conf = suggest_mapping(columns, kind)  # type: ignore[arg-type]
+        mapping, conf = suggest_mapping(columns, kind)
         req = REQUIRED_BY_KIND[kind]
         req_score = sum(conf[f] for f in req) / len(req)
         opt = [f for f in mapping if f not in req]

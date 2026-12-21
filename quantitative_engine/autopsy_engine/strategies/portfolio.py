@@ -136,6 +136,8 @@ def simulate_portfolio(panel: Panel, targets: dict[str, np.ndarray], costs: Cost
         if s.open_position:
             open_list.append(sym)
         a = s.returns.to_numpy()
+        if dl_pnl:  # the delisting move is part of the sleeve's own return history
+            a = np.append(a, dl_pnl / float(s.equity.iloc[-1]) if s.equity.iloc[-1] > 0 else -1.0)
         n_after = int((cal > b.index[-1]).sum())
         n_before = int((cal < b.index[0]).sum())
         sleeves.append({
@@ -175,12 +177,22 @@ def simulate_portfolio(panel: Panel, targets: dict[str, np.ndarray], costs: Cost
 
 
 def buy_and_hold(panel: Panel, initial_capital: float) -> pd.Series:
-    """Equal-capital buy-and-hold of the same symbols, same sleeve conventions, no costs."""
+    """Equal-capital buy-and-hold of the same symbols, same sleeve conventions (including supplied
+    delisting returns, which a buy-and-hold holder always bears), no costs."""
     cap = initial_capital / len(panel.symbols)
-    total = np.zeros(len(panel.calendar))
+    cal = panel.calendar
+    total = np.zeros(len(cal))
     for sym in panel.symbols:
         c = panel.bars[sym]["close"]
-        total += sleeve_on_calendar(cap * c / c.iloc[0], panel.calendar, cap)
+        value = sleeve_on_calendar(cap * c / c.iloc[0], cal, cap)
+        r = panel.delisting.get(sym)
+        if r is not None:
+            after = cal > c.index[-1]
+            if after.any():
+                value[after] = value[after][0] * (1.0 + r)
+            else:
+                value[-1] *= 1.0 + r
+        total += value
     return pd.Series(total, index=panel.calendar, name="buy_and_hold")
 
 

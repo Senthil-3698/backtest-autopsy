@@ -31,6 +31,10 @@ _Last updated: 2026-12-21 · Merged to `main`_
   as an equal-capital portfolio of independent sleeves, with per-symbol contributions, an
   equal-capital buy-and-hold benchmark, survivorship evidence from where each history ends, and
   a labelled synthetic 10-stock sample.
+- **Engineering hardening**: `mypy --strict` clean and enforced in CI; Python dependencies pinned
+  with uv lock files used as pip constraints in Docker and CI; pip-audit runs on the pinned set.
+  The equal-capital buy-and-hold benchmark and per-sleeve metrics now include supplied delisting
+  returns.
 - **Delisting returns**: optional `delisting_return` column on a symbol's last bar, validated and
   applied to positions still open (portfolio and single-symbol audits); the universe-history check
   is clean only when every dropped symbol has one. A hypothetical stress test (−30%, −55%, −100%)
@@ -45,7 +49,8 @@ _Last updated: 2026-12-21 · Merged to `main`_
 
 | Suite | Result |
 |---|---|
-| `pytest quantitative_engine/tests` | 91 passed |
+| `pytest quantitative_engine/tests` | 92 passed |
+| `mypy --strict` on `quantitative_engine` (pandas-stubs) | no issues |
 | `pytest backend/tests` (SQLite) | 28 passed |
 | `pytest backend/tests` (PostgreSQL 16) | 28 passed |
 | Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |
@@ -65,7 +70,7 @@ severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
 - S3 storage against a hosted provider (verified with an in-memory client and the moto S3
   emulator only).
 - The new CI jobs (api-postgres, docker, dependency-audit) until their first run on GitHub.
-- Windows-specific behaviour.
+- Docker on Windows. (Native Windows was verified on the owner's PC on 2026-12-21 with Python 3.13 at commit 46cfdd3: engine 86 passed, API 28 passed, and the app built and ran without Docker. Later commits have been run there but not re-tested.)
 
 ## Known gaps and bugs
 

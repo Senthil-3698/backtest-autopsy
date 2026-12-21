@@ -80,10 +80,10 @@ def bootstrap_ci(
     level: float = 0.95,
     seed: int = 0,
     mean_block: float | None = None,
-) -> dict[str, float | int | None]:
+) -> dict[str, Any]:
     r = np.asarray(returns, dtype=float)
     if r.size < 20:
-        return {"available": False, "reason": "fewer than 20 observations"}  # type: ignore[dict-item]
+        return {"available": False, "reason": "fewer than 20 observations"}
     b = mean_block if mean_block is not None else politis_white_block_length(r)
     rng = np.random.default_rng(seed)
     vals = []
@@ -92,12 +92,12 @@ def bootstrap_ci(
         if v is not None and np.isfinite(v):
             vals.append(v)
     if len(vals) < n_boot * 0.5:
-        return {"available": False, "reason": "statistic undefined in most resamples"}  # type: ignore[dict-item]
+        return {"available": False, "reason": "statistic undefined in most resamples"}
     a = np.array(vals)
     lo, hi = np.quantile(a, [(1 - level) / 2, 1 - (1 - level) / 2])
     point = stat(r)
     return {
-        "available": True,  # type: ignore[dict-item]
+        "available": True,
         "point": point,
         "lower": float(lo),
         "upper": float(hi),
@@ -178,7 +178,7 @@ def price_perturbation_trades(trades: pd.DataFrame, noise_bps: float = 5.0, n_si
 
 def subperiod_table(returns: pd.Series, periods_per_year: float, risk_free_rate: float = 0.0) -> list[dict[str, object]]:
     rows = []
-    for year, r in returns.groupby(returns.index.year):
+    for year, r in returns.groupby(pd.DatetimeIndex(returns.index).year):
         if len(r) < 5:
             continue
         rows.append({
@@ -241,14 +241,14 @@ def regime_table(returns: pd.Series, market_close: pd.Series | None, market_retu
     return out
 
 
-def rolling_consistency(returns: pd.Series, window: int, periods_per_year: float) -> dict[str, float | int | None]:
+def rolling_consistency(returns: pd.Series, window: int, periods_per_year: float) -> dict[str, Any]:
     if len(returns) < window + 10:
-        return {"available": False}  # type: ignore[dict-item]
+        return {"available": False}
     from autopsy_engine.risk import rolling_sharpe
 
     rs = rolling_sharpe(returns, window, periods_per_year).dropna()
     return {
-        "available": True,  # type: ignore[dict-item]
+        "available": True,
         "window": window,
         "fraction_windows_positive_sharpe": float((rs > 0).mean()),
         "min_rolling_sharpe": float(rs.min()),
@@ -265,7 +265,7 @@ def _sr(m: np.ndarray, ppy: float) -> np.ndarray:
         return np.where(sd > 1e-15, m.mean(axis=0) / sd * math.sqrt(ppy), 0.0)
 
 
-def walk_forward(grid_returns: pd.DataFrame, n_folds: int, periods_per_year: float, anchored: bool = True, min_train: int = 126) -> dict[str, object]:
+def walk_forward(grid_returns: pd.DataFrame, n_folds: int, periods_per_year: float, anchored: bool = True, min_train: int = 126) -> dict[str, Any]:
     """Walk-forward selection over a matrix of variant returns (columns = parameter sets).
 
     The data are cut into ``n_folds + 1`` contiguous segments. For fold k, the variant with the
@@ -322,7 +322,7 @@ def parameter_stability(grid_metrics: Sequence[Mapping[str, Any]], param_names: 
     if len(df) < 3 or "sharpe" not in df:
         return {"available": False, "reason": "fewer than 3 parameter combinations"}
     s = df["sharpe"].astype(float).fillna(0.0)
-    best_i = int(s.idxmax())
+    best_i = int(np.argmax(s.to_numpy()))
     # neighbours: combos whose every parameter is within one grid step of the chosen point
     steps = {}
     for p in param_names:
@@ -344,7 +344,7 @@ def parameter_stability(grid_metrics: Sequence[Mapping[str, Any]], param_names: 
         "best_sharpe": float(s.max()),
         "median_sharpe": float(s.median()),
         "worst_sharpe": float(s.min()),
-        "best_params": {p: float(df.loc[best_i, p]) for p in param_names},
+        "best_params": {p: float(df[p].to_numpy(dtype=float)[best_i]) for p in param_names},
     }
     centre = {p: float(chosen[p]) for p in param_names}
     mask = df.apply(lambda r: is_neighbour(r, centre), axis=1)

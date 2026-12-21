@@ -79,6 +79,12 @@ Verification so far: unit tests with an in-memory client, and a round trip throu
 client against a local S3-protocol emulator (moto server). Not yet tested against a hosted
 provider.
 
+## Dependency pinning
+
+The API image installs exact versions from `requirements/runtime.lock` (pip constraints), and CI
+audits that same file with `pip-audit`. To pick up security fixes, regenerate the lock files as
+described in `CONTRIBUTING.md` and let CI run.
+
 ## Migrations
 
 The API applies Alembic migrations at startup. To create a new one after changing `db.py`:

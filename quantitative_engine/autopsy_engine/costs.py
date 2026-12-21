@@ -13,7 +13,7 @@ reaches zero, solved by bisection on a monotone function.
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
@@ -51,7 +51,7 @@ def bisect_break_even(f: Callable[[float], float], lo: float = 0.0, hi: float = 
     return hi
 
 
-def trade_cost_stress(trades: pd.DataFrame, equity_builder: Callable[[pd.Series], dict[str, float | None]], grid_bps: list[float] | None = None) -> dict[str, object]:
+def trade_cost_stress(trades: pd.DataFrame, equity_builder: Callable[[pd.Series], dict[str, float | None]], grid_bps: list[float] | None = None) -> dict[str, Any]:
     """Stress a trade list. ``equity_builder`` maps a per-trade net P&L series to summary metrics."""
     grid = grid_bps or DEFAULT_GRID_BPS
     if "entry_notional" not in trades:
@@ -85,4 +85,4 @@ def square_root_impact_bps(order_notional: np.ndarray, adv_notional: np.ndarray,
     """
     with np.errstate(divide="ignore", invalid="ignore"):
         part = np.where(adv_notional > 0, order_notional / adv_notional, np.nan)
-    return y * daily_vol * np.sqrt(part) * 1e4
+    return np.asarray(y * daily_vol * np.sqrt(part) * 1e4, dtype=float)

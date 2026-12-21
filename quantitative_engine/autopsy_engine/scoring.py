@@ -34,7 +34,7 @@ def _r5(x: float) -> int:
 
 
 def score(findings: list[Finding]) -> dict[str, Any]:
-    dims = []
+    dims: list[dict[str, Any]] = []
     for d in Dimension:
         fs = [f for f in findings if f.dimension == d]
         assessed = [f for f in fs if f.severity != Severity.UNABLE]

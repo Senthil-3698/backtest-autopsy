@@ -53,7 +53,8 @@ backtest-autopsy/
 
 ## Engineering conventions
 
-- Python ≥ 3.11, type hints everywhere (`mypy --strict` is a target, not yet enforced in CI).
+- Python ≥ 3.11, type hints everywhere. `mypy --strict` (with pandas-stubs) is enforced in CI for `quantitative_engine`.
+- Python dependencies are pinned in `requirements/*.lock` (uv, used as pip constraints); regenerate them when a range changes.
 - `quantitative_engine` is importable and testable without FastAPI, a database or a network.
 - Deterministic analytics: every stochastic routine takes an explicit `seed`; seeds are stored in
   the analysis configuration and printed in the report.

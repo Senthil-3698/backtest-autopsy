@@ -70,13 +70,14 @@ def _num(s: pd.Series) -> pd.Series:
         .str.strip()
         .str.replace(r"[,$€£\s]", "", regex=True)
         .str.replace(r"^\((.*)\)$", r"-\1", regex=True)  # accounting negatives (123) -> -123
-        .replace({"": np.nan, "nan": np.nan, "NaN": np.nan, "null": np.nan, "None": np.nan, "-": np.nan})
     )
+    cleaned = cleaned.where(~cleaned.isin(["", "nan", "NaN", "null", "None", "-"]))
     return pd.to_numeric(cleaned, errors="coerce")
 
 
 def _time(s: pd.Series) -> pd.Series:
-    raw = s.astype(str).str.strip().replace({"": None, "nan": None, "NaT": None})
+    raw = s.astype(str).str.strip()
+    raw = raw.where(~raw.isin(["", "nan", "NaT"]))
     out = pd.to_datetime(raw, errors="coerce", utc=True, format="mixed")
     return out.dt.tz_convert(None)
 
@@ -118,11 +119,18 @@ def validate_trades(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[p
     out = pd.DataFrame(index=range(n))
     bad = pd.Series(False, index=range(n))
     warn_rows = pd.Series(False, index=range(n))
-    col = lambda f: df[mapping[f]].reset_index(drop=True) if mapping.get(f) else None  # noqa: E731
+    def col(f: str) -> pd.Series | None:
+        name = mapping.get(f)
+        return df[name].reset_index(drop=True) if name else None
+
+    def required(f: str) -> pd.Series:
+        s = col(f)
+        if s is None:
+            raise ValidationError(f"Required field '{f}' is not mapped to a column.")
+        return s
 
     for f in ("entry_time", "exit_time"):
-        raw = col(f)
-        parsed = _time(raw)
+        parsed = _time(required(f))
         missing = parsed.isna()
         rep.missing_by_field[f] = int(missing.sum())
         _flag(rep, missing, f, "invalid_timestamp", f"{f} is missing or not a valid timestamp", True, bad)
@@ -151,7 +159,7 @@ def validate_trades(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[p
 
     # Direction
     if mapping.get("direction"):
-        d = col("direction").astype(str).str.strip().str.lower().str.replace(r"[\s_-]", "", regex=True)
+        d = required("direction").astype(str).str.strip().str.lower().str.replace(r"[\s_-]", "", regex=True)
         mapped = d.map(_DIR_MAP)
         unknown = mapped.isna()
         _flag(rep, unknown, "direction", "unknown_direction", "direction not recognised (expected long/short/buy/sell)", True, bad)

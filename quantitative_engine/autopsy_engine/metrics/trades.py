@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
@@ -14,7 +16,7 @@ def _longest_run(mask: np.ndarray) -> int:
     return best
 
 
-def trade_statistics(trades: pd.DataFrame, pnl_col: str = "net_pnl") -> dict[str, float | int | None]:
+def trade_statistics(trades: pd.DataFrame, pnl_col: str = "net_pnl") -> dict[str, Any]:
     """Statistics over closed trades ordered by exit time.
 
     Win/loss rates exclude zero-P&L trades from neither numerator nor denominator: they are

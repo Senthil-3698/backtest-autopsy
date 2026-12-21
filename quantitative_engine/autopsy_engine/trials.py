@@ -181,7 +181,7 @@ def grid_overfitting(matrix: pd.DataFrame, audited: pd.Series | None, n_blocks: 
     except ValueError as e:
         out["pbo"], out["pbo_reason"] = None, str(e)
     srs = trial_sharpes(matrix)
-    ppy_grid, _, _ = ts.infer_periods_per_year(matrix.index)
+    ppy_grid, _, _ = ts.infer_periods_per_year(pd.DatetimeIndex(matrix.index))
     out["grid_periods_per_year"] = ppy_grid
     out["trial_sharpe_variance"] = float(np.var(srs, ddof=1))
     out["trial_sharpe_annualised"] = {"min": float(srs.min() * np.sqrt(ppy_grid)), "median": float(np.median(srs) * np.sqrt(ppy_grid)), "max": float(srs.max() * np.sqrt(ppy_grid))}

@@ -261,7 +261,8 @@ symbol are excluded and counted, and the portfolio construction is stated as an 
 - Share of capital for a sleeve = (final sleeve value − C/N) / C, so the shares sum to the
   portfolio's total return.
 - Benchmark default: equal-capital buy-and-hold of the same symbols under the same sleeve rules,
-  without costs. Regimes use this buy-and-hold index as the market proxy.
+  without costs, including any supplied delisting returns (a buy-and-hold holder always bears them).
+  A sleeve's own total return, Sharpe and drawdown include its delisting step. Regimes use this buy-and-hold index as the market proxy.
 - Cost stress, break-even, the parameter grid, walk-forward, PBO, DSR and the one-bar delay test
   re-simulate every sleeve. A grid is limited to 8,000 sleeve simulations (combinations × symbols).
 

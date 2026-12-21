@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,7 @@ def _arr(returns: np.ndarray | pd.Series | list[float]) -> np.ndarray:
 
 
 def per_period_rate(annual_rate: float, periods_per_year: float) -> float:
-    return (1.0 + annual_rate) ** (1.0 / periods_per_year) - 1.0
+    return float((1.0 + annual_rate) ** (1.0 / periods_per_year)) - 1.0
 
 
 def equity_curve(returns: np.ndarray, start: float = 1.0) -> np.ndarray:
@@ -51,7 +52,7 @@ def cagr(returns: np.ndarray, years: float) -> float | None:
     growth = float(np.prod(1.0 + r))
     if growth <= 0:
         return -1.0
-    return growth ** (1.0 / years) - 1.0
+    return float(growth ** (1.0 / years)) - 1.0
 
 
 def geometric_mean(returns: np.ndarray) -> float | None:
@@ -61,7 +62,7 @@ def geometric_mean(returns: np.ndarray) -> float | None:
     g = float(np.prod(1.0 + r))
     if g <= 0:
         return -1.0
-    return g ** (1.0 / r.size) - 1.0
+    return float(g ** (1.0 / r.size)) - 1.0
 
 
 def annualized_volatility(returns: np.ndarray, periods_per_year: float) -> float | None:
@@ -129,7 +130,7 @@ def drawdown_series(returns: np.ndarray) -> np.ndarray:
     """Drawdown at each point of the equity curve (length n + 1), values <= 0."""
     eq = equity_curve(_arr(returns))
     peaks = np.maximum.accumulate(eq)
-    return eq / peaks - 1.0
+    return np.asarray(eq / peaks - 1.0, dtype=float)
 
 
 def max_drawdown(returns: np.ndarray) -> float:
@@ -251,7 +252,7 @@ def summary(
     periods_per_year: float,
     risk_free_rate: float = 0.0,
     years: float | None = None,
-) -> dict[str, float | int | bool | None]:
+) -> dict[str, Any]:
     """Full time-series metric block. ``years`` defaults to n / P when timestamps are unknown."""
     r = _arr(returns)
     n = r.size
