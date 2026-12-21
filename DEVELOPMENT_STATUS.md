@@ -103,7 +103,7 @@ score IC 0.016, t 0.88; trade concentration High, benchmark High) and Conditiona
 - S3 storage against a hosted provider (verified with an in-memory client and the moto S3
   emulator only).
 - The new CI jobs (api-postgres, docker, dependency-audit) until their first run on GitHub.
-- Docker on Windows. (Native Windows was verified on the owner's PC on 2026-12-21 with Python 3.13 at commit 5c05040: engine 135 passed, API 32 passed on SQLite, and the app built and ran without Docker.)
+- Docker on Windows. (Native Windows was verified on the owner's PC on 2026-12-21 with Python 3.13 at commit a51f3eb: engine 157 passed, API 34 passed on SQLite; the ranking-momentum sample gave the same result as in CI, and the app built and ran without Docker.)
 
 ## Known gaps and bugs
 
