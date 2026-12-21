@@ -19,7 +19,7 @@ ENGINE = Path(bias.__file__).parent
 def _emitted_check_ids() -> set[str]:
     ids: set[str] = set()
     for p in ENGINE.glob("*.py"):
-        ids |= set(re.findall(r'_f\(\s*"([a-z_]+)"', p.read_text()))
+        ids |= set(re.findall(r'_f\(\s*"([a-z_]+)"', p.read_text(encoding="utf-8")))
     return ids
 
 

@@ -83,6 +83,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
   page lists it. Published examples reproduced in tests: the DSR worked example (0.9004, SR0 1.79),
   the t = 3 hurdle, alternative-beta and anomaly out-of-sample decay, delisting returns. Change: ranking IC
   and ML skill now need t >= 3 (p < 0.0027) for "No issue detected"; sample outcomes unchanged.
+  Verified: CI run 50898990810 8/8 green; Windows 11 (Python 3.13): API 35 passed, engine 172 of 173 at
+  48d4617. The one failure read engine sources with the Windows default encoding (cp1252); fixed by reading
+  them as UTF-8.
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
