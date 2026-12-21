@@ -91,7 +91,7 @@ ml-factor-panel Strong Evidence (composite 90: mean test IC 0.051, Newey-West t 
 - S3 storage against a hosted provider (verified with an in-memory client and the moto S3
   emulator only).
 - The new CI jobs (api-postgres, docker, dependency-audit) until their first run on GitHub.
-- Docker on Windows. (Native Windows was verified on the owner's PC on 2026-12-21 with Python 3.13 at commit d4f78e2: engine 132 passed, API 32 passed on SQLite, and the app built and ran without Docker.)
+- Docker on Windows. (Native Windows was verified on the owner's PC on 2026-12-21 with Python 3.13 at commit 5c05040: engine 135 passed, API 32 passed on SQLite, and the app built and ran without Docker.)
 
 ## Known gaps and bugs
 
