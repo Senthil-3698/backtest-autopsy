@@ -174,7 +174,7 @@ def drawdown_stats(returns: np.ndarray) -> DrawdownStats:
     deepest = min(episodes, key=lambda e: float(e["depth"]))  # type: ignore[arg-type]
     return DrawdownStats(
         max_drawdown=float(dd.min()),
-        average_drawdown=float(np.mean([e["depth"] for e in episodes])),
+        average_drawdown=float(np.mean(np.asarray([e["depth"] for e in episodes], dtype=float))),
         max_duration_periods=int(max(int(e["duration_periods"]) for e in episodes)),  # type: ignore[arg-type]
         max_recovery_periods=deepest["recovery_periods"],  # type: ignore[arg-type]
         n_episodes=len(episodes),

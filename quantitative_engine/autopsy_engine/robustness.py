@@ -302,7 +302,7 @@ def walk_forward(grid_returns: pd.DataFrame, n_folds: int, periods_per_year: flo
     if not folds:
         return {"available": False, "reason": "not enough data for walk-forward folds"}
     oos = pd.concat(oos_parts)
-    is_mean = float(np.mean([f["is_sharpe"] for f in folds]))
+    is_mean = float(np.mean(np.asarray([f["is_sharpe"] for f in folds], dtype=float)))
     oos_sr = ts.sharpe_ratio(oos.to_numpy(), periods_per_year)
     return {
         "available": True,
