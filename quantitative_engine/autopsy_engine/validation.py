@@ -1,0 +1,353 @@
+"""Validation and normalisation of mapped datasets.
+
+Principle: no row is silently discarded. Rows with blocking problems are excluded from
+analysis but are counted, listed (up to a cap) and summarised in the DataQualityReport.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+MAX_LISTED_ISSUES = 500
+PNL_RECONCILE_TOL = 0.01  # absolute currency tolerance plus relative 1e-6
+
+
+@dataclass
+class Issue:
+    row: int | None  # 1-based data row number (header excluded); None = dataset-level
+    field: str | None
+    code: str
+    message: str
+    blocking: bool
+
+
+@dataclass
+class DataQualityReport:
+    kind: str
+    rows_received: int
+    rows_usable: int
+    rows_excluded: int
+    issues: list[Issue] = field(default_factory=list)
+    issue_counts: dict[str, int] = field(default_factory=dict)
+    missing_by_field: dict[str, int] = field(default_factory=dict)
+    derived_fields: list[str] = field(default_factory=list)
+    assumptions: list[str] = field(default_factory=list)
+    score: float = 0.0  # 0..100, share of usable rows penalised by non-blocking issue rate
+
+    def add(self, issue: Issue) -> None:
+        self.issue_counts[issue.code] = self.issue_counts.get(issue.code, 0) + 1
+        if len(self.issues) < MAX_LISTED_ISSUES:
+            self.issues.append(issue)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "rows_received": self.rows_received,
+            "rows_usable": self.rows_usable,
+            "rows_excluded": self.rows_excluded,
+            "issue_counts": self.issue_counts,
+            "issues": [i.__dict__ for i in self.issues],
+            "issues_truncated": sum(self.issue_counts.values()) > len(self.issues),
+            "missing_by_field": self.missing_by_field,
+            "derived_fields": self.derived_fields,
+            "assumptions": self.assumptions,
+            "score": round(self.score, 1),
+        }
+
+
+class ValidationError(ValueError):
+    """Raised when a dataset cannot be analysed at all (e.g. required column unmapped)."""
+
+
+def _num(s: pd.Series) -> pd.Series:
+    cleaned = (
+        s.astype(str)
+        .str.strip()
+        .str.replace(r"[,$€£\s]", "", regex=True)
+        .str.replace(r"^\((.*)\)$", r"-\1", regex=True)  # accounting negatives (123) -> -123
+        .replace({"": np.nan, "nan": np.nan, "NaN": np.nan, "null": np.nan, "None": np.nan, "-": np.nan})
+    )
+    return pd.to_numeric(cleaned, errors="coerce")
+
+
+def _time(s: pd.Series) -> pd.Series:
+    raw = s.astype(str).str.strip().replace({"": None, "nan": None, "NaT": None})
+    out = pd.to_datetime(raw, errors="coerce", utc=True, format="mixed")
+    return out.dt.tz_convert(None)
+
+
+def _finalise_score(rep: DataQualityReport, flagged_rows: int) -> None:
+    if rep.rows_received == 0:
+        rep.score = 0.0
+        return
+    usable = rep.rows_usable / rep.rows_received
+    warn_rate = min(flagged_rows / rep.rows_received, 1.0)
+    rep.score = 100.0 * usable * (1.0 - 0.5 * warn_rate)
+
+
+def _flag(rep: DataQualityReport, mask: pd.Series, field_: str | None, code: str, msg: str, blocking: bool, bad: pd.Series) -> None:
+    idx = np.flatnonzero(mask.to_numpy())
+    for i in idx:
+        rep.add(Issue(int(i) + 1, field_, code, msg, blocking))
+    if blocking:
+        bad |= mask
+
+
+_DIR_MAP = {
+    "long": "long", "buy": "long", "l": "long", "b": "long", "1": "long", "+1": "long", "bull": "long",
+    "short": "short", "sell": "short", "s": "short", "-1": "short", "bear": "short", "sellshort": "short",
+}
+
+
+def validate_trades(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd.DataFrame, DataQualityReport]:
+    rep = DataQualityReport("trades", len(df), 0, 0)
+    for req in ("entry_time", "exit_time"):
+        if not mapping.get(req):
+            raise ValidationError(f"Required field '{req}' is not mapped to a column.")
+    have_pnl = bool(mapping.get("net_pnl") or mapping.get("gross_pnl"))
+    have_px = all(mapping.get(f) for f in ("entry_price", "exit_price", "quantity"))
+    if not have_pnl and not have_px:
+        raise ValidationError("Map either a P&L column (net or gross) or entry price, exit price and quantity.")
+
+    n = len(df)
+    out = pd.DataFrame(index=range(n))
+    bad = pd.Series(False, index=range(n))
+    warn_rows = pd.Series(False, index=range(n))
+    col = lambda f: df[mapping[f]].reset_index(drop=True) if mapping.get(f) else None  # noqa: E731
+
+    for f in ("entry_time", "exit_time"):
+        raw = col(f)
+        parsed = _time(raw)
+        missing = parsed.isna()
+        rep.missing_by_field[f] = int(missing.sum())
+        _flag(rep, missing, f, "invalid_timestamp", f"{f} is missing or not a valid timestamp", True, bad)
+        out[f] = parsed
+
+    for f in ("entry_price", "exit_price", "quantity", "gross_pnl", "net_pnl", "commission", "slippage"):
+        raw = col(f)
+        if raw is None:
+            continue
+        vals = _num(raw)
+        blank = raw.astype(str).str.strip().isin(["", "nan", "NaN", "null", "None"])
+        unparsable = vals.isna() & ~blank
+        rep.missing_by_field[f] = int(blank.sum())
+        _flag(rep, unparsable, f, "non_numeric", f"{f} is not numeric", True, bad)
+        out[f] = vals
+
+    for f in ("trade_id", "symbol", "strategy"):
+        raw = col(f)
+        out[f] = raw.astype(str).str.strip() if raw is not None else None
+    if mapping.get("trade_id") is None:
+        out["trade_id"] = [str(i + 1) for i in range(n)]
+        rep.derived_fields.append("trade_id (row number)")
+    if mapping.get("symbol") is None:
+        out["symbol"] = "UNSPECIFIED"
+        rep.assumptions.append("No symbol column: all trades treated as one instrument.")
+
+    # Direction
+    if mapping.get("direction"):
+        d = col("direction").astype(str).str.strip().str.lower().str.replace(r"[\s_-]", "", regex=True)
+        mapped = d.map(_DIR_MAP)
+        unknown = mapped.isna()
+        _flag(rep, unknown, "direction", "unknown_direction", "direction not recognised (expected long/short/buy/sell)", True, bad)
+        out["direction"] = mapped
+    elif "quantity" in out:
+        out["direction"] = np.where(out["quantity"] < 0, "short", "long")
+        rep.derived_fields.append("direction (sign of quantity)")
+    else:
+        out["direction"] = "long"
+        rep.assumptions.append("No direction or quantity column: all trades assumed long.")
+    if "quantity" in out:
+        out["quantity"] = out["quantity"].abs()
+
+    # Temporal sanity
+    both = out["entry_time"].notna() & out["exit_time"].notna()
+    inverted = both & (out["exit_time"] < out["entry_time"])
+    _flag(rep, inverted, "exit_time", "exit_before_entry", "exit timestamp precedes entry timestamp", True, bad)
+    same = both & (out["exit_time"] == out["entry_time"])
+    _flag(rep, same, "exit_time", "zero_duration", "entry and exit timestamps are identical", False, warn_rows)
+
+    # Prices
+    for f in ("entry_price", "exit_price"):
+        if f in out:
+            nonpos = out[f].notna() & (out[f] <= 0)
+            _flag(rep, nonpos, f, "non_positive_price", f"{f} must be positive", True, bad)
+            missing = out[f].isna()
+            if not have_pnl:
+                _flag(rep, missing, f, "missing_price", f"{f} missing and no P&L column to fall back on", True, bad)
+    if "quantity" in out:
+        zq = out["quantity"].notna() & (out["quantity"] == 0)
+        _flag(rep, zq, "quantity", "zero_quantity", "quantity is zero", False, warn_rows)
+
+    # P&L derivation and reconciliation
+    sign = np.where(out["direction"] == "short", -1.0, 1.0)
+    comm = out["commission"].fillna(0.0) if "commission" in out else pd.Series(0.0, index=out.index)
+    slip = out["slippage"].fillna(0.0) if "slippage" in out else pd.Series(0.0, index=out.index)
+    comm, slip = comm.abs(), slip.abs()  # costs are magnitudes regardless of sign convention
+    out["commission"], out["slippage"] = comm, slip
+    if have_px:
+        price_gross = (out["exit_price"] - out["entry_price"]) * out["quantity"] * sign
+    else:
+        price_gross = pd.Series(np.nan, index=out.index)
+
+    if "gross_pnl" not in out:
+        if "net_pnl" in out:
+            out["gross_pnl"] = out["net_pnl"] + comm + slip
+            rep.derived_fields.append("gross_pnl (net_pnl + commission + slippage)")
+        else:
+            out["gross_pnl"] = price_gross
+            rep.derived_fields.append("gross_pnl ((exit - entry) x quantity x direction)")
+    else:
+        fill = out["gross_pnl"].isna() & price_gross.notna()
+        out.loc[fill, "gross_pnl"] = price_gross[fill]
+    if "net_pnl" not in out:
+        out["net_pnl"] = out["gross_pnl"] - comm - slip
+        rep.derived_fields.append("net_pnl (gross_pnl - commission - slippage)")
+    else:
+        fill = out["net_pnl"].isna() & out["gross_pnl"].notna()
+        out.loc[fill, "net_pnl"] = out.loc[fill, "gross_pnl"] - comm[fill] - slip[fill]
+
+    no_pnl = out["net_pnl"].isna()
+    _flag(rep, no_pnl, "net_pnl", "missing_pnl", "P&L missing and cannot be derived", True, bad)
+
+    if mapping.get("gross_pnl") and mapping.get("net_pnl"):
+        diff = (out["gross_pnl"] - comm - slip - out["net_pnl"]).abs()
+        tol = PNL_RECONCILE_TOL + 1e-6 * out["gross_pnl"].abs()
+        mism = diff > tol
+        _flag(rep, mism.fillna(False), "net_pnl", "pnl_mismatch", "net P&L differs from gross minus commission and slippage", False, warn_rows)
+    if have_px and (mapping.get("gross_pnl") or mapping.get("net_pnl")):
+        ref = out["gross_pnl"]
+        diff = (price_gross - ref).abs()
+        tol = PNL_RECONCILE_TOL + 1e-4 * ref.abs()
+        mism = (diff > tol) & price_gross.notna() & ref.notna()
+        _flag(rep, mism, "gross_pnl", "price_pnl_mismatch", "gross P&L differs from (exit - entry) x quantity x direction", False, warn_rows)
+
+    # Return per trade (only when notional is known)
+    if have_px:
+        notional = out["entry_price"] * out["quantity"]
+        out["entry_notional"] = notional
+        out["exit_notional"] = out["exit_price"] * out["quantity"]
+        out["return_pct"] = np.where(notional > 0, out["net_pnl"] / notional, np.nan)
+
+    # Duplicates (identical economic content)
+    key_cols = [c for c in ("symbol", "entry_time", "exit_time", "entry_price", "exit_price", "quantity", "direction", "net_pnl") if c in out]
+    dup = out.duplicated(subset=key_cols, keep="first") & ~bad
+    _flag(rep, dup, None, "duplicate_trade", "row duplicates an earlier trade (kept in analysis; review)", False, warn_rows)
+    if mapping.get("trade_id"):
+        dup_id = out["trade_id"].duplicated(keep="first") & ~bad
+        _flag(rep, dup_id, "trade_id", "duplicate_trade_id", "trade ID repeated", False, warn_rows)
+
+    out["source_row"] = np.arange(1, n + 1)
+    clean = out[~bad].copy().sort_values(["exit_time", "entry_time"]).reset_index(drop=True)
+    rep.rows_usable = int(len(clean))
+    rep.rows_excluded = int(bad.sum())
+    if rep.rows_usable == 0 and n > 0:
+        rep.add(Issue(None, None, "no_usable_rows", "No usable trades after validation", True))
+    _finalise_score(rep, int((warn_rows & ~bad).sum()))
+    return clean, rep
+
+
+def validate_ohlcv(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[pd.DataFrame, DataQualityReport]:
+    rep = DataQualityReport("ohlcv", len(df), 0, 0)
+    for req in ("timestamp", "open", "high", "low", "close"):
+        if not mapping.get(req):
+            raise ValidationError(f"Required field '{req}' is not mapped to a column.")
+    n = len(df)
+    bad = pd.Series(False, index=range(n))
+    warn_rows = pd.Series(False, index=range(n))
+    out = pd.DataFrame(index=range(n))
+    ts = _time(df[mapping["timestamp"]].reset_index(drop=True))
+    rep.missing_by_field["timestamp"] = int(ts.isna().sum())
+    _flag(rep, ts.isna(), "timestamp", "invalid_timestamp", "timestamp missing or invalid", True, bad)
+    out["timestamp"] = ts
+    for f in ("open", "high", "low", "close", "adj_close", "volume"):
+        if not mapping.get(f):
+            continue
+        raw = df[mapping[f]].reset_index(drop=True)
+        v = _num(raw)
+        rep.missing_by_field[f] = int(v.isna().sum())
+        blocking = f in ("open", "high", "low", "close")
+        _flag(rep, v.isna(), f, "missing_value" if blocking else "missing_optional", f"{f} missing or not numeric", blocking, bad if blocking else warn_rows)
+        out[f] = v
+    if mapping.get("symbol"):
+        out["symbol"] = df[mapping["symbol"]].reset_index(drop=True).astype(str).str.strip()
+        nsym = out["symbol"].nunique()
+        if nsym > 1:
+            raise ValidationError(
+                f"OHLCV file contains {nsym} symbols. Strategy analysis currently supports one instrument per file; split the file by symbol."
+            )
+    for f in ("open", "high", "low", "close"):
+        _flag(rep, out[f].notna() & (out[f] <= 0), f, "non_positive_price", f"{f} must be positive", True, bad)
+    hi_bad = out["high"] < out[["open", "close"]].max(axis=1) - 1e-12
+    lo_bad = out["low"] > out[["open", "close"]].min(axis=1) + 1e-12
+    hl_bad = out["high"] < out["low"]
+    _flag(rep, (hi_bad | lo_bad | hl_bad).fillna(False), None, "ohlc_inconsistent", "high/low do not bound open/close", True, bad)
+    if "volume" in out:
+        _flag(rep, out["volume"].notna() & (out["volume"] < 0), "volume", "negative_volume", "volume is negative", True, bad)
+        zero_vol = out["volume"].notna() & (out["volume"] == 0)
+        _flag(rep, zero_vol, "volume", "zero_volume", "zero-volume bar (fills on this bar are unrealistic)", False, warn_rows)
+    dup = ts.duplicated(keep="first") & ts.notna()
+    _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded)", True, bad)
+    if ts.notna().any() and not ts.dropna().is_monotonic_increasing:
+        rep.add(Issue(None, "timestamp", "unsorted", "rows were not in chronological order; sorted before analysis", False))
+    out["source_row"] = np.arange(1, n + 1)
+    clean = out[~bad].sort_values("timestamp").set_index("timestamp")
+    # Extreme moves (possible unadjusted splits or bad ticks)
+    if len(clean) > 2:
+        lr = np.log(clean["close"]).diff().abs()
+        med = lr.median()
+        mad = (lr - med).abs().median()
+        thresh = max(med + 15 * 1.4826 * mad, 0.25)
+        spikes = lr > thresh
+        for t in clean.index[spikes.fillna(False).to_numpy()]:
+            rep.add(Issue(int(clean.loc[t, "source_row"]), "close", "extreme_move", f"close-to-close move of {lr.loc[t]:.1%} (log) on {t.date()}; possible split, bad tick or gap", False))
+        warn_rows.loc[clean.loc[spikes.fillna(False), "source_row"].to_numpy() - 1] = True
+    rep.rows_usable = int(len(clean))
+    rep.rows_excluded = int(bad.sum())
+    _finalise_score(rep, int((warn_rows & ~bad).sum()))
+    return clean, rep
+
+
+def validate_returns(df: pd.DataFrame, mapping: dict[str, str | None], percent: bool | None = None) -> tuple[pd.DataFrame, DataQualityReport]:
+    rep = DataQualityReport("returns", len(df), 0, 0)
+    for req in ("timestamp", "return"):
+        if not mapping.get(req):
+            raise ValidationError(f"Required field '{req}' is not mapped to a column.")
+    n = len(df)
+    bad = pd.Series(False, index=range(n))
+    warn_rows = pd.Series(False, index=range(n))
+    out = pd.DataFrame(index=range(n))
+    ts = _time(df[mapping["timestamp"]].reset_index(drop=True))
+    _flag(rep, ts.isna(), "timestamp", "invalid_timestamp", "timestamp missing or invalid", True, bad)
+    out["timestamp"] = ts
+    raw = df[mapping["return"]].reset_index(drop=True).astype(str).str.strip()
+    had_pct_sign = raw.str.endswith("%")
+    r = _num(raw.str.rstrip("%"))
+    _flag(rep, r.isna(), "return", "missing_value", "return missing or not numeric", True, bad)
+    if percent is None:
+        percent = bool(had_pct_sign.any() or (r.abs().median() > 0.5 if r.notna().any() else False))
+        if percent:
+            rep.assumptions.append("Returns interpreted as percentages and divided by 100 (detected % sign or median |r| > 0.5).")
+    if percent:
+        r = r / 100.0
+    out["return"] = r
+    if mapping.get("benchmark"):
+        b = _num(df[mapping["benchmark"]].reset_index(drop=True).astype(str).str.strip().str.rstrip("%"))
+        if percent:
+            b = b / 100.0
+        _flag(rep, b.isna(), "benchmark", "missing_optional", "benchmark return missing", False, warn_rows)
+        out["benchmark"] = b
+    _flag(rep, r.notna() & (r < -1), "return", "below_total_loss", "simple return below -100%", True, bad)
+    _flag(rep, r.notna() & (r.abs() > 0.5) & (r >= -1), "return", "extreme_return", "absolute period return above 50%", False, warn_rows)
+    dup = ts.duplicated(keep="first") & ts.notna()
+    _flag(rep, dup, "timestamp", "duplicate_timestamp", "duplicate timestamp (later row excluded)", True, bad)
+    out["source_row"] = np.arange(1, n + 1)
+    clean = out[~bad].sort_values("timestamp").set_index("timestamp")
+    rep.rows_usable = int(len(clean))
+    rep.rows_excluded = int(bad.sum())
+    _finalise_score(rep, int((warn_rows & ~bad).sum()))
+    return clean, rep

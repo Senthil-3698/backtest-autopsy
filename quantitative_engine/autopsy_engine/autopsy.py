@@ -1,0 +1,547 @@
+"""The Autopsy orchestrator: runs every applicable module and assembles one result document.
+
+Entry points:
+- ``run_trade_audit``     Workflow A (trade history), optional bars and benchmark
+- ``run_returns_audit``   Workflow C (return series), optional benchmark column
+- ``run_strategy_audit``  Workflow B (OHLCV + built-in strategy, fully reproduced)
+
+The output is a JSON-serialisable dict. Every finding states its evidence and limitations, and
+every module that could not run says why.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from datetime import datetime, timezone
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from autopsy_engine import ENGINE_VERSION, bias, costs, overfitting, risk, robustness, scoring
+from autopsy_engine.fingerprint import config_hash
+from autopsy_engine.metrics import timeseries as ts
+from autopsy_engine.metrics import trades as tm
+from autopsy_engine.schemas import AnalysisConfig, Finding, clean_number
+from autopsy_engine.strategies import STRATEGIES, generate_targets, resolve_params, simulate
+
+MAX_CHART_POINTS = 1500
+MAX_GRID = 400
+
+DISCLAIMER = (
+    "Backtest Autopsy is an analytical and educational research tool. Historical and simulated results do not "
+    "guarantee future performance. Integrity assessments describe the quality of the supplied backtest evidence, "
+    "not the likelihood of future profitability. Nothing in this report is investment advice."
+)
+
+
+# ------------------------------------------------------------------ helpers
+
+def _json(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {str(k): _json(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_json(v) for v in x]
+    if isinstance(x, (pd.Timestamp, datetime)):
+        return x.isoformat()
+    if isinstance(x, np.ndarray):
+        return [_json(v) for v in x.tolist()]
+    if isinstance(x, (pd.Series, pd.DataFrame)):
+        raise TypeError("pandas objects must be converted before serialisation")
+    return clean_number(x)
+
+
+def _downsample(s: pd.Series, n: int = MAX_CHART_POINTS) -> list[dict[str, Any]]:
+    s = s.dropna()
+    if len(s) > n:
+        step = int(math.ceil(len(s) / n))
+        keep = s.iloc[::step]
+        if keep.index[-1] != s.index[-1]:
+            keep = pd.concat([keep, s.iloc[[-1]]])
+        s = keep
+    return [{"t": i.isoformat() if isinstance(i, pd.Timestamp) else str(i), "v": clean_number(float(v))} for i, v in s.items()]
+
+
+def _hist(r: np.ndarray, bins: int = 40) -> dict[str, list[float]]:
+    if r.size < 2:
+        return {"counts": [], "edges": []}
+    c, e = np.histogram(r, bins=bins)
+    return {"counts": c.tolist(), "edges": e.tolist()}
+
+
+def _monthly_table(returns: pd.Series) -> list[dict[str, Any]]:
+    m = (1 + returns).groupby([returns.index.year, returns.index.month]).prod() - 1
+    return [{"year": int(y), "month": int(mo), "return": float(v)} for (y, mo), v in m.items()]
+
+
+def _ppy(index: pd.DatetimeIndex, cfg: AnalysisConfig) -> tuple[float, str, bool]:
+    if cfg.periods_per_year:
+        return float(cfg.periods_per_year), "user-specified", False
+    return ts.infer_periods_per_year(index)
+
+
+def _series_block(returns: pd.Series, cfg: AnalysisConfig, ppy: float, freq_desc: str, irregular: bool) -> dict[str, Any]:
+    r = returns.to_numpy(dtype=float)
+    years = ts.elapsed_years(returns.index) if len(returns) > 1 else None
+    # elapsed time between first and last return understates by one period; add it back
+    if years:
+        years += 1.0 / ppy
+    perf = ts.summary(r, ppy, cfg.risk_free_rate, years)
+    perf["frequency"] = freq_desc
+    perf["irregular_sampling"] = irregular
+    perf["start"] = returns.index[0].isoformat() if len(returns) else None
+    perf["end"] = returns.index[-1].isoformat() if len(returns) else None
+    return perf
+
+
+def _common(returns: pd.Series, cfg: AnalysisConfig, ppy: float, benchmark: pd.Series | None, market_close: pd.Series | None) -> dict[str, Any]:
+    r = returns.to_numpy(dtype=float)
+    out: dict[str, Any] = {}
+    out["tails"] = risk.tail_summary(r, cfg.var_level)
+    out["period_concentration"] = risk.period_concentration(returns)
+    out["benchmark"] = risk.benchmark_relation(returns, benchmark, ppy, cfg.risk_free_rate) if benchmark is not None else None
+    out["subperiods"] = robustness.subperiod_table(returns, ppy, cfg.risk_free_rate)
+    out["split_sample"] = robustness.split_sample(returns, ppy, cfg.risk_free_rate)
+    out["regimes"] = robustness.regime_table(returns, market_close, benchmark, ppy, cfg.rolling_window)
+    out["rolling_consistency"] = robustness.rolling_consistency(returns, cfg.rolling_window, ppy)
+    out["bootstrap_sharpe"] = robustness.bootstrap_ci(r, lambda x: ts.sharpe_ratio(x, ppy, cfg.risk_free_rate), n_boot=cfg.n_simulations, seed=cfg.seed)
+    out["psr"] = overfitting.probabilistic_sharpe_ratio(r - ts.per_period_rate(cfg.risk_free_rate, ppy))
+    out["min_trl"] = overfitting.min_track_record_length(r - ts.per_period_rate(cfg.risk_free_rate, ppy))
+    return out
+
+
+def _charts(returns: pd.Series, equity: pd.Series, cfg: AnalysisConfig, ppy: float, benchmark: pd.Series | None) -> dict[str, Any]:
+    dd = equity / equity.cummax() - 1.0
+    ch: dict[str, Any] = {
+        "equity": _downsample(equity),
+        "drawdown": _downsample(dd),
+        "rolling_sharpe": _downsample(risk.rolling_sharpe(returns, cfg.rolling_window, ppy, cfg.risk_free_rate)),
+        "rolling_volatility": _downsample(risk.rolling_volatility(returns, cfg.rolling_window, ppy)),
+        "return_histogram": _hist(returns.to_numpy()),
+        "monthly_returns": _monthly_table(returns),
+    }
+    if benchmark is not None:
+        b = benchmark.reindex(returns.index).fillna(0.0)
+        ch["benchmark_equity"] = _downsample(float(equity.iloc[0]) * (1 + b).cumprod())
+    return ch
+
+
+def _meta(workflow: str, cfg: AnalysisConfig, fingerprint: str | None, verification_level: str) -> dict[str, Any]:
+    c = cfg.model_dump(mode="json")
+    return {
+        "engine_version": ENGINE_VERSION,
+        "workflow": workflow,
+        "verification_level": verification_level,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "dataset_fingerprint_sha256": fingerprint,
+        "config_hash_sha256": config_hash(c),
+        "config": c,
+        "seed": cfg.seed,
+        "disclaimer": DISCLAIMER,
+    }
+
+
+def _finish(result: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
+    result["findings"] = [f.model_dump(mode="json") | {"severity_label": f.severity.label} for f in findings]
+    result["scores"] = scoring.score(findings)
+    result["unable_to_assess"] = [{"check_id": f.check_id, "title": f.title, "reason": f.technical} for f in findings if f.severity.value == "unable_to_assess"]
+    return _json(result)
+
+
+# ------------------------------------------------------------------ Workflow A: trades
+
+def realized_equity(trades: pd.DataFrame, pnl: pd.Series, capital: float) -> pd.Series:
+    """Daily equity from realised P&L booked on exit dates (no intra-trade mark-to-market)."""
+    start = trades["entry_time"].min().normalize()
+    end = trades["exit_time"].max().normalize()
+    weekend = (trades["exit_time"].dt.day_of_week >= 5).mean() > 0.02
+    days = pd.date_range(start, end, freq="D" if weekend else "B")
+    if len(days) < 2:
+        days = pd.date_range(start, start + pd.Timedelta(days=1), freq="D")
+    daily = pnl.groupby(trades["exit_time"].dt.normalize()).sum()
+    # map weekend exits to next business day when using a business calendar
+    daily.index = days[np.clip(days.searchsorted(daily.index), 0, len(days) - 1)]
+    daily = daily.groupby(level=0).sum().reindex(days, fill_value=0.0)
+    return capital + daily.cumsum()
+
+
+def _equity_metrics_builder(trades: pd.DataFrame, capital: float, ppy: float, rf: float):
+    def build(pnl: pd.Series) -> dict[str, float | None]:
+        eq = realized_equity(trades, pnl, capital)
+        eq = pd.concat([pd.Series([capital], index=[eq.index[0] - pd.Timedelta(days=1)]), eq])
+        r = eq.pct_change().dropna().clip(lower=-1.0)
+        a = r.to_numpy()
+        years = ts.elapsed_years(r.index) + 1.0 / ppy
+        wins, losses = pnl[pnl > 0].sum(), pnl[pnl < 0].sum()
+        return {
+            "net_profit": float(pnl.sum()),
+            "total_return": float(eq.iloc[-1] / capital - 1.0),
+            "cagr": ts.cagr(a, years),
+            "sharpe": ts.sharpe_ratio(a, ppy, rf),
+            "max_drawdown": ts.max_drawdown(a),
+            "profit_factor": float(wins / abs(losses)) if losses < 0 else None,
+        }
+    return build
+
+
+def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
+                    bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None) -> dict[str, Any]:
+    result: dict[str, Any] = {"meta": _meta("trade_audit", cfg, fingerprint, "recalculated_from_trades"), "data_quality": dq}
+    findings: list[Finding] = [bias.check_data_quality(dq)]
+    if len(trades) == 0:
+        findings.append(bias.check_sample_size(0, 0, None, None))
+        result["limitations"] = ["No usable trades: no analysis performed."]
+        return _finish(result, findings)
+    findings.append(bias.check_pnl_reconciliation(dq, len(trades)))
+    capital = cfg.initial_capital
+    eq = realized_equity(trades, trades["net_pnl"], capital)
+    eq = pd.concat([pd.Series([capital], index=[eq.index[0] - pd.Timedelta(days=1)]), eq])
+    returns = eq.pct_change().dropna().clip(lower=-1.0)
+    ppy, desc, irregular = (float(cfg.periods_per_year), "user-specified", False) if cfg.periods_per_year else ts.infer_periods_per_year(returns.index)
+    perf_ts = _series_block(returns, cfg, ppy, desc + " (calendar of realised P&L)", irregular)
+    tstats = tm.trade_statistics(trades)
+    tstats["exposure_fraction"] = tm.exposure_fraction(trades, trades["entry_time"].min(), trades["exit_time"].max())
+    tstats["max_concurrent_positions"] = tm.max_concurrent_positions(trades)
+    tstats["total_commission"] = float(trades["commission"].sum())
+    tstats["total_slippage"] = float(trades["slippage"].sum())
+    if "entry_notional" in trades:
+        years = max(ts.elapsed_years(returns.index), 1e-9)
+        tstats["turnover_annual"] = float((trades["entry_notional"].abs().sum() + trades["exit_notional"].abs().sum()) / 2 / capital / years)
+    result["performance"] = {
+        "basis": "Equity built from realised net P&L booked on exit dates on the stated initial capital. Open-trade fluctuations are not marked to market, so drawdowns and volatility are understated relative to a daily mark-to-market record.",
+        "initial_capital": capital,
+        "timeseries": perf_ts,
+        "trades": tstats,
+    }
+    common = _common(returns, cfg, ppy, benchmark, bars["close"] if bars is not None else None)
+    conc = risk.pnl_concentration(trades)
+    result["risk"] = {"tails": common["tails"], "trade_concentration": conc, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"]}
+    builder = _equity_metrics_builder(trades, capital, ppy, cfg.risk_free_rate)
+    cost = costs.trade_cost_stress(trades, builder)
+    result["costs"] = cost
+    mc = robustness.monte_carlo_trades(trades["net_pnl"].to_numpy(), capital, cfg.n_simulations, cfg.seed)
+    pert = robustness.price_perturbation_trades(trades, 5.0, min(cfg.n_simulations, 1000), cfg.seed + 1)
+    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {"monte_carlo": mc, "price_perturbation": pert}
+    dsr = None
+    if cfg.n_trials_tested and cfg.trial_sharpe_variance is not None:
+        dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), cfg.n_trials_tested, cfg.trial_sharpe_variance)
+    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": None,
+                             "pbo_reason": "PBO requires the return series of every variant tested; a single trade list cannot provide it."}
+    recalc = {"total_return": perf_ts["total_return"], "cagr": perf_ts["cagr"], "sharpe": perf_ts["sharpe"], "sortino": perf_ts["sortino"],
+              "max_drawdown": perf_ts["max_drawdown"], "win_rate": tstats["win_rate"], "profit_factor": tstats["profit_factor"], "n_trades": tstats["n_trades"]}
+    cf, rows = bias.check_claims(cfg.claimed, recalc)
+    result["verification"] = rows
+    findings += [
+        cf,
+        bias.check_sample_size(len(returns), tstats["n_trades"], common["psr"], common["min_trl"]),
+        bias.check_bootstrap_sharpe(common["bootstrap_sharpe"]),
+        bias.check_dsr(returns.to_numpy(), cfg.n_trials_tested, cfg.trial_sharpe_variance, dsr, "user-declared"),
+        bias.check_tail_risk(common["tails"], perf_ts["excess_kurtosis"], perf_ts["skewness"]),
+        bias.check_drawdown(perf_ts["max_drawdown"], perf_ts["max_drawdown_recovery_periods"], perf_ts["currently_in_drawdown"], perf_ts["cagr"]),
+        bias.check_trade_concentration(conc),
+        bias.check_cost_sensitivity(cost, (tstats["total_commission"] + tstats["total_slippage"]) > 0),
+        bias.check_costs_declared(tstats["total_commission"] + tstats["total_slippage"], tstats["n_trades"]),
+        bias.check_fills_vs_bars(trades, bars),
+        bias.check_overlap(tstats["max_concurrent_positions"], int(trades["symbol"].nunique())),
+        bias.check_lookahead_unverifiable(bars is not None),
+        bias.check_survivorship(cfg.universe_includes_delisted, int(trades["symbol"].nunique())),
+        bias.check_corporate_actions(cfg.prices_adjusted, False, 0, "trades"),
+        bias.check_benchmark(common["benchmark"]),
+        bias.check_regime(common["period_concentration"], common["regimes"]),
+        bias.check_split_sample(common["split_sample"]),
+        bias.check_walk_forward(None),
+        bias.check_pbo(None),
+        bias.check_param_stability(None),
+    ]
+    ch = _charts(returns, eq, cfg, ppy, benchmark)
+    ch["trade_pnl_histogram"] = _hist(trades["net_pnl"].to_numpy())
+    ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in cost.get("scenarios", []) if r.get("extra_bps_per_side") is not None]
+    result["charts"] = ch
+    result["limitations"] = [
+        result["performance"]["basis"],
+        "Signal logic is not available, so look-ahead bias in signal generation cannot be tested.",
+        "Out-of-sample validity cannot be established without knowing when the strategy was designed, or the results of other variants tried.",
+        "Contract multipliers, financing, borrow fees and taxes are not modelled.",
+    ]
+    return _finish(result, findings)
+
+
+# ------------------------------------------------------------------ Workflow C: returns
+
+def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
+                      trial_returns: pd.DataFrame | None = None) -> dict[str, Any]:
+    result: dict[str, Any] = {"meta": _meta("returns_audit", cfg, fingerprint, "recalculated_from_returns"), "data_quality": dq}
+    findings: list[Finding] = [bias.check_data_quality(dq)]
+    returns = df["return"].astype(float)
+    if len(returns) < 2:
+        findings.append(bias.check_sample_size(len(returns), None, None, None))
+        result["limitations"] = ["Fewer than two usable returns: no analysis performed."]
+        return _finish(result, findings)
+    benchmark = df["benchmark"].astype(float) if "benchmark" in df else None
+    ppy, desc, irregular = _ppy(returns.index, cfg)
+    perf = _series_block(returns, cfg, ppy, desc, irregular)
+    eq = pd.Series(ts.equity_curve(returns.to_numpy(), cfg.initial_capital)[1:], index=returns.index)
+    eq = pd.concat([pd.Series([cfg.initial_capital], index=[returns.index[0] - (returns.index[1] - returns.index[0])]), eq])
+    result["performance"] = {"basis": "Supplied periodic returns, compounded on the stated initial capital.", "initial_capital": cfg.initial_capital, "timeseries": perf, "trades": None}
+    common = _common(returns, cfg, ppy, benchmark, None)
+    result["risk"] = {"tails": common["tails"], "trade_concentration": None, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"]}
+    result["costs"] = {"available": False, "reason": "A return series carries no trade sizes or turnover, so cost stress testing in basis points is not possible. Upload trades or use the OHLCV workflow."}
+    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")}
+    pbo = None
+    pbo_reason = "No trial-return matrix supplied."
+    dsr = None
+    n_trials, var_sr, src = cfg.n_trials_tested, cfg.trial_sharpe_variance, "user-declared"
+    if trial_returns is not None and trial_returns.shape[1] >= 2:
+        tr = trial_returns.dropna()
+        try:
+            pbo = overfitting.pbo_cscv(tr.to_numpy(), cfg.pbo_blocks, seed=cfg.seed)
+        except ValueError as e:
+            pbo_reason = str(e)
+        srs = [overfitting._moments(tr[c].to_numpy())[0] for c in tr.columns if tr[c].std() > 0]
+        if n_trials is None:
+            n_trials, var_sr, src = tr.shape[1], float(np.var(srs, ddof=1)), "trial matrix"
+    if n_trials and var_sr is not None:
+        dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
+    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo, "pbo_reason": None if pbo else pbo_reason}
+    recalc = {k: perf.get(k) for k in ("total_return", "cagr", "sharpe", "sortino", "max_drawdown")}
+    cf, rows = bias.check_claims(cfg.claimed, recalc)
+    result["verification"] = rows
+    findings += [
+        cf,
+        bias.check_sample_size(len(returns), None, common["psr"], common["min_trl"]),
+        bias.check_bootstrap_sharpe(common["bootstrap_sharpe"]),
+        bias.check_dsr(returns.to_numpy(), n_trials, var_sr, dsr, src),
+        bias.check_tail_risk(common["tails"], perf["excess_kurtosis"], perf["skewness"]),
+        bias.check_drawdown(perf["max_drawdown"], perf["max_drawdown_recovery_periods"], perf["currently_in_drawdown"], perf["cagr"]),
+        bias.check_cost_sensitivity(result["costs"], False),
+        bias.check_lookahead_unverifiable(False),
+        bias.check_survivorship(cfg.universe_includes_delisted, 1),
+        bias.check_corporate_actions(cfg.prices_adjusted, False, 0, "returns"),
+        bias.check_benchmark(common["benchmark"]),
+        bias.check_regime(common["period_concentration"], common["regimes"]),
+        bias.check_split_sample(common["split_sample"]),
+        bias.check_walk_forward(None),
+        bias.check_pbo(pbo, pbo_reason),
+        bias.check_param_stability(None),
+    ]
+    result["charts"] = _charts(returns, eq, cfg, ppy, benchmark)
+    result["limitations"] = [
+        "Returns are taken as supplied; how they were generated (signals, fills, costs) cannot be verified.",
+        "Transaction-cost sensitivity cannot be tested without trades or turnover.",
+        "Look-ahead and leakage cannot be tested without signal logic.",
+    ]
+    return _finish(result, findings)
+
+
+# ------------------------------------------------------------------ Workflow B: strategy
+
+def _grid_points(name: str, grid: dict[str, list[float]], base: dict[str, float]) -> list[dict[str, float]]:
+    keys = list(grid)
+    pts = []
+    for combo in itertools.product(*[grid[k] for k in keys]):
+        p = {**base, **dict(zip(keys, combo))}
+        try:
+            pts.append(resolve_params(name, p))
+        except ValueError:
+            continue  # invalid combination (e.g. fast >= slow) is skipped and counted
+    return pts
+
+
+def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
+                       benchmark: pd.Series | None = None) -> dict[str, Any]:
+    if cfg.strategy is None:
+        raise ValueError("strategy configuration is required for the OHLCV workflow")
+    sc = cfg.strategy
+    params = resolve_params(sc.name, sc.params)
+    result: dict[str, Any] = {"meta": _meta("strategy_audit", cfg, fingerprint, "fully_reproduced"), "data_quality": dq}
+    findings: list[Finding] = [bias.check_data_quality(dq)]
+    if len(bars) < 50:
+        findings.append(bias.check_sample_size(len(bars), None, None, None))
+        result["limitations"] = ["Fewer than 50 usable bars: no strategy simulation performed."]
+        return _finish(result, findings)
+    ppy, desc, irregular = _ppy(bars.index, cfg)
+    target = generate_targets(sc.name, bars, params, sc.allow_short)
+    sim = simulate(bars, target, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+    returns = sim.returns
+    perf = _series_block(returns, cfg, ppy, desc, irregular)
+    perf["exposure_fraction"] = sim.exposure
+    perf["turnover_annual"] = sim.turnover_annual
+    tstats = tm.trade_statistics(sim.trades) if len(sim.trades) else {"n_trades": 0}
+    tstats["total_commission"] = sim.total_commission
+    tstats["total_slippage"] = sim.total_slippage
+    bh = bars["close"].pct_change().dropna()
+    result["strategy"] = {"name": sc.name, "description": STRATEGIES[sc.name].description, "params": params, "allow_short": sc.allow_short,
+                          "position_fraction": sc.position_fraction, "execution": "signal at bar close, fill at next bar open", "open_position": sim.open_position, "notes": sim.notes}
+    result["performance"] = {"basis": "Fully simulated by the Backtest Autopsy engine, marked to market at each bar close.", "initial_capital": cfg.initial_capital,
+                             "timeseries": perf, "trades": tstats, "buy_and_hold": ts.summary(bh.to_numpy(), ppy, cfg.risk_free_rate, perf["years"])}
+    bench = benchmark if benchmark is not None else bh
+    common = _common(returns, cfg, ppy, bench, bars["close"])
+    conc = risk.pnl_concentration(sim.trades.assign(symbol="SIM")) if len(sim.trades) else {}
+    result["risk"] = {"tails": common["tails"], "trade_concentration": conc, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"],
+                      "benchmark_source": "user benchmark" if benchmark is not None else "buy-and-hold of the same instrument"}
+
+    # cost stress by full re-simulation
+    scen = []
+    for b in [None] + costs.DEFAULT_GRID_BPS:
+        if b is None:
+            cc = cfg.costs.model_copy(update={"commission_bps": 0.0, "slippage_bps": 0.0, "fixed_per_trade": 0.0})
+            label = "zero_cost"
+        else:
+            cc = cfg.costs.model_copy(update={"slippage_bps": cfg.costs.slippage_bps + b})
+            label = "as_configured" if b == 0 else f"+{b:g} bps"
+        s2 = simulate(bars, target, cc, cfg.initial_capital, sc.position_fraction, ppy)
+        a = s2.returns.to_numpy()
+        pnl = s2.trades["net_pnl"] if len(s2.trades) else pd.Series(dtype=float)
+        scen.append({"scenario": label, "extra_bps_per_side": b, "net_profit": float(s2.equity.iloc[-1] - cfg.initial_capital), "total_return": ts.total_return(a),
+                     "cagr": ts.cagr(a, perf["years"]), "sharpe": ts.sharpe_ratio(a, ppy, cfg.risk_free_rate), "max_drawdown": ts.max_drawdown(a),
+                     "profit_factor": float(pnl[pnl > 0].sum() / abs(pnl[pnl < 0].sum())) if (pnl < 0).any() else None})
+
+    def np_at(x: float) -> float:
+        cc = cfg.costs.model_copy(update={"slippage_bps": cfg.costs.slippage_bps + x})
+        return float(simulate(bars, target, cc, cfg.initial_capital, sc.position_fraction, ppy).equity.iloc[-1] - cfg.initial_capital)
+    be = costs.bisect_break_even(np_at, 0.0, 500.0, tol=0.05) if sim.n_fills else None
+    cost = {"available": sim.n_fills > 0, "mode": "full_resimulation", "scenarios": scen, "break_even_extra_bps_per_side": be,
+            "assumption": "Extra cost applied as additional per-side slippage on every fill, on top of configured costs. Not a market-impact model."}
+    if not sim.n_fills:
+        cost["reason"] = "The strategy never traded."
+    if "volume" in bars and sim.n_fills:
+        adv = (bars["close"] * bars["volume"]).rolling(20).mean().shift(1)
+        dvol = bars["close"].pct_change().rolling(20).std().shift(1)
+        if len(sim.trades):
+            ent = sim.trades["entry_time"]
+            imp = costs.square_root_impact_bps(sim.trades["entry_notional"].to_numpy(), adv.reindex(ent).to_numpy(), dvol.reindex(ent).to_numpy())
+            imp = imp[np.isfinite(imp)]
+            if imp.size:
+                cost["square_root_impact_bps_median"] = float(np.median(imp))
+                cost["square_root_impact_bps_p95"] = float(np.quantile(imp, 0.95))
+                cost["impact_note"] = "Square-root impact (Y=1) from 20-bar ADV and volatility, for the simulated order sizes. Indicative only."
+    result["costs"] = cost
+
+    # parameter grid: sensitivity, walk-forward, PBO, DSR
+    grid_res: dict[str, Any] = {"available": False, "reason": "No parameter grid supplied."}
+    wf = pbo = dsr = ps = None
+    n_trials = cfg.n_trials_tested
+    var_sr = cfg.trial_sharpe_variance
+    src = "user-declared"
+    if sc.param_grid:
+        pts = _grid_points(sc.name, sc.param_grid, params)
+        if len(pts) > MAX_GRID:
+            raise ValueError(f"parameter grid has {len(pts)} valid combinations; the limit is {MAX_GRID}")
+        if params not in pts:
+            pts.append(params)
+        cols, rows_m = {}, []
+        for p in pts:
+            s2 = simulate(bars, generate_targets(sc.name, bars, p, sc.allow_short), cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+            key = ",".join(f"{k}={v:g}" for k, v in p.items())
+            cols[key] = s2.returns
+            a = s2.returns.to_numpy()
+            rows_m.append({**p, "variant": key, "sharpe": ts.sharpe_ratio(a, ppy, cfg.risk_free_rate), "total_return": ts.total_return(a), "max_drawdown": ts.max_drawdown(a), "n_trades": int(len(s2.trades))})
+        gm = pd.DataFrame(cols)
+        varying = [k for k in sc.param_grid if len(set(sc.param_grid[k])) > 1]
+        ps = robustness.parameter_stability(rows_m, varying, params)
+        wf = robustness.walk_forward(gm, cfg.walk_forward_folds, ppy)
+        try:
+            pbo = overfitting.pbo_cscv(gm.to_numpy(), cfg.pbo_blocks, seed=cfg.seed)
+        except ValueError as e:
+            pbo = None
+            grid_res["pbo_error"] = str(e)
+        srs = [overfitting._moments(gm[c].to_numpy())[0] for c in gm.columns if gm[c].std() > 0]
+        if len(srs) >= 2:
+            n_trials = max(n_trials or 0, len(pts))
+            var_sr = float(np.var(srs, ddof=1)) if var_sr is None else var_sr
+            src = "parameter grid" + (" + user-declared" if cfg.n_trials_tested else "")
+        grid_res = {"available": True, "n_variants": len(pts), "varying_params": varying, "results": rows_m}
+        if len(varying) >= 1:
+            grid_res["heatmap"] = {"x": varying[0], "y": varying[1] if len(varying) > 1 else None,
+                                   "cells": [{"x": r[varying[0]], "y": r[varying[1]] if len(varying) > 1 else None, "sharpe": r["sharpe"]} for r in rows_m]}
+    if n_trials and var_sr is not None:
+        dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
+
+    # execution perturbation: one-bar extra delay
+    delayed = np.concatenate(([0.0], target[:-1]))
+    sd = simulate(bars, delayed, cfg.costs, cfg.initial_capital, sc.position_fraction, ppy)
+    delay = {"sharpe_base": perf["sharpe"], "sharpe_one_bar_delay": ts.sharpe_ratio(sd.returns.to_numpy(), ppy, cfg.risk_free_rate),
+             "total_return_one_bar_delay": ts.total_return(sd.returns.to_numpy())}
+    mc = robustness.monte_carlo_trades(sim.trades["net_pnl"].to_numpy(), cfg.initial_capital, cfg.n_simulations, cfg.seed) if len(sim.trades) else {"available": False, "reason": "no trades"}
+    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {
+        "monte_carlo": mc, "execution_delay": delay, "parameter_grid": grid_res, "parameter_stability": ps,
+        "walk_forward": {k: v for k, v in (wf or {}).items() if k != "oos_returns"} or None}
+    result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo,
+                             "pbo_reason": None if pbo else grid_res.get("pbo_error", "No parameter grid supplied.")}
+    recalc = {"total_return": perf["total_return"], "cagr": perf["cagr"], "sharpe": perf["sharpe"], "sortino": perf["sortino"], "max_drawdown": perf["max_drawdown"],
+              "win_rate": tstats.get("win_rate"), "profit_factor": tstats.get("profit_factor"), "n_trades": tstats.get("n_trades")}
+    cf, rows = bias.check_claims(cfg.claimed, recalc)
+    result["verification"] = rows
+    extreme = int(dq.get("issue_counts", {}).get("extreme_move", 0))
+    findings += [
+        bias.check_reproducible_engine(),
+        cf,
+        bias.check_sample_size(len(returns), tstats.get("n_trades"), common["psr"], common["min_trl"]),
+        bias.check_bootstrap_sharpe(common["bootstrap_sharpe"]),
+        bias.check_dsr(returns.to_numpy(), n_trials, var_sr, dsr, src),
+        bias.check_tail_risk(common["tails"], perf["excess_kurtosis"], perf["skewness"]),
+        bias.check_drawdown(perf["max_drawdown"], perf["max_drawdown_recovery_periods"], perf["currently_in_drawdown"], perf["cagr"]),
+        bias.check_trade_concentration(conc),
+        bias.check_cost_sensitivity(cost, (cfg.costs.commission_bps + cfg.costs.slippage_bps + cfg.costs.fixed_per_trade) > 0),
+        bias.check_costs_declared(sim.total_commission + sim.total_slippage, int(tstats.get("n_trades", 0))),
+        bias.check_simulated_execution(sim.zero_volume_fills, sim.n_fills, "volume" in bars),
+        bias.check_lookahead_strategy(),
+        bias.check_leakage_strategy(),
+        bias.check_survivorship(cfg.universe_includes_delisted, 1),
+        bias.check_corporate_actions(cfg.prices_adjusted, "adj_close" in bars, extreme, "ohlcv"),
+        bias.check_benchmark(common["benchmark"]),
+        bias.check_regime(common["period_concentration"], common["regimes"]),
+        bias.check_walk_forward(wf),
+        bias.check_pbo(pbo, result["overfitting"]["pbo_reason"] or ""),
+        bias.check_param_stability(ps),
+    ]
+    ch = _charts(returns, sim.equity, cfg, ppy, bench)
+    ch["benchmark_label"] = "Buy & hold" if benchmark is None else "Benchmark"
+    ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in scen if r["extra_bps_per_side"] is not None]
+    if len(sim.trades):
+        ch["trade_pnl_histogram"] = _hist(sim.trades["net_pnl"].to_numpy())
+    if wf and wf.get("available"):
+        ch["walk_forward"] = [{"fold": f["fold"], "is_sharpe": f["is_sharpe"], "oos_sharpe": f["oos_sharpe"]} for f in wf["folds"]]
+    if pbo:
+        ch["pbo_lambda_histogram"] = _hist(np.array(pbo["lambda"]), 20)
+    result["charts"] = ch
+    result["limitations"] = [
+        "Single-instrument simulation with fractional units, no leverage, no financing or borrow costs, no taxes.",
+        "Fills at next bar open with flat slippage; opening gaps and queue position are not modelled.",
+        "Corporate actions are handled only as well as the supplied prices are adjusted.",
+    ]
+    return _finish(result, findings)
+
+
+# ------------------------------------------------------------------ pipeline from raw bytes
+
+def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | None, config: dict[str, Any] | AnalysisConfig,
+                 benchmark_raw: bytes | None = None) -> dict[str, Any]:
+    """Ingest, validate and audit one uploaded file. ``mapping`` overrides the auto-mapping."""
+    from autopsy_engine import ingestion, validation
+    from autopsy_engine.fingerprint import sha256_bytes
+
+    cfg = config if isinstance(config, AnalysisConfig) else AnalysisConfig.model_validate(config)
+    ing = ingestion.ingest(raw, kind)  # type: ignore[arg-type]
+    m = {**ing.mapping, **(mapping or {})}
+    fp = sha256_bytes(raw)
+    bench = None
+    if benchmark_raw:
+        b_ing = ingestion.ingest(benchmark_raw, "returns")
+        bdf, _ = validation.validate_returns(b_ing.frame, b_ing.mapping)
+        bench = bdf["return"]
+    if ing.kind == "trades":
+        clean, rep = validation.validate_trades(ing.frame, m)
+        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench)
+    elif ing.kind == "ohlcv":
+        clean, rep = validation.validate_ohlcv(ing.frame, m)
+        out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench)
+    else:
+        clean, rep = validation.validate_returns(ing.frame, m)
+        if bench is not None:
+            clean = clean.assign(benchmark=bench.reindex(clean.index))
+        out = run_returns_audit(clean, rep.to_dict(), cfg, fp)
+    out["meta"]["column_mapping"] = m
+    out["meta"]["ingestion"] = {"delimiter": ing.delimiter, "encoding": ing.encoding, "detected_kind": ing.kind, "kind_scores": ing.kind_scores, "warnings": ing.warnings}
+    return out

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autopsy-engine"
+version = "0.1.0"
+description = "Backtest Autopsy quantitative auditing engine (pure Python, no web dependencies)"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.1",
+  "scipy>=1.11",
+  "pydantic>=2.5",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "hypothesis>=6"]
+
+[tool.setuptools.packages.find]
+include = ["autopsy_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,153 @@
+"""Shared types: findings, severities, outcome labels and analysis configuration."""
+
+from __future__ import annotations
+
+import math
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class Severity(str, Enum):
+    CRITICAL = "critical"
+    HIGH = "high"
+    MODERATE = "moderate"
+    LOW = "low"
+    NONE_DETECTED = "none_detected"  # "No issue detected within tested scope"
+    UNABLE = "unable_to_assess"
+
+    @property
+    def label(self) -> str:
+        return {
+            "critical": "Critical concern",
+            "high": "High concern",
+            "moderate": "Moderate concern",
+            "low": "Low concern",
+            "none_detected": "No issue detected within tested scope",
+            "unable_to_assess": "Unable to assess",
+        }[self.value]
+
+
+class OutcomeLabel(str, Enum):
+    STRONG = "Strong Evidence"
+    CONDITIONAL = "Conditional Evidence"
+    WEAK = "Weak Evidence"
+    HIGH_CONCERNS = "High Integrity Concerns"
+    INSUFFICIENT = "Insufficient Evidence"
+
+
+class Dimension(str, Enum):
+    DATA_INTEGRITY = "data_integrity"
+    REPRODUCIBILITY = "reproducibility"
+    STATISTICAL_RELIABILITY = "statistical_reliability"
+    RISK_QUALITY = "risk_quality"
+    EXECUTION_REALISM = "execution_realism"
+    OOS_ROBUSTNESS = "oos_robustness"
+    PARAMETER_STABILITY = "parameter_stability"
+    BIAS_EXPOSURE = "bias_exposure"
+
+
+DIMENSION_LABELS: dict[Dimension, str] = {
+    Dimension.DATA_INTEGRITY: "Data integrity",
+    Dimension.REPRODUCIBILITY: "Reproducibility",
+    Dimension.STATISTICAL_RELIABILITY: "Statistical reliability",
+    Dimension.RISK_QUALITY: "Risk quality",
+    Dimension.EXECUTION_REALISM: "Execution realism",
+    Dimension.OOS_ROBUSTNESS: "Out-of-sample robustness",
+    Dimension.PARAMETER_STABILITY: "Parameter stability",
+    Dimension.BIAS_EXPOSURE: "Bias exposure",
+}
+
+
+class Finding(BaseModel):
+    """One diagnostic result. Every finding carries evidence and limitations."""
+
+    model_config = ConfigDict(use_enum_values=False)
+
+    check_id: str
+    title: str
+    category: str
+    dimension: Dimension
+    severity: Severity
+    technical: str
+    plain_english: str
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    significance: str = ""
+    limitations: str = ""
+
+    @field_validator("evidence")
+    @classmethod
+    def _finite(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return {k: clean_number(x) for k, x in v.items()}
+
+
+def clean_number(x: Any) -> Any:
+    """Convert numpy scalars to Python, and non-finite floats to None (JSON-safe)."""
+    try:
+        import numpy as np
+
+        if isinstance(x, np.generic):
+            x = x.item()
+    except ImportError:  # pragma: no cover
+        pass
+    if isinstance(x, float) and not math.isfinite(x):
+        return None
+    return x
+
+
+class CostConfig(BaseModel):
+    commission_bps: float = Field(0.0, ge=0, le=1000, description="Per-side commission in basis points of notional")
+    slippage_bps: float = Field(0.0, ge=0, le=1000, description="Per-side slippage in basis points of price")
+    fixed_per_trade: float = Field(0.0, ge=0, description="Fixed currency commission per fill")
+
+
+class ClaimedMetrics(BaseModel):
+    """Performance figures the strategy author reports. Used for verification only."""
+
+    total_return: float | None = None
+    cagr: float | None = None
+    sharpe: float | None = None
+    sortino: float | None = None
+    max_drawdown: float | None = None  # negative fraction, e.g. -0.12
+    win_rate: float | None = None
+    profit_factor: float | None = None
+    n_trades: int | None = None
+
+
+class StrategyConfig(BaseModel):
+    name: Literal[
+        "sma_crossover",
+        "ema_crossover",
+        "rsi",
+        "macd",
+        "bollinger",
+        "donchian",
+        "momentum",
+        "mean_reversion",
+    ]
+    params: dict[str, float] = Field(default_factory=dict)
+    allow_short: bool = False
+    position_fraction: float = Field(1.0, gt=0, le=1.0)
+    param_grid: dict[str, list[float]] | None = Field(
+        None, description="Optional grid for sensitivity, walk-forward, PBO and DSR"
+    )
+
+
+class AnalysisConfig(BaseModel):
+    risk_free_rate: float = Field(0.0, ge=-0.05, le=0.5, description="Annual risk-free rate")
+    periods_per_year: float | None = Field(None, gt=0, description="Override inferred sampling frequency")
+    initial_capital: float = Field(100_000.0, gt=0)
+    costs: CostConfig = Field(default_factory=CostConfig)
+    var_level: float = Field(0.95, gt=0.5, lt=1.0)
+    rolling_window: int = Field(63, ge=5, le=2520)
+    n_simulations: int = Field(1000, ge=100, le=20000)
+    seed: int = 20261221
+    n_trials_tested: int | None = Field(None, ge=1, description="Strategy variants tried before this one (for DSR)")
+    trial_sharpe_variance: float | None = Field(None, ge=0, description="Variance of per-period Sharpe across trials (for DSR)")
+    universe_includes_delisted: bool | None = None
+    prices_adjusted: bool | None = None
+    claimed: ClaimedMetrics = Field(default_factory=ClaimedMetrics)
+    strategy: StrategyConfig | None = None
+    walk_forward_folds: int = Field(5, ge=2, le=20)
+    pbo_blocks: int = Field(10, ge=4, le=16)

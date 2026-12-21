@@ -1,0 +1,81 @@
+"""Explainable integrity scoring.
+
+Severity -> points: Critical 0, High 25, Moderate 55, Low 80, No issue detected 100.
+"Unable to assess" contributes NO points and lowers evidence coverage instead.
+
+Dimension score = mean points of its assessed checks, rounded to the nearest 5.
+Dimension coverage = assessed checks / all checks in that dimension.
+Composite = coverage-weighted mean of dimension scores, rounded to the nearest 5.
+
+Outcome label (applied in order):
+1. any Critical finding                                   -> High Integrity Concerns
+2. two or more High findings                              -> High Integrity Concerns
+3. overall coverage < 50%                                 -> Insufficient Evidence
+4. composite >= 80, no High, and an assessed out-of-sample
+   test (walk-forward or PBO) scoring >= 75                -> Strong Evidence
+5. composite >= 65                                        -> Conditional Evidence
+6. otherwise                                              -> Weak Evidence
+
+These labels describe the quality of the supplied backtest evidence, NOT expected returns.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from autopsy_engine.schemas import DIMENSION_LABELS, Dimension, Finding, OutcomeLabel, Severity
+
+POINTS = {Severity.CRITICAL: 0, Severity.HIGH: 25, Severity.MODERATE: 55, Severity.LOW: 80, Severity.NONE_DETECTED: 100}
+OOS_CHECKS = {"walk_forward", "pbo"}
+
+
+def _r5(x: float) -> int:
+    return int(5 * round(x / 5))
+
+
+def score(findings: list[Finding]) -> dict[str, Any]:
+    dims = []
+    for d in Dimension:
+        fs = [f for f in findings if f.dimension == d]
+        assessed = [f for f in fs if f.severity != Severity.UNABLE]
+        sc = _r5(sum(POINTS[f.severity] for f in assessed) / len(assessed)) if assessed else None
+        dims.append({
+            "dimension": d.value,
+            "label": DIMENSION_LABELS[d],
+            "score": sc,
+            "checks": len(fs),
+            "assessed": len(assessed),
+            "coverage": (len(assessed) / len(fs)) if fs else 0.0,
+            "worst": min((f.severity for f in assessed), key=lambda s: POINTS[s]).value if assessed else None,
+        })
+    total = sum(x["checks"] for x in dims)
+    assessed_n = sum(x["assessed"] for x in dims)
+    coverage = assessed_n / total if total else 0.0
+    w = [(x["score"], x["coverage"]) for x in dims if x["score"] is not None]
+    composite = _r5(sum(s * c for s, c in w) / sum(c for _, c in w)) if w else None
+    n_crit = sum(f.severity == Severity.CRITICAL for f in findings)
+    n_high = sum(f.severity == Severity.HIGH for f in findings)
+    oos = [f for f in findings if f.check_id in OOS_CHECKS and f.severity != Severity.UNABLE]
+    oos_ok = any(POINTS[f.severity] >= 75 for f in oos)
+    if n_crit:
+        label, why = OutcomeLabel.HIGH_CONCERNS, f"{n_crit} critical finding(s)."
+    elif n_high >= 2:
+        label, why = OutcomeLabel.HIGH_CONCERNS, f"{n_high} high-concern findings."
+    elif coverage < 0.5:
+        label, why = OutcomeLabel.INSUFFICIENT, f"Only {coverage:.0%} of applicable checks could be performed with the supplied data." + (f" {n_high} high concern(s) were found among the checks that could run." if n_high else "")
+    elif composite is not None and composite >= 80 and n_high == 0 and oos_ok:
+        label, why = OutcomeLabel.STRONG, "High composite score, no high concerns, and a passed out-of-sample test."
+    elif composite is not None and composite >= 65:
+        label = OutcomeLabel.CONDITIONAL
+        why = "Reasonable evidence overall" + ("" if oos_ok else ", but no passed out-of-sample test (walk-forward or PBO) is available") + (f"; {n_high} high concern" if n_high else "") + "."
+    else:
+        label, why = OutcomeLabel.WEAK, "Several moderate or high concerns lower the evidence quality."
+    return {
+        "dimensions": dims,
+        "composite": composite,
+        "coverage": coverage,
+        "outcome_label": label.value,
+        "outcome_reason": why,
+        "counts": {s.value: sum(f.severity == s for f in findings) for s in Severity},
+        "methodology": __doc__,
+    }

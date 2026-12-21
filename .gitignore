@@ -22,3 +22,8 @@ coverage/
 # Editors
 .vscode/
 .idea/
+
+# Local runtime data
+backend/data/
+*.db
+*.sqlite3

@@ -1,0 +1,162 @@
+"""Seeded synthetic datasets for demonstrations and tests.
+
+EVERY dataset here is SYNTHETIC. None of it represents real market data or real investment
+performance. File names and descriptions carry the word "synthetic".
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass
+from typing import Any, Callable
+
+import numpy as np
+import pandas as pd
+
+START = "2012-01-02"
+
+
+def _bdays(n: int) -> pd.DatetimeIndex:
+    return pd.bdate_range(START, periods=n)
+
+
+def ohlcv_from_returns(r: np.ndarray, rng: np.random.Generator, start_price: float = 100.0, idx: pd.DatetimeIndex | None = None) -> pd.DataFrame:
+    """Build internally consistent OHLCV bars from close-to-close log returns."""
+    n = r.size
+    close = start_price * np.exp(np.cumsum(r))
+    prev = np.concatenate(([start_price], close[:-1]))
+    gap = rng.normal(0, np.abs(r).mean() * 0.3 + 1e-4, n)
+    open_ = prev * np.exp(gap)
+    span = np.abs(rng.normal(0, np.abs(r).mean() * 0.8 + 1e-4, n))
+    high = np.maximum(open_, close) * np.exp(span)
+    low = np.minimum(open_, close) * np.exp(-np.abs(rng.normal(0, np.abs(r).mean() * 0.8 + 1e-4, n)))
+    vol = rng.lognormal(13.5, 0.4, n).round()
+    return pd.DataFrame({"date": (idx if idx is not None else _bdays(n)).strftime("%Y-%m-%d"), "open": open_.round(4), "high": high.round(4),
+                         "low": low.round(4), "close": close.round(4), "volume": vol.astype(np.int64)})
+
+
+def robust_trend(seed: int = 21, n: int = 3000) -> pd.DataFrame:
+    """Price with persistent drift regimes (Markov-switching drift), so trend following has a genuine,
+    broad edge across parameters. Drift regimes last ~150 business days on average."""
+    rng = np.random.default_rng(seed)
+    state = np.empty(n)
+    s = 1.0
+    for t in range(n):
+        if rng.random() < 1 / 150:
+            s = -s
+        state[t] = s
+    r = 0.0012 * state + rng.normal(0, 0.009, n)
+    return ohlcv_from_returns(r, rng)
+
+
+def random_walk(seed: int = 11, n: int = 2500) -> pd.DataFrame:
+    """Driftless random walk: any strategy edge found here is spurious by construction."""
+    rng = np.random.default_rng(seed)
+    r = rng.normal(0.0, 0.012, n)
+    return ohlcv_from_returns(r, rng)
+
+
+def high_turnover_trades(seed: int = 3, n: int = 1800) -> pd.DataFrame:
+    """Intraday-style trade log with a tiny gross edge (~2 bps) and zero costs recorded."""
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2021-01-04", periods=n // 3 + 5)
+    rows = []
+    for i in range(n):
+        d = days[i // 3]
+        et = d + pd.Timedelta(hours=9, minutes=35) + pd.Timedelta(minutes=int(rng.integers(0, 300)))
+        xt = et + pd.Timedelta(minutes=int(rng.integers(5, 60)))
+        px = 50 + 10 * np.sin(i / 200) + rng.normal(0, 0.5)
+        side = "long" if rng.random() < 0.5 else "short"
+        move = rng.normal(0.0002, 0.0025)  # +2 bps mean per trade, 25 bps noise
+        px = round(px, 4)
+        xp = round(px * (1 + move) if side == "long" else px * (1 - move), 4)
+        qty = 1000
+        pnl = (xp - px) * qty * (1 if side == "long" else -1)
+        rows.append({"Trade ID": f"T{i + 1:05d}", "Symbol": "SYNTH-A", "Entry Time": et.strftime("%Y-%m-%d %H:%M"), "Exit Time": xt.strftime("%Y-%m-%d %H:%M"),
+                     "Side": side, "Quantity": qty, "Entry Price": round(px, 4), "Exit Price": round(xp, 4), "Commission": 0.0, "Slippage": 0.0, "Net P&L": round(pnl, 2)})
+    return pd.DataFrame(rows)
+
+
+def severe_drawdown_returns(seed: int = 5, n: int = 2520) -> pd.DataFrame:
+    """Short-volatility style returns: steady small gains with rare violent losses (negative skew)."""
+    rng = np.random.default_rng(seed)
+    r = rng.normal(0.0009, 0.004, n)
+    crash_days = rng.choice(np.arange(200, n), size=6, replace=False)
+    for c in crash_days:
+        k = int(rng.integers(3, 8))
+        r[c : c + k] += rng.normal(-0.045, 0.02, min(k, n - c))
+    bench = rng.normal(0.0003, 0.011, n) + 0.2 * (r - r.mean())
+    return pd.DataFrame({"date": _bdays(n).strftime("%Y-%m-%d"), "strategy_return": r.round(6), "benchmark_return": bench.round(6)})
+
+
+def regime_dependent_returns(seed: int = 9, n: int = 2520) -> pd.DataFrame:
+    """Returns that are flat-to-negative except for one exceptional ~9-month burst."""
+    rng = np.random.default_rng(seed)
+    r = rng.normal(-0.0002, 0.008, n)
+    burst = slice(1310, 1500)
+    r[burst] += 0.004
+    bench = rng.normal(0.0003, 0.010, n)
+    bench[burst] += rng.normal(0.0, 0.012, 190)  # burst coincides with a high-volatility market period
+    return pd.DataFrame({"date": _bdays(n).strftime("%Y-%m-%d"), "strategy_return": r.round(6), "benchmark_return": bench.round(6)})
+
+
+@dataclass(frozen=True)
+class Sample:
+    id: str
+    title: str
+    description: str
+    expected_story: str
+    kind: str  # trades | ohlcv | returns
+    filename: str
+    build: Callable[[], pd.DataFrame]
+    config: dict[str, Any]
+
+
+SAMPLES: dict[str, Sample] = {
+    "robust-trend": Sample(
+        "robust-trend", "Synthetic: robust trend follower",
+        "SMA crossover on a synthetic price series with persistent drift regimes, 5 bps commission + 5 bps slippage per side, with a parameter grid.",
+        "Edge holds across neighbouring parameters and out-of-sample folds; costs absorbed.",
+        "ohlcv", "synthetic_robust_trend_ohlcv.csv", robust_trend,
+        {"costs": {"commission_bps": 5, "slippage_bps": 5}, "prices_adjusted": True, "universe_includes_delisted": None,
+         "strategy": {"name": "sma_crossover", "params": {"fast": 20, "slow": 100}, "allow_short": True,
+                      "param_grid": {"fast": [10, 20, 30, 50], "slow": [80, 100, 150, 200]}}},
+    ),
+    "overfit-random-walk": Sample(
+        "overfit-random-walk", "Synthetic: overfitted strategy",
+        "RSI strategy whose parameters were chosen as the best of a 48-variant grid on a driftless random walk.",
+        "Good-looking in-sample Sharpe that collapses out of sample; high PBO and low DSR.",
+        "ohlcv", "synthetic_overfit_random_walk_ohlcv.csv", random_walk,
+        {"costs": {"commission_bps": 2, "slippage_bps": 2}, "prices_adjusted": True,
+         "strategy": {"name": "rsi", "params": {"period": 14, "lower": 15, "upper": 80, "exit": 50}, "allow_short": True,
+                      "param_grid": {"period": [3, 5, 7, 10, 14, 21], "lower": [15, 20, 25, 30], "upper": [70, 80]}}},
+    ),
+    "high-turnover": Sample(
+        "high-turnover", "Synthetic: high-turnover scalper",
+        "1,800 short-holding trades with a ~2 bps average gross edge and no commission or slippage recorded.",
+        "Profitable on paper; the edge disappears at a few basis points of realistic cost.",
+        "trades", "synthetic_high_turnover_trades.csv", high_turnover_trades,
+        {"initial_capital": 100000, "claimed": {"win_rate": 0.53}},
+    ),
+    "severe-drawdown": Sample(
+        "severe-drawdown", "Synthetic: short-volatility return stream",
+        "Daily returns with steady small gains punctuated by rare crash episodes, plus a synthetic benchmark.",
+        "Attractive Sharpe on most windows, but severe drawdowns and negative skew.",
+        "returns", "synthetic_severe_drawdown_returns.csv", severe_drawdown_returns,
+        {"claimed": {"sharpe": 2.4, "max_drawdown": -0.12}},
+    ),
+    "regime-dependent": Sample(
+        "regime-dependent", "Synthetic: regime-dependent strategy",
+        "Daily returns that are flat or negative in most years, with one exceptional burst.",
+        "Almost all of the profit comes from one period; removing the best months erases it.",
+        "returns", "synthetic_regime_dependent_returns.csv", regime_dependent_returns,
+        {},
+    ),
+}
+
+
+def sample_csv(sample_id: str) -> bytes:
+    s = SAMPLES[sample_id]
+    buf = io.StringIO()
+    s.build().to_csv(buf, index=False)
+    return buf.getvalue().encode()
