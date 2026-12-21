@@ -19,38 +19,53 @@ Status: verified on 2026-12-21. Both images build, the stack starts on PostgreSQ
 apply, the full Playwright journey passes against it, and data survives an API restart. CI repeats
 this on every push to main.
 
-## Option 2: free public demo (Vercel + Render)
+## Option 2: free public demo (Render + Vercel), synthetic samples only
 
-| Piece | Host | Free-tier facts (source) |
+The repository ships a Render Blueprint (`render.yaml`) for the API and its database. The demo
+runs with `BA_DEMO_MODE=true`: uploads are refused (HTTP 403) and the New Autopsy page explains
+why, so no visitor data is ever stored on the shared server. Visitors can run the five synthetic
+samples, open every dashboard tab, download PDFs, share links and compare audits.
+
+| Piece | Host | Free-tier facts (checked 2026-12-21) |
 |---|---|---|
-| Frontend | Vercel Hobby | Free; functions up to 300 s; 100 GB data transfer; 4 active CPU-hours; 1M invocations per month ([vercel.com/docs/plans/hobby](https://vercel.com/docs/plans/hobby)). Hobby is intended for personal, non-commercial use; confirm the current fair-use terms. |
-| API | Render free web service | Spins down after 15 minutes idle and takes about a minute to wake; 750 instance hours per month; **ephemeral filesystem, no persistent disk** ([render.com/docs/free](https://render.com/docs/free)) |
-| Database | Render free Postgres | Expires 30 days after creation (14-day grace), 1 GB, one per workspace, no backups ([render.com/docs/free](https://render.com/docs/free)) |
+| API | Render free web service | Spins down after 15 minutes idle and takes about a minute to wake; 750 instance hours per month; ephemeral filesystem ([render.com/docs/free](https://render.com/docs/free)) |
+| Database | Render free Postgres | 1 GB; expires 30 days after creation with a 14-day grace period; no backups ([render.com/docs/free](https://render.com/docs/free)) |
+| Frontend | Vercel Hobby | Free for personal, non-commercial use; 100 GB transfer; 1M function invocations per month ([vercel.com/docs/plans/hobby](https://vercel.com/docs/plans/hobby)) |
 
-Consequences you must accept or engineer around:
+Measured locally with the API container limited to 0.1 CPU and 512 MB (an approximation of a
+small free instance, not Render itself): startup about 30 s, each sample audit 13 to 16 s, a PDF
+about 7 s, memory about 200 MB.
 
-- With the default local storage, uploaded raw files are lost whenever the Render instance
-  restarts or spins down (results in Postgres survive). Set `BA_STORAGE_BACKEND=s3` with an
-  S3-compatible bucket to keep them (see below).
-- The free database is deleted after 30 days. Use a longer-lived free Postgres (for example Neon;
-  check its current limits) or accept a demo-only lifetime.
-- Cold starts make the first request after idle slow; the UI shows job progress, but an upload can
-  time out at the frontend proxy during a cold start. Retry once.
-- A single instance is required: rate limiting and the job queue are in-process.
+### Steps (about 10 minutes)
 
-Steps:
+1. **Render** → New → Blueprint → connect `Senthil-3698/backtest-autopsy` → Render reads
+   `render.yaml` and proposes the `backtest-autopsy-api` service and `backtest-autopsy-db`.
+   When asked for `BA_PUBLIC_BASE_URL` and `BA_CORS_ORIGINS`, enter the Vercel URL you will get in
+   step 2 (you can fill these in afterwards under the service's Environment tab). Apply.
+   Wait for the deploy, then open `https://<service>.onrender.com/health/ready`: it should
+   return `{"status":"ready", ...}`.
+2. **Vercel** → Add New → Project → import the same repository → set **Root Directory** to
+   `frontend` → add the environment variable `BACKEND_URL=https://<service>.onrender.com` →
+   Deploy. The build fails on purpose if `BACKEND_URL` is missing.
+3. Put the Vercel URL into the two Render variables from step 1 if you skipped them, and
+   redeploy the API.
+4. Open the Vercel URL, run a sample, open its PDF, and check that New Autopsy shows
+   "Uploads are switched off on this public demo".
 
-1. **Render**: New Web Service from this repo, runtime Docker, Dockerfile at the root. Env:
-   `BA_ENVIRONMENT=production`, `BA_DATABASE_URL=postgresql+psycopg://...` (from the Render
-   database, change the scheme), `BA_CORS_ORIGINS=https://<your-vercel-domain>`,
-   `BA_PUBLIC_BASE_URL=https://<your-vercel-domain>`, `BA_COOKIE_SECURE=true`. Health check path
-   `/health/ready`.
-2. **Vercel**: import the repo, root directory `frontend`, env `BACKEND_URL=https://<render-service>.onrender.com`
-   (it is read at build time by the rewrites, so redeploy after changing it).
-3. Open the Vercel URL, run a sample audit, download its PDF and create and revoke a share link.
+Things to know:
 
-Because the browser talks to the Vercel origin and Vercel proxies to Render, the owner cookie is
-first-party on the Vercel domain.
+- The free database expires after 30 days. Recreate it (Render shows a notice), or point
+  `BA_DATABASE_URL` at another Postgres such as Neon; `postgres://` and `postgresql://` URLs are
+  accepted as-is.
+- Results are kept 7 days and the rate limit is 60 write requests per minute per visitor
+  (`render.yaml`), to stay inside the free database and CPU.
+- `autoDeployTrigger: checksPass` redeploys the API only after CI passes on `main`.
+- To accept real uploads on a hosted instance, remove `BA_DEMO_MODE`, use object storage for
+  uploads (below), and read `SECURITY.md` first.
+
+Verified locally on 2026-12-21: the API image with `PORT` injected, `BA_DEMO_MODE=true` and a
+`postgresql://` URL; the frontend built as on Vercel (guard fails without `BACKEND_URL`, build
+succeeds with it); `tests/e2e/demo.mjs` passes. Not yet deployed to Render or Vercel.
 
 ## Object storage for uploads
 

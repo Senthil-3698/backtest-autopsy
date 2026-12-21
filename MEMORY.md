@@ -62,6 +62,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | External variant grids: DSR uses N = max(declared, grid) and grid-measured variance only when sampling frequencies match within 15% | Per-period Sharpe units must match; the grid proves a lower bound on trials |
 | 2026-12-21 | Comparison is a backend function that copies stored values; only equity is rebased to growth of 1 | Keeps all financial numbers in one audited place; nothing recomputed in the browser |
 | 2026-12-21 | Comparison chart uses categorical slots 1–4 (blue, orange, aqua, yellow); light mode needs legend + table view (contrast WARN) | Validated with the dataviz validator on our panel surfaces |
+| 2026-12-21 | Public demo runs with BA_DEMO_MODE (samples only, uploads 403) on Render free + Vercel Hobby | No visitor data on a shared free server; free Postgres expires in 30 days so nothing durable lives there |
 | 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
 
 ## 4. Current state
@@ -71,7 +72,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   pass, Playwright smoke passes. Merged to `main` on 2026-12-21 with the owner's approval; CI passed on GitHub.
   Production hardening (owner chose it next): migrations, PostgreSQL tests, Docker compose
   verified end to end, S3 storage, dependency audits. Remaining: hosted S3 test, deployment.
-  Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
+  Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { SampleGrid } from "@/components/SampleRunner";
 import { Button, Card, ErrorBox, KV, Note, Table } from "@/components/ui";
 import { api, type DatasetInfo, type Kind, type Preview, type StrategyInfo, type TrialGridUpload } from "@/lib/api";
 import { int, num } from "@/lib/format";
@@ -93,9 +94,13 @@ export default function NewAutopsy() {
   const [gridBusy, setGridBusy] = useState(false);
   const [gridErr, setGridErr] = useState<string | null>(null);
   const [selectedTrial, setSelectedTrial] = useState("");
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
-    api.meta().then((m) => setLimits({ mb: m.max_upload_mb, rows: m.max_rows, days: m.retention_days })).catch(() => undefined);
+    api.meta().then((m) => {
+      setLimits({ mb: m.max_upload_mb, rows: m.max_rows, days: m.retention_days });
+      setDemo(!!m.demo_mode);
+    }).catch(() => undefined);
     api.strategies().then(setStrategies).catch(() => undefined);
   }, []);
   const spec = strategies.find((s) => s.name === strat);
@@ -230,6 +235,22 @@ export default function NewAutopsy() {
       setBusy(false);
     }
   };
+
+  if (demo) {
+    return (
+      <>
+        <PageHeader title="New Autopsy" subtitle="Public demo: synthetic samples only." />
+        <Card title="Uploads are switched off on this public demo">
+          <p className="text-[13px] leading-relaxed text-muted">
+            This shared server never stores visitor data, so file uploads are disabled. You can run any of the five synthetic sample audits below; each is labelled synthetic throughout.
+            To audit your own trade history, price data or returns, run Backtest Autopsy on your own machine or server. It is open source:{" "}
+            <a className="text-accent hover:underline" href="https://github.com/Senthil-3698/backtest-autopsy#run-locally" target="_blank" rel="noopener noreferrer">setup instructions</a>.
+          </p>
+        </Card>
+        <div className="mt-4"><SampleGrid /></div>
+      </>
+    );
+  }
 
   return (
     <>

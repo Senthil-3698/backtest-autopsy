@@ -20,6 +20,12 @@ Please open a private GitHub security advisory on this repository rather than a 
   everything they own (`DELETE /api/v1/me`, exposed in Settings).
 - An `AuditLog` table records actions (upload, delete, share) by owner hash, never file contents.
 
+## Public demo mode
+
+With `BA_DEMO_MODE=true` the API refuses dataset and trial-grid uploads (403) and only audits
+synthetic samples, so a shared demo server never holds visitor data. Tested in the API suite and
+by `tests/e2e/demo.mjs`.
+
 ## Identity and access
 
 - There are no accounts yet. The first request sets a random 256-bit `ba_owner` cookie

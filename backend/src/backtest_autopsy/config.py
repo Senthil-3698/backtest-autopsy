@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +31,9 @@ class Settings(BaseSettings):
     max_jobs_per_owner: int = 3  # concurrent queued/running analyses
     cookie_secure: bool = False  # set True in production behind HTTPS
     public_base_url: str = "http://localhost:3000"
+    # Public demo: only the synthetic samples can be audited; uploads are refused so no visitor
+    # data is ever stored on a shared server.
+    demo_mode: bool = False
     # Raw-upload storage. "local" keeps files under data_dir/uploads; "s3" uses an S3-compatible
     # bucket (credentials from the standard AWS_* variables, never from this file).
     storage_backend: str = "local"
@@ -38,6 +42,15 @@ class Settings(BaseSettings):
     s3_endpoint_url: str = ""
     s3_region: str = ""
     s3_sse: str = "AES256"  # server-side encryption; set empty for stores that reject the header
+
+    @field_validator("database_url")
+    @classmethod
+    def _sqlalchemy_scheme(cls, v: str) -> str:
+        """Hosts (Render, Heroku, Neon) hand out postgres:// or postgresql:// URLs; use psycopg 3."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @property
     def upload_dir(self) -> Path:

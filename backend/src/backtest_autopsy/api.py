@@ -144,7 +144,17 @@ def meta() -> dict[str, Any]:
         "engine_version": ENGINE_VERSION, "api_version": __version__, "max_upload_mb": s.max_upload_mb, "max_rows": s.max_rows,
         "retention_days": s.retention_days, "result_retention_days": s.result_retention_days,
         "processing": "Uploaded files are processed on this server. They are not shared with third parties or AI services.",
+        "demo_mode": s.demo_mode,
     }
+
+
+DEMO_UPLOAD_MESSAGE = ("Uploads are switched off on this public demo, so no visitor data is stored here. "
+                       "Run the synthetic samples, or run Backtest Autopsy yourself to audit your own data.")
+
+
+def _no_uploads_in_demo() -> None:
+    if state.settings.demo_mode:
+        raise HTTPException(403, DEMO_UPLOAD_MESSAGE)
 
 
 @app.get("/api/v1/strategies")
@@ -218,6 +228,7 @@ def _store(owner_h: str, name: str, raw: bytes, kind: str | None, synthetic: boo
 
 @app.post("/api/v1/datasets", status_code=201)
 async def upload_dataset(file: UploadFile = File(...), kind: Literal["trades", "ohlcv", "returns"] | None = Form(None), owner_h: str = Depends(owner)) -> dict[str, Any]:
+    _no_uploads_in_demo()
     max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
     raw = await file.read(max_bytes + 1)
     check_upload(file.filename, file.content_type, raw, max_bytes)
@@ -248,6 +259,7 @@ def list_datasets(owner_h: str = Depends(owner)) -> list[dict[str, Any]]:
 @app.post("/api/v1/trial-grids", status_code=201)
 async def upload_trial_grid(file: UploadFile = File(...), owner_h: str = Depends(owner)) -> dict[str, Any]:
     """Upload the returns of every variant tried (optimisation grid) for PBO and DSR."""
+    _no_uploads_in_demo()
     max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
     raw = await file.read(max_bytes + 1)
     check_upload(file.filename, file.content_type, raw, max_bytes)
@@ -341,6 +353,8 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Anal
         raise HTTPException(422, "pbo_blocks must be even.")
     with state.db.Session() as s:
         ds = _get_dataset(s, body.dataset_id, owner_h)
+        if state.settings.demo_mode and not (synthetic or ds.synthetic):
+            raise HTTPException(403, DEMO_UPLOAD_MESSAGE)
         if ds.kind == "trials":
             raise HTTPException(422, "A trial grid cannot be audited on its own; attach it to a trade or returns audit with trial_dataset_id.")
         if not ds.storage_path:

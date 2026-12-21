@@ -1,0 +1,43 @@
+# Render Blueprint for the Backtest Autopsy API + PostgreSQL (public demo).
+# Docs: https://render.com/docs/blueprint-spec   Free-tier limits: https://render.com/docs/free
+# The frontend is deployed separately (Vercel, root directory "frontend", BACKEND_URL = this service's URL).
+services:
+  - type: web
+    name: backtest-autopsy-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: BA_ENVIRONMENT
+        value: production
+      - key: BA_DATABASE_URL          # postgresql:// is rewritten to postgresql+psycopg:// by the app
+        fromDatabase:
+          name: backtest-autopsy-db
+          property: connectionString
+      - key: BA_DEMO_MODE             # synthetic samples only; uploads refused
+        value: "true"
+      - key: BA_COOKIE_SECURE
+        value: "true"
+      - key: BA_PUBLIC_BASE_URL       # your Vercel URL, e.g. https://backtest-autopsy.vercel.app
+        sync: false
+      - key: BA_CORS_ORIGINS          # same Vercel URL
+        sync: false
+      - key: BA_RATE_LIMIT_PER_MINUTE
+        value: "60"
+      - key: BA_MAX_WORKERS           # the free instance has a small CPU share
+        value: "1"
+      - key: BA_MAX_JOBS_PER_OWNER
+        value: "2"
+      - key: BA_RESULT_RETENTION_DAYS # keeps the 1 GB free database from filling up
+        value: "7"
+      - key: BA_RETENTION_DAYS
+        value: "1"
+
+databases:
+  - name: backtest-autopsy-db
+    plan: free
+    databaseName: backtest_autopsy
+    user: backtest_autopsy

@@ -9,6 +9,7 @@
 | Frontend | `cd frontend && npm run typecheck && npm run build` | Types and production build |
 | Docker | CI `docker` job | Builds both images, starts compose with PostgreSQL, runs the E2E journey, restarts the API and checks data persisted |
 | Dependencies | CI `dependency-audit` job | `pip-audit` and `npm audit --audit-level=high` |
+| Demo mode | `node tests/e2e/demo.mjs` (API with `BA_DEMO_MODE=true`) | Uploads refused and hidden; a sample still runs end to end |
 | E2E | `node tests/e2e/smoke.mjs` | Landing → sample run → every dashboard tab → PDF → upload wizard with a bad row → returns audit with an uploaded variant grid → compare two audits → all pages → lab redirect → theme toggle → mobile menu without horizontal overflow. Fails on any browser console error |
 
 ## Running the E2E test
@@ -22,7 +23,7 @@ node tests/e2e/smoke.mjs                             # BASE_URL overrides http:/
 
 ## Last verified results (2026-12-21)
 
-Engine 64 passed · API 25 passed on SQLite and 25 passed on PostgreSQL 16 · typecheck and build pass ·
+Engine 64 passed · API 27 passed on SQLite and 27 passed on PostgreSQL 16 · typecheck and build pass ·
 E2E passes against local servers and against the Docker compose stack · pip-audit and npm audit
 clean.
 

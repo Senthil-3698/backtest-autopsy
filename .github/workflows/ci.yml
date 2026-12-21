@@ -121,6 +121,15 @@ jobs:
         env:
           BASE_URL: http://localhost:3000
           SHOTS: /tmp/shots
+      - name: Public-demo mode (uploads off, samples run)
+        run: |
+          pkill -f "uvicorn backtest_autopsy" || true
+          sleep 1
+          BA_DEMO_MODE=true BA_DATA_DIR=/tmp/ba-demo BA_DATABASE_URL=sqlite:////tmp/ba-demo.sqlite BA_RATE_LIMIT_PER_MINUTE=1000 nohup uvicorn backtest_autopsy.api:app --port 8000 > /tmp/ba/api-demo.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          node tests/e2e/demo.mjs
+        env:
+          BASE_URL: http://localhost:3000
       - if: always()
         uses: actions/upload-artifact@v4
         with:

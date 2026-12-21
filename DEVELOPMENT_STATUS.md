@@ -22,6 +22,8 @@ _Last updated: 2026-12-21 · Merged to `main`_
 - **Ops**: API and frontend Dockerfiles, compose with PostgreSQL 16, GitHub Actions CI
   (Python 3.11–3.13, API on PostgreSQL, frontend typecheck and build, Playwright smoke, Docker
   compose end-to-end, dependency audit).
+- **Public demo kit**: `render.yaml` Blueprint (API + free Postgres), `BA_DEMO_MODE` (samples only,
+  uploads refused), Vercel build guard, `PORT` support, host database URLs accepted. Not yet deployed.
 - **Variant grids and comparison (engine 0.2.0)**: upload the returns of every variant tried in an
   external backtester for PBO, a measured DSR and a selection check on trade and return audits;
   side-by-side comparison of 2 to 4 audits (`/compare`).
@@ -33,8 +35,9 @@ _Last updated: 2026-12-21 · Merged to `main`_
 | Suite | Result |
 |---|---|
 | `pytest quantitative_engine/tests` | 64 passed |
-| `pytest backend/tests` (SQLite) | 25 passed |
-| `pytest backend/tests` (PostgreSQL 16) | 25 passed |
+| `pytest backend/tests` (SQLite) | 27 passed |
+| `pytest backend/tests` (PostgreSQL 16) | 27 passed |
+| Demo mode: API image with injected PORT and `postgresql://` URL, Vercel-style build, `tests/e2e/demo.mjs` | pass |
 | Docker: both images build; compose stack on PostgreSQL passes the E2E journey; data survives API restart | pass |
 | `pip-audit` (runtime deps) and `npm audit` | no known vulnerabilities |
 | `npx tsc --noEmit` (frontend) | pass |

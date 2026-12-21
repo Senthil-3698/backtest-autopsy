@@ -13,5 +13,6 @@ RUN pip install --no-cache-dir ./quantitative_engine "./backend[postgres,s3]" \
 USER autopsy
 VOLUME ["/data"]
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"
-CMD ["uvicorn", "backtest_autopsy.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '8000'))"
+# Hosts such as Render inject PORT; default 8000 for compose.
+CMD ["sh", "-c", "exec uvicorn backtest_autopsy.api:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

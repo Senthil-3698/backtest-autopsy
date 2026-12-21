@@ -302,3 +302,32 @@ def test_compare_audits(client):
     assert client.get("/api/v1/compare", params={"ids": ids[0]}).status_code == 422
     client.cookies.clear()
     assert client.get("/api/v1/compare", params={"ids": ",".join(ids)}).status_code == 404
+
+
+def test_demo_mode_allows_samples_only(tmp_path, monkeypatch, db_url):
+    monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BA_DATABASE_URL", db_url)
+    monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "1000")
+    monkeypatch.setenv("BA_DEMO_MODE", "true")
+    from backtest_autopsy.config import get_settings
+
+    get_settings.cache_clear()
+    from backtest_autopsy.api import app
+
+    with TestClient(app) as c:
+        assert c.get("/api/v1/meta").json()["demo_mode"] is True
+        r = c.post("/api/v1/datasets", files={"file": ("t.csv", TRADES, "text/csv")})
+        assert r.status_code == 403 and "demo" in r.json()["detail"]
+        assert c.post("/api/v1/trial-grids", files={"file": ("g.csv", b"date,a,b\n", "text/csv")}).status_code == 403
+        s = c.post("/api/v1/samples/severe-drawdown/run")
+        assert s.status_code == 202
+        assert wait(c, s.json()["id"], timeout=120)["status"] == "completed"
+    get_settings.cache_clear()
+
+
+def test_database_url_scheme_normalised(monkeypatch):
+    from backtest_autopsy.config import Settings
+
+    for raw in ("postgres://u:p@h:5432/d", "postgresql://u:p@h:5432/d"):
+        assert Settings(database_url=raw).database_url == "postgresql+psycopg://u:p@h:5432/d"
+    assert Settings(database_url="sqlite:///x.db").database_url == "sqlite:///x.db"

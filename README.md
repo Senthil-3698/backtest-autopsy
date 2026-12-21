@@ -81,6 +81,11 @@ cd frontend && npx tsc --noEmit && npm run build
 node tests/e2e/smoke.mjs                                  # needs API on :8000, UI on :3000, Playwright installed
 ```
 
+## Public demo
+
+`render.yaml` and the Vercel steps in [DEPLOYMENT.md](documentation/DEPLOYMENT.md) deploy a free
+public demo that runs the synthetic samples only (uploads are switched off with `BA_DEMO_MODE`).
+
 ## Privacy
 
 Files are processed **on the server running the API**, not in your browser. Nothing is sent to

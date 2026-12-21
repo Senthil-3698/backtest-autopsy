@@ -272,7 +272,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export const api = {
-  meta: () => call<{ max_upload_mb: number; max_rows: number; retention_days: number; result_retention_days: number; processing: string; engine_version: string }>("/api/v1/meta"),
+  meta: () => call<{ max_upload_mb: number; max_rows: number; retention_days: number; result_retention_days: number; processing: string; engine_version: string; demo_mode?: boolean }>("/api/v1/meta"),
   stats: () => call<Stats>("/api/v1/stats"),
   samples: () => call<Sample[]>("/api/v1/samples"),
   runSample: (id: string) => call<AnalysisSummary>(`/api/v1/samples/${id}/run`, { method: "POST" }),
