@@ -460,6 +460,32 @@ capital.
 the indicative square-root estimate, and the universe is the symbols in the file (or index members
 when a membership file is supplied). Up to 500 symbols per file; grids of up to 100 combinations.
 
+## 16. Threshold calibration (`calibration.py`)
+
+Every severity rule carries a basis: **published** (the cut-off is a cited paper's decision rule),
+**informed** (a judgement positioned using magnitudes from cited studies of real backtest and live
+outcomes) or **judgement** (calibrated on labelled synthetic data only). Each finding includes its
+basis; `GET /api/v1/calibration` returns the full registry.
+
+**Published examples reproduced by the engine** (from summary statistics; no third-party series):
+
+| Case | Published | Engine | Severity |
+|---|---|---|---|
+| DSR worked example (Bailey & López de Prado 2014): SR 2.5 ann., T = 1250, N = 100, V[SR] = 0.5 ann., skew -3, kurtosis 10 | SR0 1.79, DSR 0.9004 | SR0 1.7894, DSR 0.9004 | Low (fails 95%) |
+| Factor t = 2.5 / 3.2 (Harvey, Liu & Zhu 2016) | hurdle t > 3 | | Low / none |
+| Median alternative-beta index, live vs backtest (Suhonen et al. 2017) | retention 0.27 | WFE 0.27 | Moderate |
+| Published predictors out of sample / after publication (McLean & Pontiff 2016) | 0.74 / 0.42 | WFE | none / Low |
+| Delisting returns (Shumway 1997; Shumway & Warther 1999) | -29.9% / -55% | stress -30% / -55% | n/a |
+
+Hand check for SR0: √0.5 · ((1 − 0.5772)·Φ⁻¹(0.99) + 0.5772·Φ⁻¹(1 − 1/(100e))) = 0.7071 · (0.4228·2.3263 + 0.5772·2.6802) = 1.789.
+
+**Change in calibration 1.0.** Ranking IC and ML skill reach "No issue detected" only at t ≥ 3
+(two-sided p < 0.0027), the multiple-testing hurdle of Harvey, Liu & Zhu (2016); Hou, Xue & Zhang
+(2020) find 85% of replicated anomalies fail it.
+
+**Limits.** These cases show where thresholds sit relative to documented outcomes; they do not
+prove the thresholds optimal. 24 of 36 rules remain judgement.
+
 ## References
 
 - Bailey, D. & López de Prado, M. (2012). The Sharpe Ratio Efficient Frontier. *Journal of Risk*.
@@ -473,3 +499,11 @@ when a membership file is supplied). Up to 500 symbols per file; grids of up to 
 - Bailey, Borwein, López de Prado & Zhu (2017). The Probability of Backtest Overfitting (published version).
 - Politis, D. & White, H. (2004), with Patton, Politis & White (2009) correction. Automatic block-length selection.
 - Almgren, R. et al. (2005). Direct Estimation of Equity Market Impact. *Risk*.
+- Harvey, C., Liu, Y. & Zhu, H. (2016). … and the Cross-Section of Expected Returns. *Review of Financial Studies*.
+- Hou, K., Xue, C. & Zhang, L. (2020). Replicating Anomalies. *Review of Financial Studies*.
+- Harvey, C. & Liu, Y. (2015). Backtesting. *Journal of Portfolio Management*.
+- McLean, R. D. & Pontiff, J. (2016). Does Academic Research Destroy Stock Return Predictability? *Journal of Finance*.
+- Suhonen, A., Lennkh, M. & Perez, F. (2017). Quantifying Backtest Overfitting in Alternative Beta Strategies. *Journal of Portfolio Management*.
+- Wiecki, T., Campbell, A., Lent, J. & Stauth, J. (2016). All that Glitters Is Not Gold. *Journal of Investing*.
+- Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data. *Journal of Finance*.
+- Novy-Marx, R. & Velikov, M. (2016). A Taxonomy of Anomalies and Their Trading Costs. *Review of Financial Studies*.

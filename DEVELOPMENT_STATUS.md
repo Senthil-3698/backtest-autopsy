@@ -77,6 +77,12 @@ _Last updated: 2026-12-21 · Merged to `main`_
   4.5:1 contrast on their surfaces; chart series pass the colour-vision checks.
   Verified: CI run 50889054929 8/8 green; Windows 11 (Python 3.13) at 31c70d3: engine 157 passed,
   API 34 passed, build succeeded, ranking-momentum sample completes (High Integrity Concerns).
+- **Threshold calibration (engine 0.9.0, calibration 1.0)**: `calibration.py` records the basis of every
+  severity rule (published, informed by published evidence, or judgement) with 12 cited papers; each
+  finding, the PDF and the dashboard show it, `GET /api/v1/calibration` serves it and the Documentation
+  page lists it. Published examples reproduced in tests: the DSR worked example (0.9004, SR0 1.79),
+  the t = 3 hurdle, alternative-beta and anomaly out-of-sample decay, delisting returns. Change: ranking IC
+  and ML skill now need t >= 3 (p < 0.0027) for "No issue detected"; sample outcomes unchanged.
 - **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
   adopted), S3-compatible upload storage, `.dockerignore` files.
 
@@ -117,9 +123,11 @@ score IC 0.016, t 0.88; trade concentration High, benchmark High) and Conditiona
 - Rate limiter and job queue are in-process; one API instance only.
 - No user accounts; losing the owner cookie loses access to that data.
 - Uploads default to local disk (ephemeral on most free hosts) unless `BA_STORAGE_BACKEND=s3`.
-- Portfolio audits use equal-capital sleeves only: no rebalancing and no cross-sectional ranking
-  strategies. Delisting returns are applied only when the file supplies them.
-- Severity thresholds are documented judgement calls calibrated on synthetic data only.
+- Sleeve portfolio audits (per-symbol strategies) use equal-capital sleeves without rebalancing;
+  ranking portfolios rebalance with equal weights only (no score or volatility weighting).
+  Delisting returns are applied only when the file supplies them.
+- Calibration 1.0 anchors 12 of 36 checks to published evidence (6 published decision rules, 6 informed by
+  published outcome studies); the other 24 remain documented judgement calls calibrated on synthetic data only.
 - ML-signal audits cannot verify that features were available at their row's date. CPCV is used only
   for the baseline probe (the user's model cannot be retrained). Panel probes above 20,000 rows run on a subset of symbols; the panel universe may itself
   carry survivorship bias unless a membership file is attached.

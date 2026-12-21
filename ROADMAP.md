@@ -35,4 +35,5 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Audit comparison view (2 to 4 audits side by side).
 - [x] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
 - [ ] Shared queue (Redis/RQ) for multi-instance scaling.
-- [ ] Calibrate severity thresholds against a library of documented real-world backtest failures.
+- [x] Calibrate severity thresholds against published evidence (calibration 1.0: provenance for every rule, reproduced published examples).
+- [ ] Extend calibration: anchor more judgement thresholds as citable evidence is found.

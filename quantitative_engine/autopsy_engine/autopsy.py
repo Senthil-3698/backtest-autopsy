@@ -20,7 +20,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from autopsy_engine import ENGINE_VERSION, bias, costs, overfitting, risk, robustness, scoring, validation
+from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, overfitting, risk, robustness, scoring, validation
 from autopsy_engine.fingerprint import config_hash
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.metrics import trades as tm
@@ -149,7 +149,8 @@ def _meta(workflow: str, cfg: AnalysisConfig, fingerprint: str | None, verificat
 
 
 def _finish(result: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
-    result["findings"] = [f.model_dump(mode="json") | {"severity_label": f.severity.label} for f in findings]
+    result["findings"] = [f.model_dump(mode="json") | {"severity_label": f.severity.label, "threshold_basis": calibration.basis_for(f.check_id)} for f in findings]
+    result["calibration_version"] = calibration.CALIBRATION_VERSION
     result["scores"] = scoring.score(findings)
     result["unable_to_assess"] = [{"check_id": f.check_id, "title": f.title, "reason": f.technical} for f in findings if f.severity.value == "unable_to_assess"]
     out: dict[str, Any] = _json(result)

@@ -1,4 +1,4 @@
-import type { SeverityKey } from "./api";
+import type { BasisKind, SeverityKey } from "./api";
 
 export const pct = (x: unknown, d = 2): string => (typeof x === "number" && Number.isFinite(x) ? `${(x * 100).toFixed(d)}%` : "—");
 export const num = (x: unknown, d = 2): string =>
@@ -33,4 +33,10 @@ export const WORKFLOW_LABEL: Record<string, string> = {
   strategy_audit: "OHLCV strategy audit",
   returns_audit: "Return series audit",
   ml_signal_audit: "ML signal audit",
+};
+
+export const BASIS_LABEL: Record<BasisKind, string> = {
+  published: "Published",
+  informed: "Informed by published evidence",
+  judgement: "Documented judgement",
 };

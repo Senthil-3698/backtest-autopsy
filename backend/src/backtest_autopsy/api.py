@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from autopsy_engine import ENGINE_VERSION, ingestion, membership, trials, validation
+from autopsy_engine import ENGINE_VERSION, calibration, ingestion, membership, trials, validation
 from autopsy_engine.fingerprint import sha256_bytes
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.schemas import AnalysisConfig
@@ -141,7 +141,7 @@ def ready() -> dict[str, str]:
 def meta() -> dict[str, Any]:
     s = state.settings
     return {
-        "engine_version": ENGINE_VERSION, "api_version": __version__, "max_upload_mb": s.max_upload_mb, "max_rows": s.max_rows,
+        "engine_version": ENGINE_VERSION, "calibration_version": calibration.CALIBRATION_VERSION, "api_version": __version__, "max_upload_mb": s.max_upload_mb, "max_rows": s.max_rows,
         "retention_days": s.retention_days, "result_retention_days": s.result_retention_days,
         "processing": "Uploaded files are processed on this server. They are not shared with third parties or AI services.",
         "demo_mode": s.demo_mode,
@@ -160,6 +160,12 @@ def _no_uploads_in_demo() -> None:
 @app.get("/api/v1/strategies")
 def strategies() -> list[dict[str, Any]]:
     return [{"name": k, "kind": v.kind, "description": v.description, "defaults": v.defaults, "integer_params": list(v.integer_params)} for k, v in STRATEGIES.items()]
+
+
+@app.get("/api/v1/calibration")
+def calibration_registry() -> dict[str, Any]:
+    """Basis of every severity threshold, cited references and reproduced published examples."""
+    return calibration.registry()
 
 
 class MetricsRequest(BaseModel):

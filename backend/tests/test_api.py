@@ -72,6 +72,7 @@ def test_upload_validate_analyse_report_delete(client):
     assert result["performance"]["trades"]["n_trades"] == 300
     assert result["scores"]["outcome_label"]
     assert result["meta"]["dataset_fingerprint_sha256"] == ds["sha256"]
+    assert all(f["threshold_basis"]["rule"] for f in result["findings"])
 
     pdf = client.get(f"/api/v1/analyses/{res['id']}/report.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and len(pdf.content) > 20_000
@@ -456,3 +457,14 @@ def test_ranking_strategy_on_single_symbol_fails_with_reason(client):
     assert a.status_code == 202, a.text
     res = wait(client, a.json()["id"])
     assert res["status"] == "failed" and "multi-symbol" in (res.get("error") or res.get("error_message") or str(res))
+
+
+def test_calibration_registry(client):
+    r = client.get("/api/v1/calibration")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["version"] == client.get("/api/v1/meta").json()["calibration_version"]
+    assert {t["basis"] for t in body["thresholds"]} <= {"published", "informed", "judgement"}
+    assert all(c["reproduced"] is True for c in body["cases"])
+    dsr = next(c for c in body["cases"] if c["id"] == "dsr_worked_example")
+    assert abs(dsr["engine"]["dsr"] - 0.9004) < 1e-4

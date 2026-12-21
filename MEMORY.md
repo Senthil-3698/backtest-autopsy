@@ -85,6 +85,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | Frontend redesign: "Alpine slate" palette (cool stone neutrals, one slate-blue accent, desaturated status colours that always carry an icon and label), Inter via `@fontsource-variable/inter`, icons only from `lucide-react`; light theme is the default unless the OS prefers dark | Owner asked for a sleek, minimalist premium look with Lucide icons only and one palette. Fontsource self-hosts the font (no runtime request to a third party). Chart series validated with the dataviz palette checker in both themes |
 | 2026-12-21 | Ranking portfolios: calendar-anchored month-end decisions, equal weights, shared cash, drift between rebalances, episode trades; membership enforced with the unrestricted result shown beside it | Matches how monthly factor portfolios are run and reported; episodes keep the canonical trade schema so every trade-level check applies; showing the unrestricted run quantifies universe look-ahead instead of only flagging it |
 | 2026-12-21 | CPCV (6 groups, 2 test, 5 paths) only lowers the CV-leakage rating, never raises it | Five paths are too few for a significance test; using them as a guard against false alarms keeps the fixed thresholds conservative without inventing precision |
+| 2026-12-21 | Calibration 1.0: every severity rule carries a provenance tag (published / informed / judgement) in `calibration.py`; clean bar for ranking IC and ML skill raised to t = 3 (Harvey, Liu & Zhu 2016) | Thresholds were synthetic-only. Real failed backtests can't be bundled (licensing, no raw data), so calibration uses published summary statistics and worked examples, reproduced by the engine in tests; the rest is labelled judgement rather than over-claimed |
 
 ## 4. Current state
 
@@ -96,7 +97,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
   Then (owner chose deeper features): variant-grid upload and audit comparison, engine 0.2.0.
   Then (owner chose public demo): render.yaml, demo mode, Vercel guard. Deployment itself needs the owner's accounts.
   Then (owner chose parameter-aware grids): parameter stability, heatmap and walk-forward for uploaded grids.
-  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels, then point-in-time index membership (engine 0.6.0), then CPCV for the leakage probe (engine 0.7.0), then rebalanced ranking portfolios (engine 0.8.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Then (owner asked me to choose): multi-asset portfolio audits, engine 0.3.0, then delisting returns, then the ML-signal audit (engine 0.4.0), then cross-sectional ML panels, then point-in-time index membership (engine 0.6.0), then CPCV for the leakage probe (engine 0.7.0), then rebalanced ranking portfolios (engine 0.8.0), then threshold calibration against published evidence (engine 0.9.0). Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

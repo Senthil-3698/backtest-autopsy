@@ -1,9 +1,10 @@
 "use client";
 
 import { Brain, ChartLine, ChevronDown, Fingerprint, Gauge, Layers, LayoutGrid, Scale, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import type { AuditResult, CvProbe, DelistingStress, Finding, MembershipResult, RankingResult, SeverityKey, TrialGridResult } from "@/lib/api";
-import { SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
+import type { AuditResult, CvProbe, ThresholdBasis, DelistingStress, Finding, MembershipResult, RankingResult, SeverityKey, TrialGridResult } from "@/lib/api";
+import { BASIS_LABEL, SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
 import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, IcByYearChart, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
 import { Card, KV, Note, OutcomeBadge, SeverityBadge, Stat, SyntheticBanner, Table } from "./ui";
 
@@ -59,9 +60,24 @@ export function FindingCard({ f, open: initial = false }: { f: Finding; open?: b
             </div>
           )}
           {f.limitations && <p className="text-muted"><span className="font-medium text-ink">Limitations.</span> {f.limitations}</p>}
+          {f.threshold_basis && <BasisLine b={f.threshold_basis} />}
         </div>
       )}
     </div>
+  );
+}
+
+function BasisLine({ b }: { b: ThresholdBasis }) {
+  const src = b.references.map((r) => r.citation.slice(0, r.citation.indexOf(")") + 1)).join("; ");
+  return (
+    <p className="flex gap-2 text-[13px] text-muted">
+      <Scale className="mt-0.5 size-4 shrink-0 text-subtle" strokeWidth={1.75} aria-hidden />
+      <span>
+        <span className="font-medium text-ink">Threshold basis: {BASIS_LABEL[b.basis].toLowerCase()}.</span> {b.rule}
+        {src && <> Sources: {src}.</>}{" "}
+        <Link href="/docs#calibration" className="text-accent underline-offset-2 hover:underline">How thresholds are set</Link>
+      </span>
+    </p>
   );
 }
 

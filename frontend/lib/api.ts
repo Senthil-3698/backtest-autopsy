@@ -16,6 +16,25 @@ export interface Finding {
   evidence: Record<string, unknown>;
   significance: string;
   limitations: string;
+  threshold_basis?: ThresholdBasis | null;
+}
+
+export type BasisKind = "published" | "informed" | "judgement";
+
+export interface ThresholdBasis {
+  basis: BasisKind;
+  rule: string;
+  rationale: string;
+  references: { id: string; citation: string }[];
+}
+
+export interface CalibrationRegistry {
+  version: string;
+  counts: Record<BasisKind, number>;
+  thresholds: { check_id: string; rule: string; basis: BasisKind; references: string[]; rationale: string }[];
+  references: { id: string; citation: string; finding: string; url: string }[];
+  cases: { id: string; title: string; reference: string; published: Record<string, unknown>; engine: Record<string, unknown>; severity: string; reproduced: boolean | null; note: string }[];
+  limitations: string;
 }
 
 export interface Point {
@@ -367,6 +386,7 @@ export const api = {
   samples: () => call<Sample[]>("/api/v1/samples"),
   runSample: (id: string) => call<AnalysisSummary>(`/api/v1/samples/${id}/run`, { method: "POST" }),
   strategies: () => call<StrategyInfo[]>("/api/v1/strategies"),
+  calibration: () => call<CalibrationRegistry>("/api/v1/calibration"),
   upload: (file: File, kind?: Kind) => {
     const fd = new FormData();
     fd.append("file", file);

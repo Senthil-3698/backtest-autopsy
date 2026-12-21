@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from autopsy_engine.schemas import ClaimedMetrics, Dimension, Finding, Severity
+from autopsy_engine.calibration import HLZ_P_HURDLE, HLZ_T_HURDLE
 
 D, S = Dimension, Severity
 
@@ -578,8 +579,8 @@ def check_ml_skill(sk: dict[str, Any]) -> Finding:
         sev = S.HIGH
     elif p is None or p >= 0.05:
         sev = S.MODERATE
-    elif p >= 0.01 or lo is None or lo <= 0:
-        sev = S.LOW
+    elif p >= HLZ_P_HURDLE or lo is None or lo <= 0:
+        sev = S.LOW  # below the t > 3.0 multiple-testing hurdle (Harvey, Liu & Zhu 2016)
     else:
         sev = S.NONE_DETECTED
     if not sk.get("out_of_sample") and sev == S.NONE_DETECTED:
@@ -798,8 +799,8 @@ def check_ranking_signal(ic: dict[str, Any], total_return: float | None) -> Find
     profitable = total_return is not None and total_return > 0
     if m <= 0:
         sev = S.MODERATE if profitable else S.LOW
-    elif t is None or t < 2:
-        sev = S.LOW
+    elif t is None or t < HLZ_T_HURDLE:
+        sev = S.LOW  # t < 2: not significant; 2 <= t < 3: below the Harvey, Liu & Zhu (2016) hurdle
     else:
         sev = S.NONE_DETECTED
     return _f("ranking_signal", title, "Statistical", D.STATISTICAL_RELIABILITY, sev,
@@ -807,8 +808,9 @@ def check_ranking_signal(ic: dict[str, Any], total_return: float | None) -> Find
               f"positive in {ic['share_positive']:.0%} of periods).",
               ("The stocks ranked highest did not go on to do better than the rest, yet the backtest made money. The profit is not explained by the ranking."
                if sev == S.MODERATE else
-               "The ranking does not reliably order the returns that followed." if sev == S.LOW else
+               "The ranking does not reliably order the returns that followed." if sev == S.LOW and (t is None or t < 2) else
+               "The ranking clears the conventional t = 2 bar but not the stricter t = 3 hurdle recommended once many strategies have been tried." if sev == S.LOW else
                "Stocks ranked higher went on to earn higher returns, consistently enough to be distinguishable from zero."),
               {"mean_ic": m, "t_stat": t, "n_periods": n, "share_positive": ic["share_positive"]},
               "A genuine cross-sectional strategy should show a positive rank IC between its score and the returns that follow.",
-              "Uses close-to-close returns between decision dates, not the traded fills; t-statistic assumes independent periods.")
+              "Uses close-to-close returns between decision dates, not the traded fills; t-statistic assumes independent periods. The t = 3 hurdle follows Harvey, Liu & Zhu (2016).")

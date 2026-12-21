@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/PageHeader";
+import { CalibrationPanel } from "@/components/CalibrationPanel";
 import { Card } from "@/components/ui";
 
 export const metadata = { title: "Documentation" };
@@ -69,6 +70,7 @@ export default function Docs() {
             ))}
           </dl>
         </Card>
+        <CalibrationPanel />
         <Card title="Privacy">
           <p className="text-[13.5px] leading-relaxed text-muted">Files are uploaded to and processed on the Backtest Autopsy server. They are stored under random identifiers, visible only to the browser that uploaded them, never sent to third-party or AI services, and deleted on request or after the retention period. Share links expose results and charts only, never raw data.</p>
         </Card>

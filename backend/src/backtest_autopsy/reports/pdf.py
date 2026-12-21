@@ -207,6 +207,15 @@ def _wf_chart(wf: list[dict[str, Any]]) -> Image | None:
     return _fig_to_img(fig, height_mm=55)
 
 
+BASIS_LABEL = {"published": "published", "informed": "informed by published evidence", "judgement": "documented judgement"}
+
+
+def _short_citation(c: str) -> str:
+    """'Bailey, D. H. & López de Prado, M. (2014). Title...' -> 'Bailey, D. H. & López de Prado, M. (2014)'."""
+    i = c.find(")")
+    return c[: i + 1] if i > 0 else c
+
+
 def _finding_block(f: dict[str, Any]) -> KeepTogether:
     c = SEV_COLORS.get(f["severity"], MUTED)
     head = Paragraph(f"<font color='{c.hexval()}'><b>[{SEV_LABEL.get(f['severity'], f['severity'])}]</b></font> <b>{_esc(f['title'])}</b> <font color='#64748b'>· {_esc(f['category'])}</font>", BODY)
@@ -215,6 +224,10 @@ def _finding_block(f: dict[str, Any]) -> KeepTogether:
         parts.append(Paragraph(f"<b>Why it matters.</b> {_esc(f['significance'])}", BODY))
     if f.get("limitations"):
         parts.append(Paragraph(f"<b>Limitations.</b> {_esc(f['limitations'])}", SMALL))
+    b = f.get("threshold_basis")
+    if b:
+        src = "; ".join(_short_citation(r["citation"]) for r in b.get("references", []))
+        parts.append(Paragraph(f"<b>Threshold basis ({BASIS_LABEL.get(b['basis'], b['basis'])}).</b> {_esc(b['rule'])}" + (f" Sources: {_esc(src)}." if src else ""), SMALL))
     parts.append(Spacer(1, 4))
     return KeepTogether(parts)
 
