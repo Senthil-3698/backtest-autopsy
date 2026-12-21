@@ -87,7 +87,7 @@ _Last updated: 2026-12-21 · Merged to `main`_
 | `npx tsc --noEmit` (frontend) | pass |
 | `npm run build` (frontend) | pass |
 | `node tests/e2e/smoke.mjs` (Playwright, Chromium) | pass |
-| GitHub Actions CI on `main` (run 50705877453): Python 3.11/3.12/3.13, frontend, E2E | all jobs passed |
+| GitHub Actions CI (run 50884153919, commit a51f3eb): Python 3.11/3.12/3.13, frontend, E2E | all jobs passed |
 
 Sample outcomes (fixed by tests): robust-trend Strong Evidence (composite 95, coverage 0.90);
 overfit-random-walk High Integrity Concerns; high-turnover High Integrity Concerns;
