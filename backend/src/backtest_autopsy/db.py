@@ -1,7 +1,8 @@
 """Persistence: SQLAlchemy 2 models. SQLite locally, PostgreSQL in production (same models).
 
-Schema is created with ``create_all`` and versioned by ``SCHEMA_VERSION``; a migration tool
-(Alembic) should be introduced before the first breaking schema change in production.
+The schema is managed by Alembic (``backtest_autopsy/migrations``) and applied at startup by
+``Database.migrate``. Databases created by the pre-migration ``create_all`` code are stamped at
+revision 0001, which matches that schema exactly, and then upgraded.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Any
 from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 1  # informational; Alembic's alembic_version table is authoritative
 
 
 def utcnow() -> datetime:
@@ -118,4 +119,24 @@ class Database:
         self.Session = sessionmaker(self.engine, expire_on_commit=False)
 
     def create_all(self) -> None:
+        """Create tables without migrations. Kept for scripts; the app uses ``migrate``."""
         Base.metadata.create_all(self.engine)
+
+    def migrate(self) -> str | None:
+        """Apply all Alembic migrations; returns the resulting revision."""
+        from importlib.resources import files
+
+        from alembic import command
+        from alembic.config import Config
+        from alembic.runtime.migration import MigrationContext
+        from sqlalchemy import inspect
+
+        cfg = Config()
+        cfg.set_main_option("script_location", str(files("backtest_autopsy") / "migrations"))
+        with self.engine.begin() as conn:
+            cfg.attributes["connection"] = conn
+            tables = set(inspect(conn).get_table_names())
+            if "datasets" in tables and "alembic_version" not in tables:
+                command.stamp(cfg, "0001")
+            command.upgrade(cfg, "head")
+            return MigrationContext.configure(conn).get_current_revision()

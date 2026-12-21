@@ -5,8 +5,10 @@
 | Suite | Command | What it covers |
 |---|---|---|
 | Engine | `pytest quantitative_engine/tests` | Hand-calculated metric values, Hypothesis property tests, VaR/ES, PSR/DSR/PBO, costs, no-look-ahead for all 8 strategies, simulator accounting identity, dirty-CSV validation, scoring rules, expected sample outcomes, determinism under a fixed seed |
-| API | `pytest backend/tests` | Upload → validate → analyse → PDF → share → owner isolation → revoke → cascade delete; rejected uploads; path traversal; bad mapping; sample run; rate limiting per owner and per forwarded client; delete everything |
+| API | `pytest backend/tests` (set `BA_TEST_DATABASE_URL` to run on PostgreSQL; the database is wiped) | Migrations and model drift; local and S3 storage, including an API flow on object storage; upload → validate → analyse → PDF → share → owner isolation → revoke → cascade delete; rejected uploads; path traversal; bad mapping; sample run; rate limiting per owner and per forwarded client; delete everything |
 | Frontend | `cd frontend && npm run typecheck && npm run build` | Types and production build |
+| Docker | CI `docker` job | Builds both images, starts compose with PostgreSQL, runs the E2E journey, restarts the API and checks data persisted |
+| Dependencies | CI `dependency-audit` job | `pip-audit` and `npm audit --audit-level=high` |
 | E2E | `node tests/e2e/smoke.mjs` | Landing → sample run → every dashboard tab → PDF → upload wizard with a bad row → all pages → lab redirect → theme toggle → mobile menu without horizontal overflow. Fails on any browser console error |
 
 ## Running the E2E test
@@ -20,8 +22,9 @@ node tests/e2e/smoke.mjs                             # BASE_URL overrides http:/
 
 ## Last verified results (2026-12-21)
 
-Engine 55 passed · API 16 passed · typecheck pass · build pass · E2E pass.
-GitHub Actions CI passed on `main` (all five jobs). Docker builds and PostgreSQL have not been run yet.
+Engine 55 passed · API 22 passed on SQLite and 22 passed on PostgreSQL 16 · typecheck and build pass ·
+E2E passes against local servers and against the Docker compose stack · pip-audit and npm audit
+clean.
 
 ## Rules
 

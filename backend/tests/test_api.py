@@ -5,9 +5,9 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch, db_url):
     monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/t.db")
+    monkeypatch.setenv("BA_DATABASE_URL", db_url)
     monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "1000")
     from backtest_autopsy.config import get_settings
 
@@ -129,9 +129,9 @@ def test_sample_run_and_strategy_requires_config(client):
     assert r.status_code == 422
 
 
-def test_rate_limit(tmp_path, monkeypatch):
+def test_rate_limit(tmp_path, monkeypatch, db_url):
     monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/r.db")
+    monkeypatch.setenv("BA_DATABASE_URL", db_url)
     monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "3")
     from backtest_autopsy.config import get_settings
 
@@ -163,9 +163,9 @@ def test_client_ip_ignores_spoofed_forwarded_for():
     assert client_ip("10.0.0.5", "203.0.113.9", 2) == "10.0.0.5"
 
 
-def test_rate_limit_is_per_forwarded_client(tmp_path, monkeypatch):
+def test_rate_limit_is_per_forwarded_client(tmp_path, monkeypatch, db_url):
     monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/r2.db")
+    monkeypatch.setenv("BA_DATABASE_URL", db_url)
     monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "2")
     monkeypatch.setenv("BA_TRUSTED_PROXY_HOPS", "1")
     from backtest_autopsy.config import get_settings
@@ -182,9 +182,9 @@ def test_rate_limit_is_per_forwarded_client(tmp_path, monkeypatch):
     assert b == 200
 
 
-def test_rate_limit_is_per_owner_cookie(tmp_path, monkeypatch):
+def test_rate_limit_is_per_owner_cookie(tmp_path, monkeypatch, db_url):
     monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("BA_DATABASE_URL", f"sqlite:///{tmp_path}/r3.db")
+    monkeypatch.setenv("BA_DATABASE_URL", db_url)
     monkeypatch.setenv("BA_RATE_LIMIT_PER_MINUTE", "2")
     from backtest_autopsy.config import get_settings
 
@@ -200,3 +200,33 @@ def test_rate_limit_is_per_owner_cookie(tmp_path, monkeypatch):
     get_settings.cache_clear()
     assert a == [200, 200, 429]
     assert b == 200  # same IP, different owner: separate bucket
+
+
+def test_migrations_create_schema_and_stamp_legacy_db(db_url):
+    from sqlalchemy import inspect
+
+    from backtest_autopsy.db import Base, Database
+
+    db = Database(db_url)
+    # A database created by the pre-migration create_all code is adopted, not recreated.
+    Base.metadata.create_all(db.engine)
+    assert db.migrate() == "0001"
+    assert db.migrate() == "0001"  # idempotent
+    tables = set(inspect(db.engine).get_table_names())
+    assert {"datasets", "analyses", "share_links", "audit_log", "alembic_version"} <= tables
+    db.engine.dispose()
+
+
+def test_migration_matches_models(db_url):
+    """The migrated schema has no drift from the ORM models."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+
+    from backtest_autopsy.db import Base, Database
+
+    db = Database(db_url)
+    db.migrate()
+    with db.engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    db.engine.dispose()
+    assert diff == []

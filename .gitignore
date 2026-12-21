@@ -30,3 +30,7 @@ backend/data/
 tests/e2e/node_modules/
 frontend/next-env.d.ts
 *.tsbuildinfo
+
+# Python build output
+build/
+*.egg-info/

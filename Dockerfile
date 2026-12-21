@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY quantitative_engine ./quantitative_engine
 COPY backend ./backend
-RUN pip install --no-cache-dir ./quantitative_engine "./backend[postgres]" \
+RUN pip install --no-cache-dir ./quantitative_engine "./backend[postgres,s3]" \
  && useradd --system --uid 10001 autopsy && mkdir -p /data && chown autopsy /data
 USER autopsy
 VOLUME ["/data"]

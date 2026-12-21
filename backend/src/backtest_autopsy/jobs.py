@@ -7,7 +7,6 @@ import logging
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
 from autopsy_engine import ingestion, validation
@@ -15,13 +14,15 @@ from autopsy_engine.autopsy import run_returns_audit, run_strategy_audit, run_tr
 from autopsy_engine.schemas import AnalysisConfig
 
 from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, utcnow
+from backtest_autopsy.storage import Storage
 
 log = logging.getLogger("backtest_autopsy.jobs")
 
 
 class JobRunner:
-    def __init__(self, db: Database, max_workers: int) -> None:
+    def __init__(self, db: Database, max_workers: int, storage: Storage) -> None:
         self.db = db
+        self.storage = storage
         self.pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="autopsy")
 
     def submit(self, analysis_id: str) -> None:
@@ -46,16 +47,16 @@ class JobRunner:
                 bench_ds = s.get(Dataset, a.benchmark_dataset_id) if a.benchmark_dataset_id else None
                 if ds is None or not ds.storage_path:
                     raise RuntimeError("Dataset file is no longer available (deleted or expired).")
-                path, sha, kind = Path(ds.storage_path), ds.sha256, req.get("kind") or ds.kind
-                bench_path = Path(bench_ds.storage_path) if bench_ds and bench_ds.storage_path else None
+                key, sha, kind = ds.storage_path, ds.sha256, req.get("kind") or ds.kind
+                bench_key = bench_ds.storage_path if bench_ds and bench_ds.storage_path else None
             self._stage(analysis_id, "reading file", 0.1)
-            raw = path.read_bytes()
+            raw = self.storage.get(key)
             cfg = AnalysisConfig.model_validate(req.get("config") or {})
             ing = ingestion.ingest(raw, kind)
             mapping = {**ing.mapping, **(req.get("mapping") or {})}
             bench = None
-            if bench_path:
-                b_ing = ingestion.ingest(bench_path.read_bytes(), "returns")
+            if bench_key:
+                b_ing = ingestion.ingest(self.storage.get(bench_key), "returns")
                 bdf, _ = validation.validate_returns(b_ing.frame, {**b_ing.mapping, **(req.get("benchmark_mapping") or {})})
                 bench = bdf["return"]
             self._stage(analysis_id, "validating data", 0.25)
@@ -110,15 +111,15 @@ class JobRunner:
             s.commit()
 
 
-def purge_expired(db: Database, result_days: int) -> dict[str, int]:
+def purge_expired(db: Database, result_days: int, storage: Storage) -> dict[str, int]:
     """Delete raw files past their expiry and analyses past result retention."""
     now = utcnow()
     files = analyses = 0
     with db.Session() as s:
         for ds in s.query(Dataset).filter(Dataset.expires_at < now, Dataset.storage_path.is_not(None)).all():
             try:
-                Path(ds.storage_path).unlink(missing_ok=True)  # type: ignore[arg-type]
-            except OSError:
+                storage.delete(ds.storage_path)  # type: ignore[arg-type]
+            except Exception:  # noqa: BLE001 - never let one file block the purge
                 log.warning("could not remove %s", ds.id)
             ds.storage_path = None
             files += 1

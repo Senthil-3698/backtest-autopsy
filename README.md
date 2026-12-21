@@ -11,7 +11,7 @@ and as a 16-section PDF.
 It is **not** a trading platform. It never executes trades, gives signals or personalised advice,
 and its outcome labels describe the quality of the supplied evidence, not future returns.
 
-> Status: working end-to-end locally (engine, API, web UI, PDF, sharing). Not yet deployed. See
+> Status: working end-to-end locally and in Docker on PostgreSQL. Not yet deployed. See
 > [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for verified test results and known gaps.
 
 ## What it does
@@ -72,7 +72,7 @@ docker compose up --build                                 # UI on http://127.0.0
 ## Test
 
 ```bash
-pytest quantitative_engine/tests backend/tests            # 71 tests
+pytest quantitative_engine/tests backend/tests            # 77 tests
 cd frontend && npx tsc --noEmit && npm run build
 node tests/e2e/smoke.mjs                                  # needs API on :8000, UI on :3000, Playwright installed
 ```

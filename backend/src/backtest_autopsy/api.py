@@ -33,6 +33,7 @@ from backtest_autopsy.config import Settings, get_settings
 from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ShareLink, new_id, utcnow
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
+from backtest_autopsy.storage import Storage, StorageError, make_storage
 from backtest_autopsy.security import SECURITY_HEADERS, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, safe_display_name
 
 logging.basicConfig(level=logging.INFO, format='{"t":"%(asctime)s","lvl":"%(levelname)s","log":"%(name)s","msg":"%(message)s"}')
@@ -46,6 +47,7 @@ class State:
     db: Database
     jobs: JobRunner
     limiter: RateLimiter
+    storage: Storage
 
 
 state = State()
@@ -54,7 +56,7 @@ state = State()
 def _purge_loop(stop: threading.Event) -> None:
     while not stop.wait(3600):
         try:
-            purge_expired(state.db, state.settings.result_retention_days)
+            purge_expired(state.db, state.settings.result_retention_days, state.storage)
         except Exception:  # noqa: BLE001
             log.exception("purge failed")
 
@@ -62,18 +64,19 @@ def _purge_loop(stop: threading.Event) -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     s = get_settings()
-    s.upload_dir.mkdir(parents=True, exist_ok=True)
+    s.data_dir.mkdir(parents=True, exist_ok=True)
     state.settings = s
     state.db = Database(s.database_url)
-    state.db.create_all()
-    state.jobs = JobRunner(state.db, s.max_workers)
+    state.db.migrate()
+    state.storage = make_storage(s)
+    state.jobs = JobRunner(state.db, s.max_workers, state.storage)
     state.limiter = RateLimiter(s.rate_limit_per_minute)
     # mark jobs interrupted by a restart as failed (never leave them "running" forever)
     with state.db.Session() as sess:
         for a in sess.scalars(select(Analysis).where(Analysis.status.in_(["queued", "running"]))):
             a.status, a.stage, a.error = "failed", "failed", "Interrupted by a server restart. Please re-run."
         sess.commit()
-    purge_expired(state.db, s.result_retention_days)
+    purge_expired(state.db, s.result_retention_days, state.storage)
     stop = threading.Event()
     threading.Thread(target=_purge_loop, args=(stop,), daemon=True).start()
     yield
@@ -201,10 +204,10 @@ def _store(owner_h: str, name: str, raw: bytes, kind: str | None, synthetic: boo
     if len(ing.frame) > state.settings.max_rows:
         raise HTTPException(413, f"File has {len(ing.frame):,} rows; the limit is {state.settings.max_rows:,}.")
     ds_id = new_id()
-    path = state.settings.upload_dir / f"{ds_id}.csv"
-    path.write_bytes(raw)
+    key = f"{ds_id}.csv"
+    state.storage.put(key, raw)
     ds = Dataset(id=ds_id, owner_hash=owner_h, display_name=name, kind=ing.kind, sha256=sha256_bytes(raw), size_bytes=len(raw), n_rows=len(ing.frame),
-                 n_columns=ing.frame.shape[1], storage_path=str(path), synthetic=synthetic, expires_at=utcnow() + timedelta(days=state.settings.retention_days))
+                 n_columns=ing.frame.shape[1], storage_path=key, synthetic=synthetic, expires_at=utcnow() + timedelta(days=state.settings.retention_days))
     with state.db.Session() as s:
         s.add(ds)
         s.add(AuditLog(owner_hash=owner_h, action="dataset_uploaded", object_id=ds_id, detail=f"{len(raw)} bytes, {len(ing.frame)} rows"))
@@ -219,6 +222,13 @@ async def upload_dataset(file: UploadFile = File(...), kind: Literal["trades", "
     check_upload(file.filename, file.content_type, raw, max_bytes)
     ds, ing = _store(owner_h, safe_display_name(file.filename), raw, kind)
     return {"dataset": _dataset_out(ds), "preview": _preview(ing)}
+
+
+def _read(ds: Dataset) -> bytes:
+    try:
+        return state.storage.get(ds.storage_path)  # type: ignore[arg-type]
+    except StorageError as e:
+        raise HTTPException(410, "The raw file is no longer available.") from e
 
 
 def _get_dataset(s, ds_id: str, owner_h: str) -> Dataset:  # noqa: ANN001
@@ -246,7 +256,7 @@ def validate_dataset(ds_id: str, body: ValidateRequest, owner_h: str = Depends(o
         ds = _get_dataset(s, ds_id, owner_h)
         if not ds.storage_path:
             raise HTTPException(410, "The raw file has been deleted under the retention policy.")
-        raw = open(ds.storage_path, "rb").read()
+        raw = _read(ds)
     ing = ingestion.ingest(raw, body.kind)
     mapping = {**ing.mapping, **body.mapping}
     for k, v in mapping.items():
@@ -272,9 +282,7 @@ def delete_dataset(ds_id: str, owner_h: str = Depends(owner)) -> Response:
     with state.db.Session() as s:
         ds = _get_dataset(s, ds_id, owner_h)
         if ds.storage_path:
-            from pathlib import Path
-
-            Path(ds.storage_path).unlink(missing_ok=True)
+            state.storage.delete(ds.storage_path)
         s.delete(ds)  # cascades to analyses and share links
         s.add(AuditLog(owner_hash=owner_h, action="dataset_deleted", object_id=ds_id))
         s.commit()
@@ -473,12 +481,10 @@ def stats(owner_h: str = Depends(owner)) -> dict[str, Any]:
 @app.delete("/api/v1/me", status_code=204)
 def delete_everything(owner_h: str = Depends(owner)) -> Response:
     """Delete every dataset, analysis and share link belonging to this browser."""
-    from pathlib import Path
-
     with state.db.Session() as s:
         for ds in s.scalars(select(Dataset).where(Dataset.owner_hash == owner_h)):
             if ds.storage_path:
-                Path(ds.storage_path).unlink(missing_ok=True)
+                state.storage.delete(ds.storage_path)
             s.delete(ds)
         for a in s.scalars(select(Analysis).where(Analysis.owner_hash == owner_h)):
             s.delete(a)

@@ -12,11 +12,13 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 
 ## Next (Phase 4: production readiness)
 
-- [ ] Verify Docker builds and run the CI workflow on GitHub; fix whatever fails.
-- [ ] Alembic migrations; exercise PostgreSQL in CI.
-- [ ] Object storage for uploads (S3-compatible) so ephemeral-disk hosts work.
+- [x] Verify Docker builds and the compose stack end to end; repeat in CI.
+- [x] Alembic migrations; exercise PostgreSQL in CI.
+- [x] Object storage for uploads (S3-compatible) so ephemeral-disk hosts work.
+- [x] `pip-audit` and `npm audit` in CI.
 - [ ] Deploy a public demo (frontend on Vercel Hobby, API on Render free) with synthetic samples only.
-- [ ] `pip-audit` and `npm audit` in CI; pin dependency versions with lock files for Python.
+- [ ] Pin Python dependency versions with a lock file.
+- [ ] Shared rate-limit store and job queue for more than one API instance.
 
 ## Later (Phase 5: depth)
 

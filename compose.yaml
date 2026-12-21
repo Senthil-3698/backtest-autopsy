@@ -12,6 +12,15 @@ services:
       BA_PUBLIC_BASE_URL: ${BA_PUBLIC_BASE_URL:-http://localhost:3000}
       BA_COOKIE_SECURE: ${BA_COOKIE_SECURE:-false}
       BA_TRUSTED_PROXY_HOPS: ${BA_TRUSTED_PROXY_HOPS:-0}
+      # Raw-upload storage: "local" (the api_data volume) or "s3" (any S3-compatible bucket).
+      BA_STORAGE_BACKEND: ${BA_STORAGE_BACKEND:-local}
+      BA_S3_BUCKET: ${BA_S3_BUCKET:-}
+      BA_S3_PREFIX: ${BA_S3_PREFIX:-uploads}
+      BA_S3_ENDPOINT_URL: ${BA_S3_ENDPOINT_URL:-}
+      BA_S3_REGION: ${BA_S3_REGION:-}
+      BA_S3_SSE: ${BA_S3_SSE:-AES256}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     volumes:
       - api_data:/data
     ports:

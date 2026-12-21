@@ -20,14 +20,20 @@ _Last updated: 2026-12-21 · Merged to `main`_
   Data & Reproducibility tabs, lab pages, Reports, Documentation, Settings, shared-report view,
   dark and light themes, mobile navigation, chart data-table toggles.
 - **Ops**: API and frontend Dockerfiles, compose with PostgreSQL 16, GitHub Actions CI
-  (Python 3.11–3.13, frontend typecheck and build, Playwright smoke).
+  (Python 3.11–3.13, API on PostgreSQL, frontend typecheck and build, Playwright smoke, Docker
+  compose end-to-end, dependency audit).
+- **Production hardening (API 0.3.0)**: Alembic migrations applied at startup (legacy databases
+  adopted), S3-compatible upload storage, `.dockerignore` files.
 
 ## Verified test results (2026-12-21, in the development container)
 
 | Suite | Result |
 |---|---|
 | `pytest quantitative_engine/tests` | 55 passed |
-| `pytest backend/tests` | 16 passed |
+| `pytest backend/tests` (SQLite) | 22 passed |
+| `pytest backend/tests` (PostgreSQL 16) | 22 passed |
+| Docker: both images build; compose stack on PostgreSQL passes the E2E journey; data survives API restart | pass |
+| `pip-audit` (runtime deps) and `npm audit` | no known vulnerabilities |
 | `npx tsc --noEmit` (frontend) | pass |
 | `npm run build` (frontend) | pass |
 | `node tests/e2e/smoke.mjs` (Playwright, Chromium) | pass |
@@ -39,16 +45,16 @@ severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
 
 ## Not verified
 
-- Docker image builds and `docker compose up` (no Docker in the development container).
-- PostgreSQL (only SQLite was exercised; the code uses portable SQLAlchemy types).
+- S3 storage against a hosted provider (verified with an in-memory client and the moto S3
+  emulator only).
+- The new CI jobs (api-postgres, docker, dependency-audit) until their first run on GitHub.
 - Windows-specific behaviour.
 
 ## Known gaps and bugs
 
-- No Alembic migrations; schema changes need a migration story before production data exists.
 - Rate limiter and job queue are in-process; one API instance only.
 - No user accounts; losing the owner cookie loses access to that data.
-- Uploaded files live on local disk; ephemeral on most free hosts.
+- Uploads default to local disk (ephemeral on most free hosts) unless `BA_STORAGE_BACKEND=s3`.
 - Multi-asset portfolio backtests are not supported (OHLCV is single-symbol; trade files may hold
   many symbols but returns are computed on the stated capital).
 - Severity thresholds are documented judgement calls calibrated on synthetic data only.

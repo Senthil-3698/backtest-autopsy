@@ -10,7 +10,7 @@ A modular monolith in three layers with one-way dependencies:
 frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autopsy)  ──import──▶  quantitative_engine (autopsy_engine)
                                              │
                                              ├── SQLAlchemy ─▶ SQLite (dev) / PostgreSQL (prod)
-                                             └── data_dir/uploads (raw CSVs, retention-limited)
+                                             └── storage.py ─▶ data_dir/uploads or an S3-compatible bucket (raw CSVs, retention-limited)
 ```
 
 - The **engine** is pure Python and knows nothing about HTTP, databases or files on disk. It takes
@@ -44,7 +44,9 @@ frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autop
 | Module | Responsibility |
 |---|---|
 | `config.py` | `Settings` from `BA_*` environment variables |
-| `db.py` | ORM models `Dataset`, `Analysis`, `ShareLink`, `AuditLog`; SQLite pragmas |
+| `db.py` | ORM models `Dataset`, `Analysis`, `ShareLink`, `AuditLog`; SQLite pragmas; `Database.migrate` |
+| `migrations/` | Alembic environment and revisions, applied automatically at startup |
+| `storage.py` | `LocalStorage` and `S3Storage` for raw uploads, selected by `BA_STORAGE_BACKEND` |
 | `security.py` | Owner cookie, upload checks, rate limiter, security headers |
 | `jobs.py` | `ThreadPoolExecutor` job runner with stage progress; retention purge |
 | `api.py` | Routes (see `documentation/API_DOCUMENTATION.md`), lifespan, middleware |
@@ -72,6 +74,4 @@ See `MEMORY.md` section 3 for the dated decision log. The most consequential:
 ## Known architectural limits
 
 - The rate limiter and job runner are per-process. Horizontal scaling needs a shared store.
-- No Alembic migrations yet (`SCHEMA_VERSION = 1`, tables created at startup).
-- Uploads live on local disk. On hosts with ephemeral disks they must be treated as transient or
-  moved to object storage.
+- Uploads default to local disk. On hosts with ephemeral disks, set `BA_STORAGE_BACKEND=s3`.

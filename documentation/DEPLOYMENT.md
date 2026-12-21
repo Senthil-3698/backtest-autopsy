@@ -15,8 +15,9 @@ Put a TLS reverse proxy (Caddy, nginx) in front of port 3000. If that proxy appe
 Back up the `postgres_data` and `api_data` volumes. The API's database URL is built from
 `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`, so change the password in one place only.
 
-Status: the Dockerfiles and compose file have **not yet been built and run** (no Docker in the
-development environment). Treat the first run as a verification step.
+Status: verified on 2026-12-21. Both images build, the stack starts on PostgreSQL 16, migrations
+apply, the full Playwright journey passes against it, and data survives an API restart. CI repeats
+this on every push to main.
 
 ## Option 2: free public demo (Vercel + Render)
 
@@ -28,9 +29,9 @@ development environment). Treat the first run as a verification step.
 
 Consequences you must accept or engineer around:
 
-- Uploaded raw files are lost whenever the Render instance restarts or spins down. Results in
-  Postgres survive. For anything beyond a demo, add S3-compatible object storage (roadmap) or use
-  Option 1.
+- With the default local storage, uploaded raw files are lost whenever the Render instance
+  restarts or spins down (results in Postgres survive). Set `BA_STORAGE_BACKEND=s3` with an
+  S3-compatible bucket to keep them (see below).
 - The free database is deleted after 30 days. Use a longer-lived free Postgres (for example Neon;
   check its current limits) or accept a demo-only lifetime.
 - Cold starts make the first request after idle slow; the UI shows job progress, but an upload can
@@ -50,6 +51,26 @@ Steps:
 
 Because the browser talks to the Vercel origin and Vercel proxies to Render, the owner cookie is
 first-party on the Vercel domain.
+
+## Object storage for uploads
+
+Set `BA_STORAGE_BACKEND=s3`, `BA_S3_BUCKET`, and for non-AWS stores `BA_S3_ENDPOINT_URL`, plus
+`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. Objects are written as `<prefix>/<dataset id>.csv`
+with `ServerSideEncryption=AES256` unless `BA_S3_SSE` is empty. Give the credentials only
+PutObject, GetObject and DeleteObject on that prefix, and keep the bucket private. Free tiers
+change; check the provider's current limits before relying on one.
+
+Verification so far: unit tests with an in-memory client, and a round trip through the real boto3
+client against a local S3-protocol emulator (moto server). Not yet tested against a hosted
+provider.
+
+## Migrations
+
+The API applies Alembic migrations at startup. To create a new one after changing `db.py`:
+`cd backend && alembic revision --autogenerate -m "..."`. It compares the models with the
+database named by `sqlalchemy.url` in `alembic.ini` (by default the local SQLite file the dev
+server creates, which is at the current head). Review the generated file before committing.
+A test fails if the models and migrations drift apart.
 
 ## Environment variables
 

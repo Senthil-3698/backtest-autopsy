@@ -57,6 +57,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-21 | Results stored as one JSON blob per analysis | Immutable, read whole; avoids premature schema |
 | 2026-12-21 | PBO Moderate+ is downgraded to Low when P(OOS loss of selected variant) < 5% | High PBO with near-equivalent profitable variants is not evidence of a fitted winner (Bailey et al. read PBO with OOS-loss probability) |
 | 2026-12-21 | Split-sample (70/30) check can never be "No issue detected" | We don't know when the strategy was designed, so it is not true OOS |
+| 2026-12-21 | Alembic for schema migrations, run at startup; pre-migration databases stamped at 0001 | Safe schema evolution on PostgreSQL; a test fails on model/migration drift |
+| 2026-12-21 | Raw uploads behind a `Storage` interface: local disk or S3-compatible (boto3, optional `s3` extra) | Free hosts have ephemeral disks; S3 API covers AWS, R2, B2, MinIO with one client |
 | 2026-12-21 | Charts follow the dataviz rules: one axis only, series blue #257de0 / #338ced, gray benchmark, blue-red diverging with gray midpoint, data-table toggle | Validated palette; the earlier teal palette failed CVD checks |
 
 ## 4. Current state
@@ -64,7 +66,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 - **2026-12-21:** Engine, API, web UI, PDF, sharing, Docker, CI and docs implemented on branch
   `build/audit-platform`. Tests: engine 55 passed, API 16 passed, frontend typecheck and build
   pass, Playwright smoke passes. Merged to `main` on 2026-12-21 with the owner's approval; CI passed on GitHub.
-  Docker builds and PostgreSQL are **not yet verified**. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  Production hardening (owner chose it next): migrations, PostgreSQL tests, Docker compose
+  verified end to end, S3 storage, dependency audits. Remaining: hosted S3 test, deployment. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 

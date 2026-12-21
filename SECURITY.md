@@ -11,7 +11,9 @@ Please open a private GitHub security advisory on this repository rather than a 
 - Uploaded files are processed **on the server that runs the API**. Nothing runs only in the
   browser, and the UI says so.
 - No dataset, result or metadata is sent to any third-party AI or analytics service.
-- Raw uploads are stored under `BA_DATA_DIR/uploads` and deleted after `BA_RETENTION_DAYS`
+- Raw uploads are stored under `BA_DATA_DIR/uploads`, or in an S3-compatible bucket when
+  `BA_STORAGE_BACKEND=s3` (objects written with server-side encryption by default, credentials
+  from the standard AWS variables), and deleted after `BA_RETENTION_DAYS`
   (default 30). Results are deleted after `BA_RESULT_RETENTION_DAYS` (default 180). A purge runs
   at startup and hourly.
 - Users can delete a dataset (cascades to its analyses and share links), an analysis, or
@@ -53,10 +55,18 @@ Please open a private GitHub security advisory on this repository rather than a 
   and at most `BA_MAX_JOBS_PER_OWNER` (default 3) concurrent analyses per owner.
 - Containers run as a non-root user; compose binds ports to 127.0.0.1.
 
+## Dependency auditing
+
+CI runs `pip-audit` over the runtime Python dependencies (including the postgres and s3 extras)
+and `npm audit --audit-level=high` on every push to main and every pull request. Both were clean on
+2026-12-21.
+
 ## Secrets
 
 No secrets are in the repository. Configuration comes from environment variables (`.env.example`
-documents them). The only credential in the default setup is the PostgreSQL password in `.env`.
+documents them). The default setup's only credential is the PostgreSQL password in `.env`; S3 credentials, when
+used, also come from the environment. Storage keys are server-generated and validated, so a key
+can never point outside the upload directory or bucket prefix (tested).
 
 ## Known gaps
 
@@ -66,4 +76,3 @@ documents them). The only credential in the default setup is the PostgreSQL pass
 - No accounts, so no cross-device access and no MFA.
 - No antivirus scanning of uploads (files are parsed as text only).
 - No CSRF token; mitigated by SameSite=Lax cookies and JSON bodies, which need a CORS preflight.
-- Dependency auditing (`pip-audit`, `npm audit`) is not yet part of CI.

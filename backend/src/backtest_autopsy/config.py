@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     max_jobs_per_owner: int = 3  # concurrent queued/running analyses
     cookie_secure: bool = False  # set True in production behind HTTPS
     public_base_url: str = "http://localhost:3000"
+    # Raw-upload storage. "local" keeps files under data_dir/uploads; "s3" uses an S3-compatible
+    # bucket (credentials from the standard AWS_* variables, never from this file).
+    storage_backend: str = "local"
+    s3_bucket: str = ""
+    s3_prefix: str = "uploads"
+    s3_endpoint_url: str = ""
+    s3_region: str = ""
+    s3_sse: str = "AES256"  # server-side encryption; set empty for stores that reject the header
 
     @property
     def upload_dir(self) -> Path:
