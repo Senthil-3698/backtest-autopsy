@@ -21,7 +21,7 @@ node tests/e2e/smoke.mjs                             # BASE_URL overrides http:/
 ## Last verified results (2026-12-21)
 
 Engine 55 passed · API 16 passed · typecheck pass · build pass · E2E pass.
-Docker builds, PostgreSQL and the GitHub Actions workflow have not been run yet.
+GitHub Actions CI passed on `main` (all five jobs). Docker builds and PostgreSQL have not been run yet.
 
 ## Rules
 

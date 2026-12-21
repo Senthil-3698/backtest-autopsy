@@ -1,6 +1,6 @@
 # DEVELOPMENT_STATUS.md
 
-_Last updated: 2026-12-21 · Branch `build/audit-platform`_
+_Last updated: 2026-12-21 · Merged to `main`_
 
 **Stage:** working end-to-end locally. Not deployed. Not production-hardened (see Known gaps).
 
@@ -31,6 +31,7 @@ _Last updated: 2026-12-21 · Branch `build/audit-platform`_
 | `npx tsc --noEmit` (frontend) | pass |
 | `npm run build` (frontend) | pass |
 | `node tests/e2e/smoke.mjs` (Playwright, Chromium) | pass |
+| GitHub Actions CI on `main` (run 50705877453): Python 3.11/3.12/3.13, frontend, E2E | all jobs passed |
 
 Sample outcomes (fixed by tests): robust-trend Strong Evidence (composite 95, coverage 0.90);
 overfit-random-walk High Integrity Concerns; high-turnover High Integrity Concerns;
@@ -40,7 +41,6 @@ severe-drawdown High Integrity Concerns; regime-dependent Insufficient Evidence.
 
 - Docker image builds and `docker compose up` (no Docker in the development container).
 - PostgreSQL (only SQLite was exercised; the code uses portable SQLAlchemy types).
-- The CI workflow itself (it has not run on GitHub yet).
 - Windows-specific behaviour.
 
 ## Known gaps and bugs

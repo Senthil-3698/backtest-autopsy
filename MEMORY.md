@@ -63,8 +63,8 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 
 - **2026-12-21:** Engine, API, web UI, PDF, sharing, Docker, CI and docs implemented on branch
   `build/audit-platform`. Tests: engine 55 passed, API 16 passed, frontend typecheck and build
-  pass, Playwright smoke passes. Docker builds, PostgreSQL and the CI workflow are **not yet
-  verified**. Details and gaps: `DEVELOPMENT_STATUS.md`.
+  pass, Playwright smoke passes. Merged to `main` on 2026-12-21 with the owner's approval; CI passed on GitHub.
+  Docker builds and PostgreSQL are **not yet verified**. Details and gaps: `DEVELOPMENT_STATUS.md`.
 
 ## 5. Environment notes
 
@@ -78,7 +78,6 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 
 ## 6. Open questions
 
-- Merge `build/audit-platform` into `main` (owner decision).
 - Which host for a public demo, and whether to add object storage for uploads.
 
 ## 7. Glossary
