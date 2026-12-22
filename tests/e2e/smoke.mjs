@@ -19,7 +19,8 @@ step("landing");
 await page.goto(BASE);
 await page.getByRole("heading", { name: "Your backtest looks profitable. But is it trustworthy?" }).waitFor();
 await page.getByText("Run your first autopsy").waitFor();
-await page.getByText("robust trend follower").waitFor();
+await page.locator("article[data-sample]", { hasText: "robust trend follower" }).last().waitFor();
+await page.getByRole("tablist", { name: "Sample audits" }).waitFor();
 await shot("01-landing");
 
 step("run robust-trend sample from landing");
