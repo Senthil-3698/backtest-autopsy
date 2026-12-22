@@ -85,6 +85,12 @@ CI runs `pip-audit` over the runtime Python dependencies (including the postgres
 and `npm audit --audit-level=high` on every push to main and every pull request. Both were clean on
 2026-12-21.
 
+### Accepted advisories
+
+| Advisory | Package | Why it is accepted | Review |
+|---|---|---|---|
+| CVE-2026-137940 (published 2026-12) | pillow 13.0.0 | Crash in `ImageMath` integer divide/modulo on a crafted mode-`I` image. No fixed release exists yet. Pillow is only a transitive dependency of Matplotlib and ReportLab for drawing our own charts; the app never opens user-supplied images (uploads are text tables only) and never calls `ImageMath`. | Remove the CI ignore and upgrade when a fixed Pillow is released |
+
 ## Secrets
 
 No secrets are in the repository. Configuration comes from environment variables (`.env.example`

@@ -72,7 +72,9 @@ jobs:
           /tmp/audit/bin/pip install --upgrade pip
           # Audit the exact pinned runtime set that the Docker image installs.
           /tmp/audit/bin/pip install pip-audit
-          /tmp/audit/bin/pip-audit -r requirements/runtime.lock
+          # Each ignored advisory is justified in SECURITY.md ("Accepted advisories") and is
+          # removed as soon as a fixed release exists.
+          /tmp/audit/bin/pip-audit -r requirements/runtime.lock --ignore-vuln CVE-2026-137940
       - name: npm
         run: npm audit --audit-level=high
         working-directory: frontend
