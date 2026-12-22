@@ -192,6 +192,18 @@ await mp.getByRole("link", { name: "Risk Laboratory" }).waitFor();
 const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 if (overflow) errors.push("mobile: horizontal overflow on /overview");
 
+step("access key: open the same audits on a second device");
+await page.goto(`${BASE}/settings`);
+await page.getByRole("button", { name: "Show my access key" }).click();
+const key = (await page.getByLabel("Your access key").textContent()).trim();
+if (!/^[A-Za-z0-9_-]{40,64}$/.test(key)) errors.push("access key not shown");
+await mp.goto(`${BASE}/settings`);
+await mp.getByLabel("Use a key from another device").fill(key);
+await mp.getByRole("button", { name: "Use this key" }).click();
+await mp.getByText(/This browser now uses that key/).waitFor();
+await mp.goto(`${BASE}/audits`);
+await mp.getByText("robust trend follower", { exact: false }).first().waitFor();
+
 await browser.close();
 if (errors.length) {
   console.error("FAILED with browser errors:\n" + errors.join("\n"));

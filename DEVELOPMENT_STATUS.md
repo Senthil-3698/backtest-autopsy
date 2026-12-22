@@ -77,6 +77,14 @@ _Last updated: 2026-12-21 · Merged to `main`_
   4.5:1 contrast on their surfaces; chart series pass the colour-vision checks.
   Verified: CI run 50889054929 8/8 green; Windows 11 (Python 3.13) at 31c70d3: engine 157 passed,
   API 34 passed, build succeeded, ranking-momentum sample completes (High Integrity Concerns).
+- **Launch readiness (API 0.4.0)**: cross-device access keys (reveal, use on another device, rotate to
+  revoke; no accounts or email needed); a database-backed job queue (conditional-UPDATE claims, heartbeats,
+  one retry after a worker dies, `python -m backtest_autopsy.worker` for separate workers) and an optional
+  database rate limiter shared by every instance (migration 0002); a cross-site request guard on every
+  POST and DELETE; `Dockerfile.web` runs the website and API as one service, and `render.yaml` deploys it
+  with PostgreSQL in one click (uploads on, 10 MB, files kept 1 day, results 7 days). Accessibility: axe-core
+  WCAG 2.1 AA scan of 10 pages in light and dark found 0 issues after raising two text colours and
+  making scrollable tables keyboard-focusable.
 - **Threshold calibration (engine 0.9.0, calibration 1.0)**: `calibration.py` records the basis of every
   severity rule (published, informed by published evidence, or judgement) with 12 cited papers; each
   finding, the PDF and the dashboard show it, `GET /api/v1/calibration` serves it and the Documentation
@@ -123,8 +131,8 @@ score IC 0.016, t 0.88; trade concentration High, benchmark High) and Conditiona
 
 ## Known gaps and bugs
 
-- Rate limiter and job queue are in-process; one API instance only.
-- No user accounts; losing the owner cookie loses access to that data.
+- Several instances need `BA_RATE_LIMIT_BACKEND=database`; the job queue is shared through the database.
+- No user accounts; access is by a private access key that the user can save and move between devices.
 - Uploads default to local disk (ephemeral on most free hosts) unless `BA_STORAGE_BACKEND=s3`.
 - Sleeve portfolio audits (per-symbol strategies) use equal-capital sleeves without rebalancing;
   ranking portfolios rebalance with equal weights only (no score or volatility weighting).

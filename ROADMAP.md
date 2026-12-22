@@ -17,13 +17,13 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Object storage for uploads (S3-compatible) so ephemeral-disk hosts work.
 - [x] `pip-audit` and `npm audit` in CI.
 - [x] Public demo kit: Render Blueprint, demo mode, Vercel build guard.
-- [ ] Deploy the public demo (needs the owner's Render and Vercel accounts).
+- [ ] Deploy the public website (one-click Render Blueprint; needs the owner's Render sign-in).
 - [x] Pin Python dependency versions with a lock file (`requirements/*.lock`), and enforce `mypy --strict` on the engine in CI.
-- [ ] Shared rate-limit store and job queue for more than one API instance.
+- [x] Shared rate-limit store and job queue for more than one API instance (database-backed, no Redis).
 
 ## Later (Phase 5: depth)
 
-- [ ] Optional accounts (email magic link) so audits follow the user across devices.
+- [x] Cross-device access via private access keys (email magic links are not possible on free hosts, which block SMTP).
 - [x] Variant-grid upload (trial matrix from external backtesters) for trade and return audits.
 - [x] Label-based ML-signal workflow: held-out skill with overlap-adjusted significance, train/test decay, purged-CV leakage probe, feature screen.
 - [x] Cross-sectional ML panels (many assets per date): per-date IC, Newey-West inference, quintile spread, date-blocked purged probe.
@@ -34,6 +34,6 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Point-in-time index membership files: leaver-vs-stayer coverage and universe look-ahead for portfolio and ML-panel audits.
 - [x] Audit comparison view (2 to 4 audits side by side).
 - [x] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
-- [ ] Shared queue (Redis/RQ) for multi-instance scaling.
+- [x] Shared queue for multi-instance scaling (database-backed; Redis not needed).
 - [x] Calibrate severity thresholds against published evidence (calibration 1.0: provenance for every rule, reproduced published examples).
 - [ ] Extend calibration: anchor more judgement thresholds as citable evidence is found.

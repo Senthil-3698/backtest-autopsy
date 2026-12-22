@@ -87,6 +87,16 @@ Values are copied from the stored results, never recomputed. 404 for another own
 | GET | `/api/v1/samples/{id}/csv` | Download the CSV |
 | POST | `/api/v1/samples/{id}/run` | Stores the sample as a dataset marked synthetic and queues its audit |
 
+## Access key (cross-device access)
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/v1/access-key/reveal` | Returns `{key, analyses, datasets}` for this browser (`no-store`) |
+| POST | `/api/v1/access-key/use` | `{"key": "..."}` switches this browser to that key; 404 if the key holds no data |
+| POST | `/api/v1/access-key/rotate` | Moves all data to a new key and returns it; the old key stops working everywhere |
+
+All POST and DELETE requests are refused with 403 when the browser marks them cross-site.
+
 ## Account data
 
 `DELETE /api/v1/me` deletes every dataset, analysis and share link for the current owner.

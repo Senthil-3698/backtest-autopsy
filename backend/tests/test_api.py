@@ -208,13 +208,27 @@ def test_migrations_create_schema_and_stamp_legacy_db(db_url):
 
     from backtest_autopsy.db import Base, Database
 
+    from importlib.resources import files
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
     db = Database(db_url)
-    # A database created by the pre-migration create_all code is adopted, not recreated.
-    Base.metadata.create_all(db.engine)
-    assert db.migrate() == "0001"
-    assert db.migrate() == "0001"  # idempotent
+    # A database created by the pre-migration create_all code (the 0001 schema, no
+    # alembic_version table) is adopted and upgraded, not recreated.
+    cfg = Config()
+    cfg.set_main_option("script_location", str(files("backtest_autopsy") / "migrations"))
+    with db.engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0001")
+        conn.execute(text("DROP TABLE alembic_version"))
+    assert "alembic_version" not in set(inspect(db.engine).get_table_names())
+    assert db.migrate() == "0002"
+    assert db.migrate() == "0002"  # idempotent
     tables = set(inspect(db.engine).get_table_names())
-    assert {"datasets", "analyses", "share_links", "audit_log", "alembic_version"} <= tables
+    assert {"datasets", "analyses", "share_links", "audit_log", "rate_hits", "alembic_version"} <= tables
+    assert {"worker_id", "heartbeat_at", "attempts"} <= {c["name"] for c in inspect(db.engine).get_columns("analyses")}
     db.engine.dispose()
 
 

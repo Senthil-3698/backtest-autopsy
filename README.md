@@ -46,7 +46,7 @@ strategy with inflated claims, and a regime-dependent strategy.
 ## Stack
 
 - `quantitative_engine/` : the `autopsy_engine` Python package (numpy, pandas, scipy, pydantic). No web or DB dependencies.
-- `backend/` : the `backtest_autopsy` FastAPI service (SQLAlchemy, SQLite or PostgreSQL, ReportLab + Matplotlib PDFs, in-process job runner).
+- `backend/` : the `backtest_autopsy` FastAPI service (SQLAlchemy, SQLite or PostgreSQL, ReportLab + Matplotlib PDFs, database-backed job queue).
 - `frontend/` : Next.js 16, React 19, TypeScript, Tailwind CSS 4, Recharts 3. Proxies `/api/*` to the backend.
 - `tests/e2e/` : Playwright smoke test of the full user journey.
 
@@ -81,10 +81,12 @@ cd frontend && npx tsc --noEmit && npm run build
 node tests/e2e/smoke.mjs                                  # needs API on :8000, UI on :3000, Playwright installed
 ```
 
-## Public demo
+## Public website
 
-`render.yaml` and the Vercel steps in [DEPLOYMENT.md](documentation/DEPLOYMENT.md) deploy a free
-public demo that runs the synthetic samples only (uploads are switched off with `BA_DEMO_MODE`).
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/Senthil-3698/backtest-autopsy)
+creates the whole site (website and API in one free service, `Dockerfile.web`) and a free
+PostgreSQL database from `render.yaml`. Uploads are on with short retention; set
+`BA_DEMO_MODE=true` for samples only. Details and limits: [DEPLOYMENT.md](documentation/DEPLOYMENT.md).
 
 ## Privacy
 

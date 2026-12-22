@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,9 +29,18 @@ class Settings(BaseSettings):
     # X-Forwarded-For, so a client cannot spoof it by sending its own header.
     trusted_proxy_hops: int = 0
     max_workers: int = 2
+    # Shared job queue: this process claims and runs queued analyses unless worker_enabled is off
+    # (then run `python -m backtest_autopsy.worker` separately). A running job whose heartbeat is
+    # older than job_stale_seconds is retried once, then failed.
+    worker_enabled: bool = True
+    job_stale_seconds: int = 120
+    # "memory" (one instance) or "database" (shared by every instance behind a load balancer).
+    rate_limit_backend: str = "memory"
     max_jobs_per_owner: int = 3  # concurrent queued/running analyses
     cookie_secure: bool = False  # set True in production behind HTTPS
-    public_base_url: str = "http://localhost:3000"
+    # Base URL of the website, used in share links. Render provides RENDER_EXTERNAL_URL, which is
+    # used when this is not set explicitly.
+    public_base_url: str = Field(default_factory=lambda: os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:3000"))
     # Public demo: only the synthetic samples can be audited; uploads are refused so no visitor
     # data is ever stored on a shared server.
     demo_mode: bool = False

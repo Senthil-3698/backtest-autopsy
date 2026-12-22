@@ -1,6 +1,6 @@
 # SECURITY.md
 
-_Last updated: 2026-12-21_
+_Last updated: 2026-12-22_
 
 ## Reporting a vulnerability
 
@@ -28,11 +28,29 @@ by `tests/e2e/demo.mjs`.
 
 ## Identity and access
 
-- There are no accounts yet. The first request sets a random 256-bit `ba_owner` cookie
-  (HttpOnly, SameSite=Lax, `Secure` when `BA_COOKIE_SECURE=true`). The server stores only its
-  SHA-256 hash, and every dataset and analysis query is filtered by that hash. Another owner's ids
-  return 404, not 403, so their existence is not disclosed.
-- Losing the cookie (clearing browser data) loses access to that data. This is a known limitation.
+- There are no accounts or passwords. The first request sets a random 256-bit `ba_owner` cookie
+  (HttpOnly, SameSite=Lax, `Secure` when `BA_COOKIE_SECURE=true`): the visitor's **access key**.
+  The server stores only its SHA-256 hash, and every dataset and analysis query is filtered by
+  that hash. Another owner's ids return 404, not 403, so their existence is not disclosed.
+- Cross-device access (Settings, "Access on another device"): `POST /api/v1/access-key/reveal`
+  returns the key to the page (POST and `no-store`, so it is never prefetched or cached);
+  `POST /api/v1/access-key/use` switches a browser to a key, and refuses keys that hold no data so
+  a typo cannot silently show an empty workspace; `POST /api/v1/access-key/rotate` moves all data
+  to a new key and revokes the old one everywhere. Anyone holding the key has full access to that
+  workspace, as the UI states.
+- Trade-off: the reveal endpoint makes the HttpOnly cookie value readable by the site's own
+  scripts on request, so an XSS flaw could exfiltrate it. React escapes all rendered content, no
+  HTML from users is rendered, and API responses carry a deny-all CSP. Rotating the key revokes a
+  leaked one.
+
+## Cross-site request protection
+
+POST and DELETE requests under `/api/` are refused (403) when the browser marks them
+`Sec-Fetch-Site: cross-site`, or, for browsers without that header, when `Origin` is not one of
+the site's own origins (`BA_CORS_ORIGINS`, `BA_PUBLIC_BASE_URL`). Without this, a cross-site form
+POST could replace a visitor's owner cookie (the Lax cookie is not sent, so a new one would be
+issued) or plant an attacker's access key. JSON endpoints additionally reject non-JSON bodies.
+Tested in `backend/tests/test_queue_and_access.py`.
 
 ## Share links
 
@@ -76,9 +94,8 @@ can never point outside the upload directory or bucket prefix (tested).
 
 ## Known gaps
 
-- The rate limiter is in-memory and per-process; behind several instances it needs Redis or the
-  host's edge rate limiting. It keys on the client IP as seen by the API, so behind a proxy it
-  must be configured to trust forwarded headers (not done yet).
-- No accounts, so no cross-device access and no MFA.
+- Several instances: set `BA_RATE_LIMIT_BACKEND=database` so every instance counts against the
+  same limit (fixed one-minute windows in the shared database). Requests without an owner cookie
+  are keyed on the client IP, which behind a proxy needs `BA_TRUSTED_PROXY_HOPS`.
+- No accounts, so no MFA; access is by possession of the access key.
 - No antivirus scanning of uploads (files are parsed as text only).
-- No CSRF token; mitigated by SameSite=Lax cookies and JSON bodies, which need a CORS preflight.

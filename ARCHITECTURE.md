@@ -49,7 +49,8 @@ frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autop
 | `migrations/` | Alembic environment and revisions, applied automatically at startup |
 | `storage.py` | `LocalStorage` and `S3Storage` for raw uploads, selected by `BA_STORAGE_BACKEND` |
 | `security.py` | Owner cookie, upload checks, rate limiter, security headers |
-| `jobs.py` | `ThreadPoolExecutor` job runner with stage progress; retention purge |
+| `jobs.py` | Database-backed job queue (conditional-UPDATE claims, heartbeats, one retry) feeding a local thread pool; stage progress; retention purge |
+| `worker.py` | Stand-alone queue worker (`python -m backtest_autopsy.worker`) |
 | `api.py` | Routes (see `documentation/API_DOCUMENTATION.md`), lifespan, middleware |
 | `compare.py` | Side-by-side comparison built from stored results (no recomputation) |
 | `reports/pdf.py` | ReportLab + Matplotlib 16-section PDF |
@@ -67,9 +68,13 @@ frontend (Next.js)  ──HTTP /api/*──▶  backend (FastAPI, backtest_autop
 
 See `MEMORY.md` section 3 for the dated decision log. The most consequential:
 
-- Background jobs run in-process (no Redis) so the app runs on a single free-tier instance.
-  Interrupted jobs are marked failed on restart.
-- No user accounts yet. Ownership is an anonymous random cookie whose SHA-256 is stored.
+- The database is the job queue (no Redis): every API process (or separate worker) claims queued
+  analyses with a conditional UPDATE, sends heartbeats, and a job whose worker dies is retried once.
+  The same app therefore runs on one free instance or several behind a load balancer.
+- No user accounts. Ownership is a random access key in a cookie whose SHA-256 is stored; the key
+  can be moved to another device or rotated (Settings).
+- Public hosting runs the website and API in one container (`Dockerfile.web`), the API bound to
+  127.0.0.1 behind the website's `/api` proxy.
 - Results are stored as JSON blobs rather than normalised tables. They are immutable once
   written and always read whole.
 

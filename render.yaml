@@ -1,15 +1,17 @@
-# Render Blueprint for the Backtest Autopsy API + PostgreSQL (public demo).
-# Docs: https://render.com/docs/blueprint-spec   Free-tier limits: https://render.com/docs/free
-# The frontend is deployed separately (Vercel, root directory "frontend", BACKEND_URL = this service's URL).
+# Render Blueprint: Backtest Autopsy as one free web service (website + API) and a free PostgreSQL.
+# One click: https://render.com/deploy?repo=https://github.com/Senthil-3698/backtest-autopsy
+# Docs: https://render.com/docs/blueprint-spec   Free-plan limits: https://render.com/docs/free
+# The image (Dockerfile.web) runs the API on 127.0.0.1 behind the website's /api proxy, so one
+# public URL serves everything and no CORS or extra variables are needed.
 services:
   - type: web
-    name: backtest-autopsy-api
+    name: backtest-autopsy
     runtime: docker
     plan: free
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.web
     dockerContext: .
-    healthCheckPath: /health/ready
-    autoDeployTrigger: checksPass
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass   # redeploy main only after CI passes
     envVars:
       - key: BA_ENVIRONMENT
         value: production
@@ -17,24 +19,27 @@ services:
         fromDatabase:
           name: backtest-autopsy-db
           property: connectionString
-      - key: BA_DEMO_MODE             # synthetic samples only; uploads refused
-        value: "true"
       - key: BA_COOKIE_SECURE
         value: "true"
-      - key: BA_PUBLIC_BASE_URL       # your Vercel URL, e.g. https://backtest-autopsy.vercel.app
-        sync: false
-      - key: BA_CORS_ORIGINS          # same Vercel URL
-        sync: false
+      # Share links use RENDER_EXTERNAL_URL automatically; set BA_PUBLIC_BASE_URL for a custom domain.
+      - key: BA_DEMO_MODE             # "true" = synthetic samples only, uploads refused
+        value: "false"
+      - key: BA_MAX_UPLOAD_MB         # the free instance has 512 MB of memory
+        value: "10"
+      - key: BA_MAX_ROWS
+        value: "200000"
+      - key: BA_RETENTION_DAYS        # uploaded files deleted after 1 day
+        value: "1"
+      - key: BA_RESULT_RETENTION_DAYS # audit results deleted after 7 days (1 GB free database)
+        value: "7"
+      - key: BA_SHARE_LINK_DAYS
+        value: "7"
       - key: BA_RATE_LIMIT_PER_MINUTE
         value: "60"
-      - key: BA_MAX_WORKERS           # the free instance has a small CPU share
+      - key: BA_MAX_WORKERS           # one analysis at a time on the small free CPU
         value: "1"
       - key: BA_MAX_JOBS_PER_OWNER
         value: "2"
-      - key: BA_RESULT_RETENTION_DAYS # keeps the 1 GB free database from filling up
-        value: "7"
-      - key: BA_RETENTION_DAYS
-        value: "1"
 
 databases:
   - name: backtest-autopsy-db

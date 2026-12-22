@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, event
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 SCHEMA_VERSION = 1  # informational; Alembic's alembic_version table is authoritative
@@ -49,6 +49,7 @@ class Dataset(Base):
 
 class Analysis(Base):
     __tablename__ = "analyses"
+    __table_args__ = (Index("ix_analyses_status_created", "status", "created_at"),)
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     owner_hash: Mapped[str] = mapped_column(String(64), index=True)
     dataset_id: Mapped[str] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
@@ -70,6 +71,11 @@ class Analysis(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Shared job queue: the worker that claimed the job, its last sign of life and how many times
+    # it has been claimed (a job is retried once after a worker dies, then failed).
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     dataset: Mapped[Dataset] = relationship(back_populates="analyses", foreign_keys=[dataset_id])
     shares: Mapped[list["ShareLink"]] = relationship(back_populates="analysis", cascade="all, delete-orphan")
 
@@ -86,6 +92,15 @@ class ShareLink(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked: Mapped[bool] = mapped_column(default=False)
     analysis: Mapped[Analysis] = relationship(back_populates="shares")
+
+
+class RateHit(Base):
+    """Fixed one-minute window counters shared by every API instance."""
+
+    __tablename__ = "rate_hits"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    window: Mapped[int] = mapped_column(Integer, primary_key=True)  # minutes since the Unix epoch
+    count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class AuditLog(Base):

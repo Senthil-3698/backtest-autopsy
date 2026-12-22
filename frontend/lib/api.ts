@@ -19,6 +19,12 @@ export interface Finding {
   threshold_basis?: ThresholdBasis | null;
 }
 
+export interface AccessKey {
+  key: string;
+  analyses: number;
+  datasets: number;
+}
+
 export type BasisKind = "published" | "informed" | "judgement";
 
 export interface ThresholdBasis {
@@ -387,6 +393,9 @@ export const api = {
   runSample: (id: string) => call<AnalysisSummary>(`/api/v1/samples/${id}/run`, { method: "POST" }),
   strategies: () => call<StrategyInfo[]>("/api/v1/strategies"),
   calibration: () => call<CalibrationRegistry>("/api/v1/calibration"),
+  revealKey: () => call<AccessKey>("/api/v1/access-key/reveal", { method: "POST" }),
+  useKey: (key: string) => call<{ analyses: number; datasets: number }>("/api/v1/access-key/use", json({ key })),
+  rotateKey: () => call<AccessKey>("/api/v1/access-key/rotate", { method: "POST" }),
   upload: (file: File, kind?: Kind) => {
     const fd = new FormData();
     fd.append("file", file);

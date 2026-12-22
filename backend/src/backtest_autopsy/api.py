@@ -15,11 +15,12 @@ from datetime import timedelta
 from typing import Any, Literal
 
 import numpy as np
+from fastapi.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from autopsy_engine import ENGINE_VERSION, calibration, ingestion, membership, trials, validation
 from autopsy_engine.fingerprint import sha256_bytes
@@ -35,7 +36,7 @@ from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
 from backtest_autopsy.compare import compare as build_comparison
 from backtest_autopsy.storage import Storage, StorageError, make_storage
-from backtest_autopsy.security import SECURITY_HEADERS, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, safe_display_name
+from backtest_autopsy.security import SECURITY_HEADERS, DatabaseRateLimiter, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, owner_token, safe_display_name, same_origin_request
 
 logging.basicConfig(level=logging.INFO, format='{"t":"%(asctime)s","lvl":"%(levelname)s","log":"%(name)s","msg":"%(message)s"}')
 log = logging.getLogger("backtest_autopsy.api")
@@ -47,7 +48,7 @@ class State:
     settings: Settings
     db: Database
     jobs: JobRunner
-    limiter: RateLimiter
+    limiter: RateLimiter | DatabaseRateLimiter
     storage: Storage
 
 
@@ -70,19 +71,16 @@ async def lifespan(_: FastAPI):
     state.db = Database(s.database_url)
     state.db.migrate()
     state.storage = make_storage(s)
-    state.jobs = JobRunner(state.db, s.max_workers, state.storage)
-    state.limiter = RateLimiter(s.rate_limit_per_minute)
-    # mark jobs interrupted by a restart as failed (never leave them "running" forever)
-    with state.db.Session() as sess:
-        for a in sess.scalars(select(Analysis).where(Analysis.status.in_(["queued", "running"]))):
-            a.status, a.stage, a.error = "failed", "failed", "Interrupted by a server restart. Please re-run."
-        sess.commit()
+    # Jobs interrupted by a restart are not failed here: other instances may be running them.
+    # The queue's heartbeat reaper retries them once, then fails them (see jobs.JobRunner).
+    state.jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, start=s.worker_enabled)
+    state.limiter = DatabaseRateLimiter(s.rate_limit_per_minute, state.db) if s.rate_limit_backend == "database" else RateLimiter(s.rate_limit_per_minute)
     purge_expired(state.db, s.result_retention_days, state.storage)
     stop = threading.Event()
     threading.Thread(target=_purge_loop, args=(stop,), daemon=True).start()
     yield
     stop.set()
-    state.jobs.pool.shutdown(wait=False, cancel_futures=True)
+    state.jobs.stop()
 
 
 app = FastAPI(
@@ -103,10 +101,12 @@ app.add_middleware(
 @app.middleware("http")
 async def security_mw(request: Request, call_next):
     if request.method in ("POST", "DELETE") and request.url.path.startswith("/api/"):
+        if not same_origin_request(request.headers.get("sec-fetch-site"), request.headers.get("origin"), _allowed_origins()):
+            return JSONResponse({"detail": "Cross-site requests are not accepted."}, status_code=403)
         ip = client_ip(request.client.host if request.client else None, request.headers.get("x-forwarded-for"), state.settings.trusted_proxy_hops)
         client = rate_limit_key(request.cookies.get(OWNER_COOKIE), ip)
         try:
-            state.limiter.check(client)
+            await run_in_threadpool(state.limiter.check, client)
         except HTTPException as e:
             return JSONResponse({"detail": e.detail}, status_code=e.status_code)
     t0 = time.perf_counter()
@@ -117,6 +117,11 @@ async def security_mw(request: Request, call_next):
         resp.headers.setdefault(k, v)
     log.info("%s %s %s %.0fms", request.method, request.url.path, resp.status_code, (time.perf_counter() - t0) * 1000)
     return resp
+
+
+def _allowed_origins() -> set[str]:
+    st = state.settings
+    return {o.rstrip("/") for o in [*st.cors_origin_list, st.public_base_url] if o}
 
 
 def owner(request: Request, response: Response) -> str:
@@ -615,6 +620,65 @@ def stats(owner_h: str = Depends(owner)) -> dict[str, Any]:
         "major_findings": int(sum(a.n_concerns or 0 for a in done)),
         "outcomes": labels,
     }
+
+
+# ------------------------------------------------------------------ access key (cross-device access)
+
+class AccessKeyBody(BaseModel):
+    key: str = Field(min_length=40, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
+
+
+def _set_owner_cookie(response: Response, token: str) -> None:
+    response.set_cookie(OWNER_COOKIE, token, max_age=365 * 86400, httponly=True, samesite="lax", secure=state.settings.cookie_secure, path="/")
+
+
+def _owner_counts(s: Any, owner_h: str) -> dict[str, int]:
+    n_a = s.scalar(select(func.count()).select_from(Analysis).where(Analysis.owner_hash == owner_h)) or 0
+    n_d = s.scalar(select(func.count()).select_from(Dataset).where(Dataset.owner_hash == owner_h)) or 0
+    return {"analyses": int(n_a), "datasets": int(n_d)}
+
+
+@app.post("/api/v1/access-key/reveal")
+def reveal_access_key(request: Request, response: Response) -> dict[str, Any]:
+    """Return this browser's access key so the owner can open their audits on another device.
+
+    POST (not GET) so it is never prefetched or cached; the response is marked no-store."""
+    token = owner_token(request, response, state.settings.cookie_secure)
+    with state.db.Session() as s:
+        counts = _owner_counts(s, hash_token(token))
+    return {"key": token, **counts}
+
+
+@app.post("/api/v1/access-key/use")
+def use_access_key(body: AccessKeyBody, response: Response) -> dict[str, Any]:
+    """Switch this browser to another device's access key. Refused if the key holds no data, so a
+    mistyped key cannot silently show an empty workspace."""
+    h = hash_token(body.key)
+    with state.db.Session() as s:
+        counts = _owner_counts(s, h)
+        if counts["analyses"] == 0 and counts["datasets"] == 0:
+            raise HTTPException(404, "No audits or files are stored under that access key. Check it and try again.")
+        s.add(AuditLog(owner_hash=h, action="access_key_used"))
+        s.commit()
+    _set_owner_cookie(response, body.key)
+    return counts
+
+
+@app.post("/api/v1/access-key/rotate")
+def rotate_access_key(request: Request, response: Response) -> dict[str, Any]:
+    """Issue a new access key and move every dataset and analysis to it. The old key, and any
+    copy of it on another device, stops working immediately."""
+    old_h = owner_hash(request, response, state.settings.cookie_secure)
+    token = new_token()
+    new_h = hash_token(token)
+    with state.db.Session() as s:
+        s.execute(update(Dataset).where(Dataset.owner_hash == old_h).values(owner_hash=new_h))
+        s.execute(update(Analysis).where(Analysis.owner_hash == old_h).values(owner_hash=new_h))
+        s.add(AuditLog(owner_hash=new_h, action="access_key_rotated"))
+        s.commit()
+        counts = _owner_counts(s, new_h)
+    _set_owner_cookie(response, token)
+    return {"key": token, **counts}
 
 
 @app.delete("/api/v1/me", status_code=204)

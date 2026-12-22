@@ -14,7 +14,12 @@ import threading
 import time
 from collections import defaultdict, deque
 
+from typing import TYPE_CHECKING
+
 from fastapi import HTTPException, Request, Response
+
+if TYPE_CHECKING:
+    from backtest_autopsy.db import Database
 
 OWNER_COOKIE = "ba_owner"
 ALLOWED_EXTENSIONS = {".csv", ".tsv", ".txt"}
@@ -29,12 +34,17 @@ def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def owner_hash(request: Request, response: Response, secure: bool) -> str:
+def owner_token(request: Request, response: Response, secure: bool) -> str:
+    """This browser's access key (the cookie value), issuing a new one if absent or malformed."""
     tok = request.cookies.get(OWNER_COOKIE)
     if not tok or not re.fullmatch(r"[A-Za-z0-9_\-]{40,64}", tok):
         tok = new_token()
         response.set_cookie(OWNER_COOKIE, tok, max_age=365 * 86400, httponly=True, samesite="lax", secure=secure, path="/")
-    return hash_token(tok)
+    return tok
+
+
+def owner_hash(request: Request, response: Response, secure: bool) -> str:
+    return hash_token(owner_token(request, response, secure))
 
 
 def safe_display_name(name: str | None) -> str:
@@ -81,6 +91,39 @@ class RateLimiter:
             q.append(now)
 
 
+class DatabaseRateLimiter:
+    """Fixed one-minute windows counted in the shared database, so every API instance enforces
+    the same limit. Slightly more permissive than the sliding window at window edges (at most
+    twice the limit across a boundary), which is the usual trade-off of fixed windows."""
+
+    def __init__(self, per_minute: int, db: "Database") -> None:
+        self.per_minute = per_minute
+        self.db = db
+
+    def check(self, key: str) -> None:
+        from sqlalchemy import select, update
+        from sqlalchemy.exc import IntegrityError
+
+        from backtest_autopsy.db import RateHit
+
+        window = int(time.time() // 60)
+        key = key[:80]
+        with self.db.Session() as s:
+            res = s.execute(update(RateHit).where(RateHit.key == key, RateHit.window == window).values(count=RateHit.count + 1))
+            if getattr(res, "rowcount", 0) == 0:
+                s.add(RateHit(key=key, window=window, count=1))
+                try:
+                    s.commit()
+                    return
+                except IntegrityError:  # another instance inserted the row first
+                    s.rollback()
+                    s.execute(update(RateHit).where(RateHit.key == key, RateHit.window == window).values(count=RateHit.count + 1))
+            s.commit()
+            n = s.scalar(select(RateHit.count).where(RateHit.key == key, RateHit.window == window)) or 0
+        if n > self.per_minute:
+            raise HTTPException(429, "Too many requests. Please wait a minute and retry.")
+
+
 def rate_limit_key(cookie: str | None, ip: str) -> str:
     """Bucket for the rate limiter.
 
@@ -92,6 +135,22 @@ def rate_limit_key(cookie: str | None, ip: str) -> str:
     if cookie and re.fullmatch(r"[A-Za-z0-9_\-]{40,64}", cookie):
         return "owner:" + hash_token(cookie)
     return "ip:" + ip
+
+
+def same_origin_request(sec_fetch_site: str | None, origin: str | None, allowed: set[str]) -> bool:
+    """CSRF guard for state-changing requests.
+
+    A cross-site form POST could otherwise replace the visitor's owner cookie (the SameSite=Lax
+    cookie is not sent, so a new one would be issued) or plant an attacker's access key. Modern
+    browsers send Sec-Fetch-Site: anything other than "cross-site" is accepted. Older browsers
+    send only Origin, which must then be one of the site's own origins. Requests with neither
+    header (curl, scripts, server-side callers) carry no ambient browser credentials and pass.
+    """
+    if sec_fetch_site:
+        return sec_fetch_site.lower() in ("same-origin", "same-site", "none")
+    if origin and origin.lower() != "null":
+        return origin.rstrip("/") in allowed
+    return origin is None
 
 
 def client_ip(peer: str | None, forwarded_for: str | None, trusted_hops: int) -> str:

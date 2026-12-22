@@ -1,7 +1,7 @@
 # DEPLOYMENT.md
 
 _Free-tier facts checked on 2026-12-21. Providers change terms: re-check before deploying._
-Nothing has been deployed by the project yet.
+Deployment needs the owner's own hosting account; see Option 2 for the one-click path.
 
 ## Option 1: one machine with Docker (recommended for real use)
 
@@ -19,38 +19,48 @@ Status: verified on 2026-12-21. Both images build, the stack starts on PostgreSQ
 apply, the full Playwright journey passes against it, and data survives an API restart. CI repeats
 this on every push to main.
 
-## Option 2: free public demo (Render + Vercel), synthetic samples only
+## Option 2: free public website on Render (one click)
 
-The repository ships a Render Blueprint (`render.yaml`) for the API and its database. The demo
-runs with `BA_DEMO_MODE=true`: uploads are refused (HTTP 403) and the New Autopsy page explains
-why, so no visitor data is ever stored on the shared server. Visitors can run the five synthetic
-samples, open every dashboard tab, download PDFs, share links and compare audits.
+`render.yaml` deploys **one** free web service built from `Dockerfile.web` (the website and the
+API in one container; the API listens on 127.0.0.1 and is reached through the site's `/api`
+proxy) plus a free PostgreSQL database. One public URL serves everything; no CORS settings and no
+second host are needed.
 
-| Piece | Host | Free-tier facts (checked 2026-12-21) |
-|---|---|---|
-| API | Render free web service | Spins down after 15 minutes idle and takes about a minute to wake; 750 instance hours per month; ephemeral filesystem ([render.com/docs/free](https://render.com/docs/free)) |
-| Database | Render free Postgres | 1 GB; expires 30 days after creation with a 14-day grace period; no backups ([render.com/docs/free](https://render.com/docs/free)) |
-| Frontend | Vercel Hobby | Free for personal, non-commercial use; 100 GB transfer; 1M function invocations per month ([vercel.com/docs/plans/hobby](https://vercel.com/docs/plans/hobby)) |
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/Senthil-3698/backtest-autopsy)
 
-Measured locally with the API container limited to 0.1 CPU and 512 MB (an approximation of a
-small free instance, not Render itself): startup about 30 s, each sample audit 13 to 16 s, a PDF
-about 7 s, memory about 200 MB.
+| Piece | Free-plan facts (checked 2026-12-21, [render.com/docs/free](https://render.com/docs/free)) |
+|---|---|
+| Web service | Spins down after 15 minutes idle and takes about a minute to wake; 750 instance hours per month per workspace; ephemeral filesystem; single instance |
+| Database | 1 GB; expires 30 days after creation with a 14-day grace period; no backups; one free database per workspace |
 
-### Steps (about 10 minutes)
+Default settings in `render.yaml` (change them in the service's Environment tab):
 
-1. **Render** → New → Blueprint → connect `Senthil-3698/backtest-autopsy` → Render reads
-   `render.yaml` and proposes the `backtest-autopsy-api` service and `backtest-autopsy-db`.
-   When asked for `BA_PUBLIC_BASE_URL` and `BA_CORS_ORIGINS`, enter the Vercel URL you will get in
-   step 2 (you can fill these in afterwards under the service's Environment tab). Apply.
-   Wait for the deploy, then open `https://<service>.onrender.com/health/ready`: it should
-   return `{"status":"ready", ...}`.
-2. **Vercel** → Add New → Project → import the same repository → set **Root Directory** to
-   `frontend` → add the environment variable `BACKEND_URL=https://<service>.onrender.com` →
-   Deploy. The build fails on purpose if `BACKEND_URL` is missing.
-3. Put the Vercel URL into the two Render variables from step 1 if you skipped them, and
-   redeploy the API.
-4. Open the Vercel URL, run a sample, open its PDF, and check that New Autopsy shows
-   "Uploads are switched off on this public demo".
+- Uploads **on**, up to 10 MB and 200,000 rows (the instance has 512 MB of memory). Uploaded files
+  are deleted after 1 day, audit results and share links after 7 days. The site states that files
+  are processed on the server. Set `BA_DEMO_MODE=true` to allow the synthetic samples only.
+- Because the filesystem is ephemeral, an upload is lost if the service restarts or spins down
+  before it is audited; results already computed are in the database and survive. Set
+  `BA_STORAGE_BACKEND=s3` with a bucket to keep uploads across restarts.
+- One analysis runs at a time (`BA_MAX_WORKERS=1`); others wait in the queue.
+- Share links use Render's `RENDER_EXTERNAL_URL`; set `BA_PUBLIC_BASE_URL` for a custom domain.
+
+CI builds `Dockerfile.web` on every push and runs the full browser journey against it with a
+512 MB memory limit (job "Single-service image").
+
+### Steps (about 5 minutes)
+
+1. Open the **Deploy to Render** link above and sign in to Render (GitHub sign-in works).
+2. Render shows the `backtest-autopsy` service and the `backtest-autopsy-db` database from
+   `render.yaml`. Click **Deploy Blueprint**. The first build takes several minutes.
+3. Open `https://<service>.onrender.com/health`: it returns `{"status":"ok"}` when the site is up.
+4. Open `https://<service>.onrender.com`, run a sample, open its PDF.
+
+### Alternative: separate API (Render) and website (Vercel)
+
+Use `Dockerfile` for the API as a Render web service with `BA_CORS_ORIGINS` and
+`BA_PUBLIC_BASE_URL` set to the Vercel URL, and import the repository into Vercel with Root
+Directory `frontend` and `BACKEND_URL=https://<api>.onrender.com`. The Vercel build fails on
+purpose if `BACKEND_URL` is missing.
 
 Things to know:
 
@@ -59,13 +69,14 @@ Things to know:
   accepted as-is.
 - Results are kept 7 days and the rate limit is 60 write requests per minute per visitor
   (`render.yaml`), to stay inside the free database and CPU.
-- `autoDeployTrigger: checksPass` redeploys the API only after CI passes on `main`.
-- To accept real uploads on a hosted instance, remove `BA_DEMO_MODE`, use object storage for
-  uploads (below), and read `SECURITY.md` first.
+- `autoDeployTrigger: checksPass` redeploys only after CI passes on `main`.
+- Read `SECURITY.md` before accepting uploads on any hosted instance.
+- Visitors keep access to their audits through a private access key (Settings, "Access on another
+  device"); there are no accounts or emails.
 
-Verified locally on 2026-12-21: the API image with `PORT` injected, `BA_DEMO_MODE=true` and a
-`postgresql://` URL; the frontend built as on Vercel (guard fails without `BACKEND_URL`, build
-succeeds with it); `tests/e2e/demo.mjs` passes. Not yet deployed to Render or Vercel.
+Verified locally on 2026-12-22: `deployment/start-web.sh` with the standalone website and the API
+on 127.0.0.1 (the container layout), the full Playwright smoke journey through the single port,
+and access-key transfer between two browsers. The container itself is built and tested in CI.
 
 ## Object storage for uploads
 

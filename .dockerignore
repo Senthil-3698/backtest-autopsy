@@ -1,4 +1,5 @@
-# The API image only needs quantitative_engine/ and backend/.
+# Shared by the API image (copies quantitative_engine/ and backend/ only) and the single-service
+# image Dockerfile.web (also copies frontend/). Build outputs and dependencies are never sent.
 .git
 .github
 .env
@@ -11,6 +12,8 @@
 **/data
 **/*.db
 **/*.sqlite3
-frontend
+frontend/node_modules
+frontend/.next
+frontend/*.tsbuildinfo
 tests
 documentation

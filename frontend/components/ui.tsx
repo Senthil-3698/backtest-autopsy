@@ -156,7 +156,7 @@ export function Progress({ value, label }: { value: number; label?: string }) {
 
 export function Table({ head, rows, align }: { head: ReactNode[]; rows: ReactNode[][]; align?: ("l" | "r")[] }) {
   return (
-    <div className="scroll-x -mx-5 overflow-x-auto px-5 sm:-mx-6 sm:px-6">
+    <div className="scroll-x -mx-5 overflow-x-auto px-5 focus-visible:outline-2 focus-visible:outline-accent sm:-mx-6 sm:px-6" tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
       <table className="w-full border-collapse text-[13px]">
         <thead>
           <tr className="border-b border-line text-left text-[12px] text-muted">
