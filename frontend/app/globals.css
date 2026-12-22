@@ -10,7 +10,7 @@
  * Chart series 1-4 were validated with the dataviz palette checker (lightness band, chroma floor,
  * colour-vision separation, normal-vision floor, 3:1 contrast) in both themes.
  */
-@theme {
+@theme inline {
   --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "SFMono-Regular", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --color-bg: var(--bg);
@@ -156,11 +156,68 @@ code,
   scrollbar-color: var(--line-strong) transparent;
 }
 
+/* ------------------------------------------------------------------ motion
+ * Short, purposeful animation only: content arrives, data draws in, the active thing responds.
+ * Everything stops for visitors who ask their system for reduced motion (block below). */
+
+@keyframes ba-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ba-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ba-draw { to { stroke-dashoffset: 0; } }
+@keyframes ba-scan {
+  0% { left: -4rem; opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+@keyframes ba-grid-pan { to { transform: translate(-48px, -48px); } }
+@keyframes ba-drift {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-3%, 1.5%, 0); }
+}
+@keyframes ba-marquee { to { transform: translateX(-50%); } }
+@keyframes ba-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.35); }
+}
+@keyframes ba-shimmer { to { background-position: -200% 0; } }
+
+.ba-fade-up { animation: ba-fade-up 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ba-fade { animation: ba-fade 0.5s ease both; }
+/* backwards fill: once finished no transform remains, so fixed-position dialogs inside pages are unaffected */
+.ba-page { animation: ba-fade-up 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes ba-bar { from { transform: scaleX(0); } }
+.ba-bar { transform-origin: left center; animation: ba-bar 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s backwards; }
+.ba-pulse { animation: ba-pulse 2.4s ease-in-out infinite; }
+.ba-marquee { animation: ba-marquee 60s linear infinite; }
+.ba-marquee-wrap:hover .ba-marquee,
+.ba-marquee-wrap:focus-within .ba-marquee { animation-play-state: paused; }
+.ba-drift { animation: ba-drift 26s ease-in-out infinite; }
+.ba-grid-pan { animation: ba-grid-pan 18s linear infinite; }
+.ba-skeleton {
+  background: linear-gradient(90deg, var(--panel2) 0%, var(--line) 50%, var(--panel2) 100%);
+  background-size: 200% 100%;
+  animation: ba-shimmer 1.4s linear infinite;
+}
+
+/* Reveal on scroll (see components/motion.tsx). Without JavaScript content stays visible. */
+.js [data-reveal] { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.js [data-reveal][data-shown="true"] { opacity: 1; transform: none; }
+
+/* Card lift on hover for interactive cards only. */
+.ba-lift { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.ba-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px -12px rgb(15 30 50 / 0.25); border-color: var(--line-strong); }
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }
+  .js [data-reveal] { opacity: 1; transform: none; }
 }
 
 input[type="checkbox"],

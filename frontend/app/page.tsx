@@ -1,6 +1,9 @@
-import { ArrowRight, Ban, BookOpen, Brain, CandlestickChart, Coins, Dices, FileSpreadsheet, Fingerprint, Layers, LineChart, Lock, Scale, Sigma, type LucideIcon } from "lucide-react";
+import { ArrowRight, Ban, BookOpen, Brain, CandlestickChart, ClipboardCheck, Coins, Dices, FileSpreadsheet, Fingerprint, FlaskConical, Gavel, Layers, LineChart, Lock, Scale, ShieldCheck, Sigma, Upload, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Logo, ThemeToggle } from "@/components/AppShell";
+import { AutopsyShowcase } from "@/components/AutopsyShowcase";
+import { FinanceBackdrop } from "@/components/FinanceBackdrop";
+import { Reveal } from "@/components/motion";
 import { RunSampleButton, SampleGrid } from "@/components/SampleRunner";
 
 const QUESTIONS: [LucideIcon, string, string][] = [
@@ -19,6 +22,20 @@ const WORKFLOWS: [LucideIcon, string, string][] = [
   [Brain, "Machine-learning signals", "Predictions and labels, single series or cross-sectional panels: overlap-aware skill, purged cross-validation and leakage probes."],
 ];
 
+// Real checks and methods the engine runs (see the Documentation page for each definition).
+const CHECKS = [
+  "Deflated Sharpe ratio", "Probability of backtest overfitting", "Walk-forward analysis", "Look-ahead bias", "Survivorship bias",
+  "Transaction-cost survival", "Purged cross-validation", "Stationary block bootstrap", "Point-in-time index membership", "Tail risk",
+  "Delisting stress", "Parameter sensitivity", "Label overlap", "Regime dependence", "Minimum track record length", "Score rank IC",
+];
+
+const STEPS: [LucideIcon, string, string][] = [
+  [Upload, "Upload", "Trades, price bars, returns or model predictions. Columns are mapped for you."],
+  [ClipboardCheck, "Validate", "Every row is checked. Problems are counted and shown, never silently dropped."],
+  [FlaskConical, "Stress-test", "Metrics are recalculated, costs raised, history resampled and selection bias measured."],
+  [Gavel, "Verdict", "An explainable integrity report with evidence, limits and a PDF you can share."],
+];
+
 const NOT = [
   "We do not execute trades or give buy or sell recommendations.",
   "Integrity labels describe evidence quality, never the probability of future profit.",
@@ -29,57 +46,97 @@ const NOT = [
 export default function Landing() {
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Logo />
-          <nav className="flex items-center gap-1 text-[13.5px] sm:gap-2" aria-label="Site">
-            <Link href="/docs" className="hidden h-9 items-center rounded-lg px-3 text-muted hover:bg-panel2 hover:text-ink sm:inline-flex">Methodology</Link>
-            <Link href="/overview" className="inline-flex h-9 items-center rounded-lg px-3 text-muted hover:bg-panel2 hover:text-ink">Dashboard</Link>
-            <ThemeToggle />
-          </nav>
+      <div data-theme="dark" className="relative bg-bg text-ink">
+        <header className="sticky top-0 z-20 border-b border-line/70 bg-bg/80 backdrop-blur">
+          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
+            <Logo />
+            <nav className="flex items-center gap-1 text-[13.5px] sm:gap-2" aria-label="Site">
+              <Link href="/docs" className="hidden h-9 items-center rounded-lg px-3 text-muted hover:bg-panel2 hover:text-ink sm:inline-flex">Methodology</Link>
+              <Link href="/overview" className="inline-flex h-9 items-center rounded-lg px-3 text-muted hover:bg-panel2 hover:text-ink">Dashboard</Link>
+              <ThemeToggle />
+            </nav>
+          </div>
+        </header>
+
+        <section className="relative overflow-hidden">
+          <FinanceBackdrop />
+          <div className="relative mx-auto max-w-6xl px-5 pb-16 pt-14 sm:px-8 sm:pt-20 lg:pb-20">
+            <p className="ba-fade-up inline-flex items-center gap-2 rounded-full border border-line bg-panel/60 px-3 py-1 text-[12.5px] text-muted backdrop-blur">
+              <span className="relative flex size-2"><span className="ba-pulse absolute inset-0 rounded-full bg-ok" /><span className="relative size-2 rounded-full bg-ok" /></span>
+              Independent strategy auditing
+            </p>
+            <h1 className="ba-fade-up mt-6 max-w-3xl text-[40px] font-medium leading-[1.06] tracking-[-0.035em] text-ink sm:text-[58px]" style={{ animationDelay: "0.08s" }}>
+              Your backtest looks profitable.{" "}
+              <span className="bg-gradient-to-r from-[#8db2db] via-[#b9d2ec] to-[#6fb8a6] bg-clip-text text-transparent">But is it trustworthy?</span>
+            </h1>
+            <p className="ba-fade-up mt-6 max-w-2xl text-[17px] leading-relaxed text-muted sm:text-[18px]" style={{ animationDelay: "0.16s" }}>
+              Independent quantitative validation, risk diagnostics and robustness testing for algorithmic trading strategies.
+            </p>
+            <div className="ba-fade-up mt-9 flex flex-col gap-3 sm:flex-row sm:items-start" style={{ animationDelay: "0.24s" }}>
+              <Link href="/autopsy/new" className="group inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-accent px-5 text-[14.5px] font-medium text-accent-ink shadow-[0_8px_30px_-10px_rgb(141_178_219/0.6)] transition hover:brightness-110">
+                Run your first autopsy <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" strokeWidth={1.75} aria-hidden />
+              </Link>
+              <RunSampleButton id="overfit-random-walk" size="lg">Explore a sample report</RunSampleButton>
+            </div>
+            <p className="ba-fade-up mt-4 text-[13px] text-subtle" style={{ animationDelay: "0.3s" }}>The sample report runs a live audit on a labelled synthetic dataset. No sign-up needed.</p>
+
+            <div className="ba-fade-up mt-12" style={{ animationDelay: "0.38s" }}>
+              <AutopsyShowcase />
+            </div>
+          </div>
+        </section>
+
+        <div className="ba-marquee-wrap relative overflow-hidden border-y border-line bg-panel/40 py-3.5 [mask-image:linear-gradient(90deg,transparent,black_8%,black_92%,transparent)]" aria-label="Checks the engine runs">
+          <ul className="ba-marquee flex w-max gap-8 whitespace-nowrap text-[13px] text-muted">
+            {[...CHECKS, ...CHECKS].map((c, i) => (
+              <li key={i} aria-hidden={i >= CHECKS.length} className="inline-flex items-center gap-2"><ShieldCheck className="size-3.5 text-accent" strokeWidth={1.75} aria-hidden />{c}</li>
+            ))}
+          </ul>
         </div>
-      </header>
+      </div>
 
       <main>
-        <section className="mx-auto max-w-6xl px-5 pb-20 pt-16 sm:px-8 sm:pt-24 lg:pb-28">
-          <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] text-muted">
-            <Lock className="size-3.5 text-accent" strokeWidth={1.75} aria-hidden /> Independent strategy auditing
-          </p>
-          <h1 className="mt-6 max-w-3xl text-[40px] font-medium leading-[1.08] tracking-[-0.035em] text-ink sm:text-[56px]">
-            Your backtest looks profitable. But is it trustworthy?
-          </h1>
-          <p className="mt-6 max-w-2xl text-[17px] leading-relaxed text-muted sm:text-[18px]">
-            Independent quantitative validation, risk diagnostics and robustness testing for algorithmic trading strategies.
-          </p>
-          <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-start">
-            <Link href="/autopsy/new" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-accent px-5 text-[14.5px] font-medium text-accent-ink transition-opacity hover:opacity-90">
-              Run your first autopsy <ArrowRight className="size-4" strokeWidth={1.75} aria-hidden />
-            </Link>
-            <RunSampleButton id="overfit-random-walk" size="lg">Explore a sample report</RunSampleButton>
-          </div>
-          <p className="mt-4 text-[13px] text-subtle">The sample report runs a live audit on a labelled synthetic dataset. No sign-up needed.</p>
+        <section className="mx-auto max-w-6xl px-5 pb-20 pt-20 sm:px-8 lg:pb-24">
+          <Reveal>
+            <h2 className="max-w-xl text-[28px] font-medium leading-tight tracking-[-0.025em] sm:text-[34px]">How an autopsy works</h2>
+          </Reveal>
+          <ol className="relative mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
+            <div className="absolute left-[18px] right-[18px] top-[18px] hidden h-px bg-gradient-to-r from-accent/0 via-accent/40 to-accent/0 lg:block" aria-hidden />
+            {STEPS.map(([Icon, t, d], i) => (
+              <li key={t} className="relative">
+                <Reveal delay={i * 90}>
+                  <span className="relative flex size-9 items-center justify-center rounded-full border border-line bg-panel text-accent shadow-[var(--shadow-card)]"><Icon className="size-4" strokeWidth={1.75} aria-hidden /></span>
+                  <div className="mt-4 flex items-baseline gap-2 text-[15px] font-medium text-ink"><span className="num text-[12px] text-subtle">0{i + 1}</span>{t}</div>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-muted">{d}</p>
+                </Reveal>
+              </li>
+            ))}
+          </ol>
 
-          <div className="mt-16 grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+          <Reveal className="mt-16">
+          <h3 className="text-[13px] font-medium text-muted">Four kinds of evidence</h3>
+          <div className="mt-4 grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
             {WORKFLOWS.map(([Icon, t, d]) => (
-              <div key={t} className="bg-panel p-6">
-                <Icon className="size-5 text-accent" strokeWidth={1.5} aria-hidden />
+              <div key={t} className="group bg-panel p-6 transition-colors hover:bg-panel2/60">
+                <Icon className="size-5 text-accent transition-transform group-hover:-translate-y-0.5" strokeWidth={1.5} aria-hidden />
                 <div className="mt-4 text-[15px] font-medium text-ink">{t}</div>
                 <p className="mt-2 text-[13.5px] leading-relaxed text-muted">{d}</p>
               </div>
             ))}
           </div>
+          </Reveal>
         </section>
 
         <section className="border-y border-line bg-panel">
           <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8 lg:py-24">
             <h2 className="max-w-xl text-[28px] font-medium leading-tight tracking-[-0.025em] sm:text-[34px]">The questions every backtest should answer</h2>
             <div className="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-              {QUESTIONS.map(([Icon, q, a]) => (
-                <div key={q}>
+              {QUESTIONS.map(([Icon, q, a], i) => (
+                <Reveal key={q} delay={(i % 3) * 80}>
                   <span className="flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><Icon className="size-4.5" strokeWidth={1.75} aria-hidden /></span>
                   <div className="mt-4 text-[15px] font-medium text-ink">{q}</div>
                   <p className="mt-2 text-[13.5px] leading-relaxed text-muted">{a}</p>
-                </div>
+                </Reveal>
               ))}
             </div>
           </div>

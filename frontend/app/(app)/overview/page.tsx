@@ -3,6 +3,7 @@
 import { ArrowRight, Files, FlaskConical, Plus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { CountUp } from "@/components/motion";
 import { PageHeader } from "@/components/PageHeader";
 import { SampleGrid } from "@/components/SampleRunner";
 import { Button, Card, EmptyState, ErrorBox, OutcomeBadge, SectionLabel, Stat, Table } from "@/components/ui";
@@ -23,13 +24,13 @@ export default function Overview() {
       {stats && (
         <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line shadow-[var(--shadow-card)] sm:grid-cols-3 lg:grid-cols-5">
           {[
-            ["Total audits", stats.total_audits],
-            ["Strategies analysed", stats.strategies_analyzed],
-            ["Average data quality", stats.average_data_quality == null ? "—" : `${num(stats.average_data_quality, 1)} / 100`],
-            ["Major findings", stats.major_findings],
-            ["Datasets stored", stats.datasets],
+            ["Total audits", <CountUp key="a" value={stats.total_audits} />],
+            ["Strategies analysed", <CountUp key="s" value={stats.strategies_analyzed} />],
+            ["Average data quality", stats.average_data_quality == null ? "—" : <CountUp key="q" value={stats.average_data_quality} format={(v) => `${num(v, 1)} / 100`} />],
+            ["Major findings", <CountUp key="m" value={stats.major_findings} />],
+            ["Datasets stored", <CountUp key="d" value={stats.datasets} />],
           ].map(([l, v]) => (
-            <div key={l as string} className="bg-panel p-5 sm:p-6"><Stat label={l as string} value={v as string} /></div>
+            <div key={l as string} className="ba-lift bg-panel p-5 sm:p-6"><Stat label={l as string} value={v} /></div>
           ))}
         </div>
       )}

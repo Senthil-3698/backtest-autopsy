@@ -3,6 +3,7 @@
 import { Brain, ChartLine, ChevronDown, Fingerprint, Gauge, Layers, LayoutGrid, Scale, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { ScoreRing } from "./motion";
 import type { AuditResult, CvProbe, ThresholdBasis, DelistingStress, Finding, MembershipResult, RankingResult, SeverityKey, TrialGridResult } from "@/lib/api";
 import { BASIS_LABEL, SEVERITY_META, SEVERITY_ORDER, WORKFLOW_LABEL, date, int, money, num, pct } from "@/lib/format";
 import { CostCurve, DrawdownChart, EquityChart, Heatmap, Histogram, IcByYearChart, MonthlyReturns, SeriesChart, WalkForwardChart } from "./charts";
@@ -92,11 +93,16 @@ function Summary({ r }: { r: R }) {
   return (
     <div className="grid gap-5 lg:grid-cols-3 lg:gap-6">
       <Card title="Integrity assessment" className="lg:col-span-1">
-        <OutcomeBadge label={sc.outcome_label} large />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+          <ScoreRing score={sc.composite} outcome={sc.outcome_label} size={104} stroke={8} />
+          <div className="min-w-0">
+            <OutcomeBadge label={sc.outcome_label} large />
+            <div className="mt-2 text-[12px] leading-snug text-subtle">Composite score, 0–100, rounded to 5</div>
+          </div>
+        </div>
         <p className="mt-4 text-[14px] leading-relaxed text-ink">{sc.outcome_reason}</p>
-        <div className="mt-6 grid grid-cols-2 gap-x-5 gap-y-6 border-t border-line pt-5">
-          <Stat label="Composite score" value={sc.composite ?? "—"} hint="0–100, rounded to 5" />
-          <Stat label="Evidence coverage" value={pct(sc.coverage, 0)} hint="Checks that could run" />
+        <div className="mt-6 border-t border-line pt-5">
+          <Stat label="Evidence coverage" value={pct(sc.coverage, 0)} hint="Share of applicable checks that could run" />
         </div>
         <ul className="mt-6 space-y-2 border-t border-line pt-5">
           {SEVERITY_ORDER.map((s) => (
@@ -115,7 +121,7 @@ function Summary({ r }: { r: R }) {
               <span className="text-ink">{d.label}</span>
               <span className="num text-right text-muted sm:order-3">{d.score == null ? "Not assessed" : <><span className="text-ink">{d.score}</span><span className="text-subtle"> · {d.assessed}/{d.checks}</span></>}</span>
               <div className="col-span-2 h-1.5 rounded-full bg-panel2 sm:order-2 sm:col-span-1" aria-hidden>
-                {d.score != null && <div className="h-1.5 rounded-full" style={{ width: `${Math.max(d.score, 2)}%`, background: d.score >= 80 ? "var(--accent)" : d.score >= 55 ? "var(--high)" : "var(--critical)" }} />}
+                {d.score != null && <div className="ba-bar h-1.5 rounded-full" style={{ width: `${Math.max(d.score, 2)}%`, background: d.score >= 80 ? "var(--accent)" : d.score >= 55 ? "var(--high)" : "var(--critical)" }} />}
               </div>
             </div>
           ))}

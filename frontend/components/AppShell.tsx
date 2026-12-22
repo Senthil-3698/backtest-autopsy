@@ -152,7 +152,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main id="main" className="mx-auto w-full min-w-0 max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">{children}</main>
+      <main id="main" className="mx-auto w-full min-w-0 max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10"><div key={path} className="ba-page">{children}</div></main>
     </div>
   );
 }
