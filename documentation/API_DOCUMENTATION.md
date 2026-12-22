@@ -83,7 +83,7 @@ Values are copied from the stored results, never recomputed. 404 for another own
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/samples` | The five synthetic datasets with descriptions |
+| GET | `/api/v1/samples` | The nine synthetic datasets with descriptions |
 | GET | `/api/v1/samples/{id}/csv` | Download the CSV |
 | POST | `/api/v1/samples/{id}/run` | Stores the sample as a dataset marked synthetic and queues its audit |
 

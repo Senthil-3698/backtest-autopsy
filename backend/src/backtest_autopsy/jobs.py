@@ -235,6 +235,9 @@ class JobRunner:
                 out = run_returns_audit(clean, rep.to_dict(), cfg, sha, grid=grid)
             out["meta"]["analysis_id"] = analysis_id
             out["meta"]["column_mapping"] = mapping
+            out["meta"]["ingestion"] = {"delimiter": ing.delimiter, "encoding": ing.encoding, "detected_kind": ing.kind, "kind_scores": ing.kind_scores,
+                                        "warnings": ing.warnings, "source_format": ing.source_format, "source_label": ing.source_label,
+                                        "source_rows": ing.source_rows}
             out["meta"]["dataset_name"] = req.get("dataset_name")
             out["meta"]["synthetic"] = bool(req.get("synthetic"))
             self._stage(analysis_id, "assembling report", 0.9)

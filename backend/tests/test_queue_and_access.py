@@ -45,16 +45,23 @@ def test_each_job_is_claimed_by_exactly_one_worker(db):
     claims: list[tuple[str, str]] = []
     lock = threading.Lock()
 
+    errors: list[str] = []
+
     def grab(r: JobRunner) -> None:
-        while (aid := r.claim_next()) is not None:
+        try:
+            while (aid := r.claim_next()) is not None:
+                with lock:
+                    claims.append((r.worker_id, aid))
+        except Exception as exc:  # noqa: BLE001 - surfaced by the assertion below, not swallowed
             with lock:
-                claims.append((r.worker_id, aid))
+                errors.append(f"{type(exc).__name__}: {exc}")
 
     ts = [threading.Thread(target=grab, args=(r,)) for r in runners]
     for t in ts:
         t.start()
     for t in ts:
         t.join()
+    assert not errors, errors  # a worker thread crashed (previously this showed up only as a missing claim)
     claimed = [aid for _, aid in claims]
     with db.Session() as s:
         assert s.query(Analysis).filter(Analysis.status == "queued").count() == 0
@@ -219,3 +226,37 @@ def test_server_caps_the_ml_probe_rows(tmp_path, monkeypatch, db_url):
     get_settings.cache_clear()
     assert r["status"] == "completed"
     assert r["result"]["meta"]["config"]["ml_probe_max_rows"] == 6000
+
+
+def test_sample_result_is_reused_for_an_identical_run(client):  # noqa: F811
+    from test_api import wait
+
+    first = client.post("/api/v1/samples/robust-trend/run")
+    assert first.status_code == 202
+    r1 = wait(client, first.json()["id"])
+    assert r1["status"] == "completed"
+    assert "result_reused" not in r1["result"]["meta"]
+
+    other = TestClient(client.app)  # a different visitor
+    second = other.post("/api/v1/samples/robust-trend/run", headers={"Sec-Fetch-Site": "same-origin"})
+    assert second.status_code == 202
+    s2 = second.json()
+    assert s2["status"] == "completed" and s2["id"] != r1["id"]  # instant, and the visitor's own record
+    r2 = other.get(f"/api/v1/analyses/{s2['id']}").json()
+    m1, m2 = r1["result"]["meta"], r2["result"]["meta"]
+    assert m2["analysis_id"] == s2["id"] and m2["result_reused"]["original_generated_at"] == m1["generated_at"]
+    assert m2["config_hash_sha256"] == m1["config_hash_sha256"] and m2["dataset_fingerprint_sha256"] == m1["dataset_fingerprint_sha256"]
+    assert r2["result"]["scores"] == r1["result"]["scores"] and r2["result"]["findings"] == r1["result"]["findings"]
+    assert other.get(f"/api/v1/analyses/{s2['id']}/report.pdf").status_code == 200
+    # The first visitor's record is untouched and still private.
+    assert other.get(f"/api/v1/analyses/{r1['id']}").status_code == 404
+
+
+def test_own_audit_of_a_sample_file_is_never_reused(client):  # noqa: F811
+    from test_api import wait
+
+    r1 = wait(client, client.post("/api/v1/samples/robust-trend/run").json()["id"])
+    ds_id = r1["dataset_id"]
+    body = {"dataset_id": ds_id, "kind": "ohlcv", "name": "custom", "config": r1["result"]["meta"]["config"]}
+    a = client.post("/api/v1/analyses", json=body)
+    assert a.status_code == 202 and a.json()["status"] == "queued"  # computed, not copied

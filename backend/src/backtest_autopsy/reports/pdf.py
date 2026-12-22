@@ -500,6 +500,11 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         st.append(_table([["Issue", "Count"]] + [[k.replace("_", " "), v] for k, v in ic.items()], [120 * mm, 30 * mm]))
     for a in dq.get("assumptions", []) + [f"Derived: {d}" for d in dq.get("derived_fields", [])]:
         st.append(Paragraph(f"• {_esc(a)}", SMALL))
+    ing_meta = meta.get("ingestion") or {}
+    if ing_meta.get("warnings"):
+        st.append(Paragraph(_esc(f"Imported from {ing_meta['source_label']}:" if ing_meta.get("source_label") else "File reading notes:"), SMALL))
+        for w in ing_meta["warnings"]:
+            st.append(Paragraph(f"• {_esc(w)}", SMALL))
 
     if meta.get("workflow") == "ml_signal_audit":
         _ml_sections(st, result, findings)
@@ -676,6 +681,8 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         st.append(Paragraph(f"Label horizon {cfg.get('label_horizon')} row(s) where no label end is supplied; {cfg.get('cv_folds')} cross-validation folds; bootstrap resamples {cfg.get('n_simulations')}.", SMALL))
     else:
         st.append(Paragraph(f"Risk-free rate {pct(cfg.get('risk_free_rate'))} p.a.; initial capital {num(cfg.get('initial_capital'))}; costs {cfg.get('costs')}; VaR level {cfg.get('var_level')}; rolling window {cfg.get('rolling_window')}; simulations {cfg.get('n_simulations')}.", SMALL))
+    if meta.get("result_reused"):
+        st.append(Paragraph(_esc(meta["result_reused"].get("note", "")), SMALL))
     st.append(Spacer(1, 8))
     st.append(Paragraph(_esc(meta.get("disclaimer", "")), SMALL))
     doc.build(st, onFirstPage=on_page, onLaterPages=on_page)

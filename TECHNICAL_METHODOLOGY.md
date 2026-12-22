@@ -178,8 +178,9 @@ composite = coverage-weighted mean of dimension scores (rounded to 5). Outcome r
 5. composite ≥ 65 → Conditional Evidence
 6. otherwise → Weak Evidence
 
-The thresholds are judgement calls, documented so they can be challenged. They were calibrated
-on the five synthetic samples (whose expected labels are fixed in tests) and not on real data.
+The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
+on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since
+calibration 1.0, 12 of them are anchored to published evidence instead (§16).
 
 ## 11. Uploaded variant grids (trade and return audits)
 
@@ -507,3 +508,23 @@ prove the thresholds optimal. 24 of 36 rules remain judgement.
 - Wiecki, T., Campbell, A., Lent, J. & Stauth, J. (2016). All that Glitters Is Not Gold. *Journal of Investing*.
 - Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data. *Journal of Finance*.
 - Novy-Marx, R. & Velikov, M. (2016). A Taxonomy of Anomalies and Their Trading Costs. *Review of Financial Studies*.
+
+## 17. Platform trade exports
+
+Trade files from three platforms are recognised by their headers and converted to canonical trades
+before validation (`autopsy_engine/importers.py`). The conversion only re-arranges what the file
+states; every row it cannot use (open trades, balance entries, unmatched exits) is counted in the
+import notes shown on the Data tab and in the PDF.
+
+| Platform | Export | Conversion |
+|---|---|---|
+| TradingView | Strategy Tester, List of trades (CSV) | Entry and exit rows sharing a trade number are paired; P&L (`Profit`/`Net PnL` in the account currency, never the `%` columns) and commission come from the exit row. Times carry no zone and are used as given. No symbol column. |
+| QuantConnect | Backtest results, Download Trades (CSV) | `P&L` is LEAN's `Trade.ProfitLoss`, documented as gross, so it maps to gross P&L; `Fees` (always positive) map to commission. Times are UTC. |
+| MetaTrader 5 | Strategy Tester report (HTML, UTF-16) or its Deals table as CSV | Deals are fills: `in` opens, `out`/`out by` closes, `in/out` closes the opposite position and opens the remainder. Exits are matched first-in first-out within symbol and side; an exit's profit, commission, fee and swap are split by volume across the lots it closes, and an entry's commission by the volume each exit takes. Gross P&L = profit + swap; commission = −(commission + fee + cost), as MetaTrader books costs as negative amounts. Volumes are lots with no contract size in the report, so quantity is not mapped and notional-based cost stress reports "unable to assess". |
+
+On a hedging account that closes positions out of order, FIFO can pair an exit with a different
+entry than the platform did: per-trade entry prices and holding times may differ, total P&L does
+not. Formats were taken from the platforms' documentation (QuantConnect export docs and LEAN source)
+and from independent open-source parsers of TradingView and MetaTrader exports; the test fixtures are
+hand-built in those layouts, not real customer files.
+

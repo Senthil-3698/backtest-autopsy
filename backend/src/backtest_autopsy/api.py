@@ -7,6 +7,7 @@ deleted on request or after the configured retention period.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -23,7 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
 from autopsy_engine import ENGINE_VERSION, calibration, ingestion, membership, trials, validation
-from autopsy_engine.fingerprint import sha256_bytes
+from autopsy_engine.fingerprint import config_hash, sha256_bytes
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.schemas import AnalysisConfig
 from autopsy_engine.strategies import STRATEGIES
@@ -209,6 +210,8 @@ def _preview(ing: ingestion.IngestionResult) -> dict[str, Any]:
         "delimiter": ing.delimiter,
         "encoding": ing.encoding,
         "warnings": ing.warnings,
+        "source_format": ing.source_format,
+        "source_label": ing.source_label,
     }
 
 
@@ -385,7 +388,7 @@ class AnalysisRequest(BaseModel):
 WORKFLOW = {"trades": "trade_audit", "ohlcv": "strategy_audit", "returns": "returns_audit", "signals": "ml_signal_audit"}
 
 
-def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Analysis:
+def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False, extra: dict[str, Any] | None = None) -> Analysis:
     if body.kind == "ohlcv" and body.config.strategy is None:
         raise HTTPException(422, "OHLCV analysis requires a strategy configuration.")
     if body.config.pbo_blocks % 2:
@@ -425,7 +428,7 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False) -> Anal
         active = s.scalar(select(func.count()).select_from(Analysis).where(Analysis.owner_hash == owner_h, Analysis.status.in_(["queued", "running"])))
         if active and active >= state.settings.max_jobs_per_owner:
             raise HTTPException(429, "You already have analyses running. Wait for them to finish.")
-        req = body.model_dump(mode="json") | {"dataset_name": ds.display_name, "synthetic": synthetic or ds.synthetic}
+        req = body.model_dump(mode="json") | {"dataset_name": ds.display_name, "synthetic": synthetic or ds.synthetic} | (extra or {})
         a = Analysis(owner_hash=owner_h, dataset_id=ds.id, benchmark_dataset_id=body.benchmark_dataset_id, name=body.name, workflow=WORKFLOW[body.kind], request_json=req)
         s.add(a)
         s.commit()
@@ -600,7 +603,58 @@ def run_sample(sid: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
             s.add(mds)
             s.commit()
     body = AnalysisRequest(dataset_id=ds.id, kind=smp.kind, name=smp.title, config=AnalysisConfig.model_validate(smp.config), membership_dataset_id=mem_id)  # type: ignore[arg-type]
-    return summarize(_queue(owner_h, body, synthetic=True))
+    reused = _reuse_sample_result(owner_h, sid, ds, body)
+    if reused is not None:
+        return summarize(reused)
+    return summarize(_queue(owner_h, body, synthetic=True, extra={"sample_id": sid}))
+
+
+def _reuse_sample_result(owner_h: str, sid: str, ds: Dataset, body: AnalysisRequest) -> Analysis | None:
+    """Copy a finished run of the same sample instead of recomputing it.
+
+    A sample audit is fully deterministic: the same file (SHA-256), the same effective configuration
+    (hash, including the server's probe cap) and the same engine version reproduce every number. Only
+    runs started through this endpoint (``sample_id`` in the request) qualify, so a user's own audit
+    of a sample file with extra inputs (benchmark, grid) is never reused. The copy says so in its
+    metadata, keeps the original generation time and has a new analysis ID owned by this visitor.
+    """
+    if not state.settings.reuse_sample_results:
+        return None
+    cfg = body.config
+    cap = state.settings.ml_probe_max_rows
+    if cap and cfg.ml_probe_max_rows > cap:
+        cfg = cfg.model_copy(update={"ml_probe_max_rows": cap})
+    h = config_hash(cfg.model_dump(mode="json"))
+    with state.db.Session() as s:
+        q = (select(Analysis).join(Dataset, Analysis.dataset_id == Dataset.id)
+             .where(Analysis.status == "completed", Analysis.config_hash == h, Analysis.engine_version == ENGINE_VERSION,
+                    Dataset.sha256 == ds.sha256, Dataset.synthetic.is_(True))
+             .order_by(Analysis.finished_at.desc()).limit(20))
+        src = next((a for a in s.scalars(q) if (a.request_json or {}).get("sample_id") == sid and a.result_text), None)
+        if src is None:
+            return None
+        out = json.loads(src.result_text or "{}")
+        a = Analysis(owner_hash=owner_h, dataset_id=ds.id, name=body.name, workflow=WORKFLOW[body.kind],
+                     request_json=body.model_dump(mode="json") | {"dataset_name": ds.display_name, "synthetic": True, "sample_id": sid, "reused_from_run": True})
+        a.id = new_id()
+        out["meta"]["analysis_id"] = a.id
+        out["meta"]["dataset_name"] = ds.display_name
+        out["meta"]["result_reused"] = {
+            "original_generated_at": out["meta"].get("generated_at"),
+            "note": "This sample result was reused from an identical earlier run: same file SHA-256, configuration hash and engine version, "
+                    "so every number is the same as a fresh run.",
+        }
+        a.result_text = json.dumps(out)
+        a.status, a.stage, a.progress, a.finished_at = "completed", "completed", 1.0, utcnow()
+        a.config_hash, a.engine_version = src.config_hash, src.engine_version
+        a.outcome_label, a.composite_score, a.coverage = src.outcome_label, src.composite_score, src.coverage
+        a.n_concerns, a.data_quality_score = src.n_concerns, src.data_quality_score
+        s.add(a)
+        s.add(AuditLog(owner_hash=owner_h, action="analysis_completed", object_id=a.id, detail="sample result reused from an identical run"))
+        s.commit()
+        s.refresh(a)
+        s.expunge(a)
+    return a
 
 
 @app.get("/api/v1/stats")

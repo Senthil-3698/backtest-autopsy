@@ -652,12 +652,21 @@ function DataTab({ r }: { r: R }) {
         </div>
         {Object.keys(dq.issue_counts).length > 0 && <Table head={["Issue", "Count"]} align={["l", "r"]} rows={Object.entries(dq.issue_counts).map(([k, v]) => [k.replaceAll("_", " "), int(v)])} />}
         {[...dq.assumptions, ...dq.derived_fields.map((d) => `Derived: ${d}`)].map((a) => <Note key={a}><span className="mt-1 block">• {a}</span></Note>)}
+        {(m.ingestion?.warnings?.length ?? 0) > 0 && (
+          <div className="mt-5 border-t border-line pt-4">
+            <div className="text-[13px] font-medium text-ink">{m.ingestion?.source_label ? `Imported from ${m.ingestion.source_label}` : "File reading notes"}</div>
+            <ul className="mt-2 space-y-1.5">
+              {m.ingestion!.warnings.map((w) => <li key={w} className="text-[12.5px] leading-relaxed text-muted">• {w}</li>)}
+            </ul>
+          </div>
+        )}
       </Card>
       <Card title="Reproducibility">
         <KV cols={1} rows={[["Analysis ID", m.analysis_id ?? "—"], ["Workflow", WORKFLOW_LABEL[m.workflow] ?? m.workflow], ["Verification level", m.verification_level.replaceAll("_", " ")],
           ["Engine version", m.engine_version], ["Generated (UTC)", m.generated_at.slice(0, 19)], ["Random seed", String(m.seed)],
           ["Dataset SHA-256", <span key="d" className="break-all text-[12px]">{m.dataset_fingerprint_sha256}</span>], ["Config SHA-256", <span key="c" className="break-all text-[12px]">{m.config_hash_sha256}</span>]]} />
         <Note><span className="mt-4 block">Re-running the same file with the same configuration and engine version reproduces every number in this audit.</span></Note>
+        {m.result_reused && <Note><span className="mt-2 block">{m.result_reused.note} Original run generated {m.result_reused.original_generated_at?.slice(0, 19).replace("T", " ")} UTC.</span></Note>}
       </Card>
       {dq.issues.length > 0 && (
         <Card title="Row-level issues" subtitle={dq.issues_truncated ? "First 500 shown" : undefined} className="lg:col-span-2">

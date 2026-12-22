@@ -68,6 +68,28 @@ await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ time
 await page.getByRole("heading", { name: "Claimed vs recalculated" }).waitFor();
 await shot("06-upload-result");
 
+step("platform import: TradingView list of trades");
+const tv = ["Trade #,Type,Signal,Date/Time,Price USD,Contracts,Profit USD,Profit %,Cum. Profit USD"];
+for (let i = 40; i >= 1; i--) { // newest first, exit row before entry, like the real export
+  const d = new Date(Date.UTC(2023, 0, 2 + 2 * i)).toISOString().slice(0, 10);
+  const ep = 100 + (i % 7), xp = i % 3 ? ep + 1.5 : ep - 1, side = i % 4 ? "long" : "short";
+  const pnl = ((side === "long" ? xp - ep : ep - xp) * 10).toFixed(2);
+  tv.push(`${i},Exit ${side},X,${d} 15:30,${xp.toFixed(2)},10,${pnl},0,0`, `${i},Entry ${side},E,${d} 09:30,${ep.toFixed(2)},10,${pnl},0,0`);
+}
+const tvFile = "/tmp/e2e_tradingview.csv";
+fs.writeFileSync(tvFile, tv.join("\n"));
+await page.goto(`${BASE}/autopsy/new`);
+await page.locator('input[type="file"]').first().setInputFiles(tvFile);
+await page.getByText("Recognised: TradingView Strategy Tester (List of trades)").waitFor();
+await page.getByText("80 source rows became 40 trades").first().waitFor();
+await page.getByRole("button", { name: "Validate data" }).click();
+await page.getByRole("heading", { name: "Data-quality report" }).waitFor();
+await page.getByRole("button", { name: "Run autopsy" }).click();
+await page.waitForURL(/\/audits\//);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
+await page.getByRole("tab", { name: "Data & Reproducibility" }).click();
+await page.getByText("Imported from TradingView Strategy Tester (List of trades)").waitFor();
+
 step("returns audit with an uploaded variant grid");
 {
   // deterministic synthetic grid: 8 parameterised variants (4 lookbacks x 2 thresholds) of noise with a small drift (labelled synthetic in the file name)

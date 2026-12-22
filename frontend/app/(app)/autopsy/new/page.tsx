@@ -325,8 +325,9 @@ export default function NewAutopsy() {
                 <div className="mt-4 text-[15px] font-medium text-ink">{busy ? `Uploading ${file?.name}…` : "Drag and drop a CSV file here"}</div>
                 <div className="mt-1 text-[13px] text-muted">or</div>
                 <Button variant="ghost" className="mt-3" onClick={() => inputRef.current?.click()} disabled={busy}>Choose file</Button>
-                <input ref={inputRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" aria-label="Upload file" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+                <input ref={inputRef} type="file" accept=".csv,.tsv,.txt,.htm,.html,text/csv,text/plain,text/html" className="sr-only" aria-label="Upload file" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
                 <div className="mt-4 text-[12.5px] text-subtle">CSV, TSV or TXT · up to {limits?.mb ?? 50} MB and {int(limits?.rows ?? 2000000)} rows · any common delimiter</div>
+                <div className="mt-1.5 text-[12.5px] text-subtle">Trade exports from TradingView (List of trades), QuantConnect (Download Trades) and MetaTrader 5 (Strategy Tester report, .htm) are read automatically.</div>
               </div>
             </>
           ) : (
@@ -340,12 +341,19 @@ export default function NewAutopsy() {
         <Step n={2} title="Map columns and check data quality" active={step === 2} done={step > 2}>
           {preview && (
             <div className="space-y-4">
+              {preview.source_label && (
+                <div className="rounded-xl border border-ok/30 bg-ok/8 px-4 py-3 text-[13px] text-ink">
+                  <div className="flex items-center gap-2 font-medium text-ok"><Check className="size-4" strokeWidth={2} aria-hidden />Recognised: {preview.source_label}</div>
+                  <p className="mt-1 text-muted">Columns were mapped from the platform's format. Review the notes below; nothing was removed without being counted.</p>
+                  <ul className="mt-2 space-y-1">{preview.warnings.map((w) => <li key={w} className="text-[12.5px] leading-relaxed text-muted">• {w}</li>)}</ul>
+                </div>
+              )}
               {preview.detected_kind !== kind && (
                 <div className="rounded-xl border border-high/30 bg-high/8 px-4 py-3 text-[13px] text-high">
                   This file looks more like a {KIND_LABEL[preview.detected_kind].toLowerCase()} file. Check the workflow, or start over and pick “{KIND_LABEL[preview.detected_kind]}”.
                 </div>
               )}
-              <div className="text-[13px] text-muted">Detected delimiter “{preview.delimiter === "\t" ? "tab" : preview.delimiter}”, encoding {preview.encoding}. Suggested mappings show a confidence score; correct anything that is wrong.</div>
+              <div className="text-[13px] text-muted">{preview.delimiter === "html" ? "Read from an HTML report" : <>Detected delimiter “{preview.delimiter === "\t" ? "tab" : preview.delimiter}”</>}, encoding {preview.encoding}. Suggested mappings show a confidence score; correct anything that is wrong.</div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {preview.fields[kind].map((f) => {
                   const req = preview.required[kind].includes(f);

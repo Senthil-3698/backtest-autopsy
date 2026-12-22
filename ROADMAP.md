@@ -17,7 +17,7 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Object storage for uploads (S3-compatible) so ephemeral-disk hosts work.
 - [x] `pip-audit` and `npm audit` in CI.
 - [x] Public demo kit: Render Blueprint, demo mode, Vercel build guard.
-- [ ] Deploy the public website (one-click Render Blueprint; needs the owner's Render sign-in).
+- [x] Deploy the public website (Render Blueprint; live at https://backtest-autopsy.onrender.com since 2026-12-22).
 - [x] Pin Python dependency versions with a lock file (`requirements/*.lock`), and enforce `mypy --strict` on the engine in CI.
 - [x] Shared rate-limit store and job queue for more than one API instance (database-backed, no Redis).
 
@@ -37,3 +37,6 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Shared queue for multi-instance scaling (database-backed; Redis not needed).
 - [x] Calibrate severity thresholds against published evidence (calibration 1.0: provenance for every rule, reproduced published examples).
 - [ ] Extend calibration: anchor more judgement thresholds as citable evidence is found.
+- [x] Platform trade importers: TradingView, QuantConnect, MetaTrader 5.
+- [x] Instant sample reports (reuse identical deterministic runs).
+- [ ] More importers when users ask (NinjaTrader, Backtrader analyzers, MetaTrader 4 statements).

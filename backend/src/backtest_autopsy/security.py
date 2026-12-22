@@ -22,8 +22,8 @@ if TYPE_CHECKING:
     from backtest_autopsy.db import Database
 
 OWNER_COOKIE = "ba_owner"
-ALLOWED_EXTENSIONS = {".csv", ".tsv", ".txt"}
-ALLOWED_MIME = {"text/csv", "text/plain", "application/vnd.ms-excel", "text/tab-separated-values", "application/csv", "application/octet-stream", ""}
+ALLOWED_EXTENSIONS = {".csv", ".tsv", ".txt", ".htm", ".html"}  # HTML only for MetaTrader 5 reports
+ALLOWED_MIME = {"text/csv", "text/plain", "application/vnd.ms-excel", "text/tab-separated-values", "application/csv", "application/octet-stream", "text/html", ""}
 
 
 def hash_token(token: str) -> str:
@@ -61,11 +61,12 @@ def check_upload(filename: str | None, content_type: str | None, data: bytes, ma
     name = (filename or "").lower()
     ext = name[name.rfind("."):] if "." in name else ""
     if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(415, "Only .csv, .tsv or .txt files are accepted.")
+        raise HTTPException(415, "Only .csv, .tsv or .txt files (or a MetaTrader 5 .htm report) are accepted.")
     if (content_type or "").split(";")[0].strip().lower() not in ALLOWED_MIME:
         raise HTTPException(415, f"Unsupported content type '{content_type}'.")
     head = data[:8192]
-    if b"\x00" in head:
+    utf16 = head.startswith((b"\xff\xfe", b"\xfe\xff"))  # MetaTrader writes UTF-16 reports with a byte-order mark
+    if b"\x00" in head and not utf16:
         raise HTTPException(415, "File looks binary, not text.")
     sigs = (b"PK\x03\x04", b"%PDF", b"\x89PNG", b"GIF8", b"\xff\xd8\xff", b"MZ", b"\x7fELF")
     if head.startswith(sigs):

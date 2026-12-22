@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # set this lower so one large panel cannot hold the queue for many minutes; the report
     # discloses the subset used. None = the engine default (20,000).
     ml_probe_max_rows: int | None = None
+    # Sample audits are deterministic; reuse a finished identical run (same file, config hash and
+    # engine version) instead of recomputing it for every visitor.
+    reuse_sample_results: bool = True
     # Shared job queue: this process claims and runs queued analyses unless worker_enabled is off
     # (then run `python -m backtest_autopsy.worker` separately). A running job whose heartbeat is
     # older than job_stale_seconds is retried once, then failed.

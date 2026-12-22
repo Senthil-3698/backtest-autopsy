@@ -39,9 +39,13 @@ evidence and limitations. Findings roll up into eight dimensions and one of five
 **Strong Evidence, Conditional Evidence, Weak Evidence, High Integrity Concerns, Insufficient
 Evidence**. The rules are documented in [TECHNICAL_METHODOLOGY.md](TECHNICAL_METHODOLOGY.md).
 
-Five **synthetic** sample datasets (clearly labelled as synthetic everywhere) demonstrate each
-outcome: a robust trend, an overfit random walk, a high-turnover strategy, a severe-drawdown
-strategy with inflated claims, and a regime-dependent strategy.
+Nine **synthetic** sample datasets (clearly labelled as synthetic everywhere) demonstrate each
+workflow and outcome: a robust trend, an overfit random walk, a multi-asset trend portfolio, a
+monthly momentum ranking, a leaky ML signal, a cross-sectional ML factor, a high-turnover scalper,
+a short-volatility return stream with inflated claims, and a regime-dependent strategy.
+
+Trade exports from **TradingView** (List of trades), **QuantConnect** (Download Trades) and
+**MetaTrader 5** (Strategy Tester report) are recognised and converted automatically.
 
 ## Stack
 

@@ -13,6 +13,8 @@ from typing import Literal
 
 import pandas as pd
 
+from . import importers
+
 DatasetKind = Literal["trades", "ohlcv", "returns", "signals"]
 
 MAX_COLUMNS = 200
@@ -99,6 +101,9 @@ class IngestionResult:
     mapping: dict[str, str | None]
     confidence: dict[str, float]
     warnings: list[str] = field(default_factory=list)
+    source_format: str | None = None  # e.g. "tradingview" when a platform export was converted
+    source_label: str | None = None
+    source_rows: int | None = None
 
 
 def _norm(name: str) -> str:
@@ -106,7 +111,12 @@ def _norm(name: str) -> str:
 
 
 def decode(raw: bytes) -> tuple[str, str]:
-    """Decode bytes as UTF-8 (with/without BOM), falling back to cp1252 then latin-1."""
+    """Decode bytes as UTF-16 (with BOM) or UTF-8 (with/without BOM), falling back to cp1252 then latin-1."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16"), "utf-16"
+        except UnicodeDecodeError as exc:
+            raise IngestionError("File starts with a UTF-16 marker but is not valid UTF-16.") from exc
     if b"\x00" in raw[:4096]:
         raise IngestionError("File appears to be binary, not a text CSV.")
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
@@ -131,6 +141,11 @@ def read_table(raw: bytes) -> tuple[pd.DataFrame, str, str]:
     text, enc = decode(raw)
     if not text.strip():
         raise IngestionError("File is empty.")
+    if importers.looks_like_html(text):
+        deals = importers.html_deals_table(text)
+        if deals is None:
+            raise IngestionError("This HTML file is not a recognised report. Upload a CSV, or a MetaTrader 5 Strategy Tester report.")
+        return deals, "html", enc
     delim = sniff_delimiter(text)
     try:
         df = pd.read_csv(io.StringIO(text), sep=delim, dtype=str, keep_default_na=False, skipinitialspace=True)
@@ -196,6 +211,18 @@ def detect_kind(columns: list[str]) -> tuple[DatasetKind, dict[str, float]]:
 
 def ingest(raw: bytes, kind: DatasetKind | None = None) -> IngestionResult:
     df, delim, enc = read_table(raw)
+    if kind in (None, "trades"):
+        imp = importers.recognise(df)
+        if imp is not None:
+            if imp.frame.shape[0] == 0:
+                raise IngestionError(f"Recognised a {imp.label} export, but it contains no closed trades. "
+                                     + " ".join(n for n in imp.notes if "excluded" in n or "skipped" in n))
+            fields = TRADE_FIELDS
+            mapping: dict[str, str | None] = {f: imp.mapping.get(f) for f in fields}
+            conf = {f: 1.0 if mapping[f] else 0.0 for f in fields}
+            scores = {"trades": 1.0, "ohlcv": 0.0, "returns": 0.0, "signals": 0.0}
+            notes = [f"Recognised a {imp.label} export: {imp.source_rows} source rows became {len(imp.frame)} trades."] + imp.notes
+            return IngestionResult(imp.frame, delim, enc, "trades", scores, mapping, conf, notes, imp.platform, imp.label, imp.source_rows)
     cols = list(df.columns)
     detected, scores = detect_kind(cols)
     use_kind: DatasetKind = kind or detected

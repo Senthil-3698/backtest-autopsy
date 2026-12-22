@@ -850,5 +850,6 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
             clean = clean.assign(benchmark=bench.reindex(clean.index))
         out = run_returns_audit(clean, rep.to_dict(), cfg, fp, grid=grid)
     out["meta"]["column_mapping"] = m
-    out["meta"]["ingestion"] = {"delimiter": ing.delimiter, "encoding": ing.encoding, "detected_kind": ing.kind, "kind_scores": ing.kind_scores, "warnings": ing.warnings}
+    out["meta"]["ingestion"] = {"delimiter": ing.delimiter, "encoding": ing.encoding, "detected_kind": ing.kind, "kind_scores": ing.kind_scores, "warnings": ing.warnings,
+                              "source_format": ing.source_format, "source_label": ing.source_label, "source_rows": ing.source_rows}
     return out

@@ -91,6 +91,8 @@ export interface AuditResult {
     synthetic?: boolean;
     dataset_name?: string;
     column_mapping?: Record<string, string | null>;
+    result_reused?: { note: string; original_generated_at?: string };
+    ingestion?: { warnings: string[]; source_format?: string | null; source_label?: string | null; source_rows?: number | null };
   };
   data_quality: {
     kind: string;
@@ -233,6 +235,8 @@ export interface Preview {
   fields: Record<Kind, string[]>;
   required: Record<Kind, string[]>;
   delimiter: string;
+  source_format?: string | null;
+  source_label?: string | null;
   encoding: string;
   warnings: string[];
 }
