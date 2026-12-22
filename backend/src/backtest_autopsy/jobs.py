@@ -79,7 +79,9 @@ class JobRunner:
 
     def claim_next(self) -> str | None:
         """Claim the oldest queued analysis for this worker, or return None."""
-        for _ in range(5):  # another worker may win the race for the same row; try the next one
+        # Losing a race means another worker claimed that row, so the queue shrank; keep going
+        # until a claim succeeds or nothing is queued (bounded only as a guard against a broken DB).
+        for _ in range(1000):
             with self.db.Session() as s:
                 aid = s.scalar(select(Analysis.id).where(Analysis.status == "queued").order_by(Analysis.created_at).limit(1))
                 if aid is None:
@@ -90,8 +92,9 @@ class JobRunner:
                     .where(Analysis.id == aid, Analysis.status == "queued")
                     .values(status="running", stage="starting", worker_id=self.worker_id, heartbeat_at=now, attempts=Analysis.attempts + 1)
                 )
+                won = getattr(res, "rowcount", 0) == 1
                 s.commit()
-                if getattr(res, "rowcount", 0) == 1:
+                if won:
                     return aid
         return None
 

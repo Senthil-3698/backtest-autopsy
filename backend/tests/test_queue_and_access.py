@@ -41,7 +41,7 @@ def _queued(db: Database, n: int, owner: str = "o" * 64) -> list[str]:
 
 def test_each_job_is_claimed_by_exactly_one_worker(db):
     ids = _queued(db, 40)
-    runners = [JobRunner(db, 1, storage=None, start=False) for _ in range(4)]  # type: ignore[arg-type]
+    runners = [JobRunner(db, 1, storage=None, start=False) for _ in range(6)]  # type: ignore[arg-type]
     claims: list[tuple[str, str]] = []
     lock = threading.Lock()
 
@@ -56,6 +56,8 @@ def test_each_job_is_claimed_by_exactly_one_worker(db):
     for t in ts:
         t.join()
     claimed = [aid for _, aid in claims]
+    with db.Session() as s:
+        assert s.query(Analysis).filter(Analysis.status == "queued").count() == 0
     assert sorted(claimed) == sorted(ids)  # every job once, none twice
     with db.Session() as s:
         rows = {a.id: a for a in s.query(Analysis).all()}
