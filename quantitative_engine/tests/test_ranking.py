@@ -246,3 +246,93 @@ def test_ranking_sample_with_membership_tells_its_story():
     assert sev["universe_history"] == "none_detected"  # every stock that stops has a delisting return
     assert out["robustness"]["parameter_grid"]["n_variants"] == 9 and out["overfitting"]["pbo"] is not None
     assert "portfolio" not in out and out["strategy"]["kind"] == "ranking"
+
+
+# ------------------------------------------------------------------------------------ weighting
+def _alternating(n: int, a: float, p0: float = 100.0) -> np.ndarray:
+    """Closes whose daily log returns alternate +a, -a (so their sample std is a known multiple of a)."""
+    lr = np.where(np.arange(1, n) % 2, a, -a)
+    return p0 * np.exp(np.r_[0.0, np.cumsum(lr)])
+
+
+def test_leg_weights_hand_checked():
+    np.testing.assert_allclose(ranking.leg_weights(4, "equal"), [0.25] * 4)
+    np.testing.assert_allclose(ranking.leg_weights(3, "rank"), [3 / 6, 2 / 6, 1 / 6])
+    np.testing.assert_allclose(ranking.leg_weights(2, "inverse_volatility", np.array([1 / 0.01, 1 / 0.02])), [2 / 3, 1 / 3])
+    with pytest.raises(ValueError):
+        ranking.leg_weights(2, "inverse_volatility")
+
+
+def test_inverse_volatility_weights_hand_checked():
+    """A, B, C have alternating log returns of 1%, 2% and 4%: equal sample stds up to that factor, so
+    low-volatility top-2 holds A and B with weights (1/s) : (1/2s) = 2/3 : 1/3."""
+    n = 70
+    p = _panel({"A": _alternating(n, 0.01), "B": _alternating(n, 0.02), "C": _alternating(n, 0.04)})
+    prm = resolve_params("xs_low_volatility", {"top_n": 2, "lookback": 10})
+    pl = ranking.plan(p, "xs_low_volatility", prm, False, 1.0, weighting="inverse_volatility", vol_lookback=10)
+    np.testing.assert_allclose(pl.weights[0], [2 / 3, 1 / 3, 0.0], rtol=1e-12)
+    vol = ranking.trailing_volatility(p, 10)
+    d = int(pl.decisions[0])
+    lr = np.diff(np.log(p.bars["A"]["close"].to_numpy()))[d - 10: d]
+    assert vol[d, 0] == pytest.approx(np.std(lr, ddof=1), rel=1e-12)  # window ends at the decision close
+    assert vol[d, 1] == pytest.approx(2 * vol[d, 0], rel=1e-12)
+    # Equal weighting on the same panel picks the same names, half each.
+    np.testing.assert_allclose(ranking.plan(p, "xs_low_volatility", prm, False, 1.0).weights[0], [0.5, 0.5, 0.0])
+
+
+def test_rank_weights_long_short_hand_checked():
+    """Five symbols with distinct trends; top-2 long-short with rank weights: longs get 1/2 x (2/3, 1/3),
+    and the worst-scored symbol takes the larger short, -1/2 x 2/3."""
+    n = 70
+    p = _panel({s: _growth(n, g) for s, g in zip("ABCDE", (0.02, 0.01, 0.0, -0.01, -0.02))})
+    prm = resolve_params("xs_momentum", {"top_n": 2, "lookback": 5, "skip": 0})
+    pl = ranking.plan(p, "xs_momentum", prm, True, 1.0, weighting="rank")
+    np.testing.assert_allclose(pl.weights[0], [1 / 3, 1 / 6, 0.0, -1 / 6, -1 / 3])
+    assert pl.weights[0, pl.weights[0] > 0].sum() == pytest.approx(0.5)
+    assert pl.weights[0, pl.weights[0] < 0].sum() == pytest.approx(-0.5)
+
+
+def test_inverse_volatility_needs_a_finite_positive_volatility():
+    """A flat price has zero volatility: it cannot be inverse-volatility weighted, so it is not eligible."""
+    n = 70
+    p = _panel({"A": _alternating(n, 0.01), "B": _growth(n, 0.0), "C": _alternating(n, 0.04)})
+    prm = resolve_params("xs_reversal", {"top_n": 2, "lookback": 5})
+    eq = ranking.plan(p, "xs_reversal", prm, False, 1.0)
+    iv = ranking.plan(p, "xs_reversal", prm, False, 1.0, weighting="inverse_volatility", vol_lookback=10)
+    assert eq.n_eligible[0] == 3 and iv.n_eligible[0] == 2
+    assert iv.weights[0, 1] == 0.0 and iv.weights[0].sum() == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("weighting", ["inverse_volatility", "rank"])
+def test_weighted_plans_do_not_look_ahead(weighting):
+    p = _random_panel(5)
+    prm = resolve_params("xs_momentum", {"top_n": 3, "lookback": 20, "skip": 5})
+    cut = 250
+    shocked = {s: b.copy() for s, b in p.bars.items()}
+    for b in shocked.values():
+        b.iloc[cut + 1:, b.columns.get_indexer(["open", "high", "low", "close"])] *= np.linspace(0.3, 3.0, len(b) - cut - 1)[:, None]
+    p2 = portfolio.Panel(p.symbols, shocked, p.calendar)
+    a = ranking.plan(p, "xs_momentum", prm, True, 1.0, weighting=weighting, vol_lookback=20)
+    b2 = ranking.plan(p2, "xs_momentum", prm, True, 1.0, weighting=weighting, vol_lookback=20)
+    past = a.decisions <= cut
+    np.testing.assert_array_equal(a.weights[past], b2.weights[past])
+    assert np.allclose(np.abs(a.weights).sum(axis=1)[a.weights.any(axis=1)], 1.0)
+
+
+def test_weighting_is_rejected_for_per_symbol_strategies():
+    from autopsy_engine.schemas import StrategyConfig
+
+    with pytest.raises(ValueError, match="ranking strategies only"):
+        StrategyConfig(name="sma_crossover", weighting="rank")
+    assert StrategyConfig(name="xs_momentum", weighting="rank").weighting == "rank"
+
+
+def test_weighted_ranking_sample_runs_and_discloses_its_construction():
+    s = synthetic.SAMPLES["ranking-momentum"]
+    cfg = json.loads(json.dumps(s.config))
+    cfg["strategy"]["weighting"] = "inverse_volatility"
+    out = run_pipeline(synthetic.sample_csv(s.id), s.kind, None, cfg, membership_raw=synthetic.sample_membership_csv(s.id))
+    json.dumps(out)
+    rk = out["ranking"]
+    assert rk["weighting"] == "inverse_volatility" and "inverse volatility" in rk["construction"]
+    assert out["meta"]["config"]["strategy"]["weighting"] == "inverse_volatility"

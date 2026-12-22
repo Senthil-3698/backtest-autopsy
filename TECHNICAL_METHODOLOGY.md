@@ -419,10 +419,22 @@ decision date is the last calendar bar of a month with m mod k = k − 1 (k = `r
 k = 3 gives March, June, September, December), excluding the final bar.
 
 **Eligibility and weights.** Eligible on decision date d: a bar on d, a finite score, and (with a
-membership file) membership on d. Sort by score descending, ties by symbol name. Long-only: top N
-get w = f / N (f = gross exposure, `position_fraction`). Long-short: top N get +f / 2N and bottom
-N get −f / 2N. With fewer than N (2N) eligible symbols the portfolio holds cash until the next
-decision; dates before enough scores exist are reported as warm-up.
+membership file) membership on d. Sort by score descending, ties by symbol name. Long-only: the
+top N share the gross exposure f (`position_fraction`); long-short: the top N share +f / 2 and the
+bottom N share −f / 2. Within a leg of N selected symbols (listed best-first; the short leg
+worst-first), the split `weighting` is (engine 0.10):
+
+- `equal`: 1 / N each.
+- `inverse_volatility`: (1 / σᵢ) / Σⱼ (1 / σⱼ), where σᵢ is the sample standard deviation (ddof 1)
+  of symbol i's own daily log returns ln(Cₜ / Cₜ₋₁) over the last `vol_lookback` returns ending at
+  the decision close. A symbol without a complete window or with σ = 0 is not eligible that date.
+- `rank`: (N − k + 1) / (N (N + 1) / 2) for the k-th of N, so the best long and the worst short
+  carry the largest weight.
+
+Toy checks (tests/test_ranking.py): three stocks whose log returns alternate ±1 %, ±2 %, ±4 % have σ
+in ratio 1 : 2 : 4, so inverse-volatility top-2 weights are 2/3 and 1/3; rank top-2 long-short gives
++1/3, +1/6, −1/6, −1/3. With fewer than N (2N) eligible symbols the portfolio holds cash until the
+next decision; dates before enough scores exist are reported as warm-up.
 
 **Execution.** Orders fill at the open of bar d + 1 (d + 2 for the one-bar delay test). Equity at
 the open E_o = cash + Σ q_i · P_i, with P_i the open, or the last close for a symbol with no bar.

@@ -88,12 +88,16 @@ class JobRunner:
                 if aid is None:
                     return None
                 now = utcnow()
+                # RETURNING names the row this statement actually changed, so the outcome does not depend on
+                # the driver's rowcount (which the ORM's session synchronisation can obscure).
                 res = s.execute(
                     update(Analysis)
                     .where(Analysis.id == aid, Analysis.status == "queued")
                     .values(status="running", stage="starting", worker_id=self.worker_id, heartbeat_at=now, attempts=Analysis.attempts + 1)
+                    .returning(Analysis.id)
+                    .execution_options(synchronize_session=False)
                 )
-                won = getattr(res, "rowcount", 0) == 1
+                won = res.scalar_one_or_none() == aid
                 s.commit()
                 if won:
                     return aid

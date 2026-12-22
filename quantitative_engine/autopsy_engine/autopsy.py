@@ -414,7 +414,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
 
     def make_targets(p: dict[str, float]) -> Any:
         if is_rank and panel is not None:
-            return ranking.plan(panel, sc.name, p, sc.allow_short, sc.position_fraction, members)
+            return ranking.plan(panel, sc.name, p, sc.allow_short, sc.position_fraction, members, sc.weighting, sc.vol_lookback)
         if panel is None:
             return generate_targets(sc.name, bars, p, sc.allow_short)
         return {s: generate_targets(sc.name, b, p, sc.allow_short) for s, b in panel.bars.items()}
@@ -652,6 +652,14 @@ def _schedule_text(k: int) -> str:
             + (f" ({', '.join(months)})" if months else " (counted from January of year 0, so the months shift from year to year)"))
 
 
+_WEIGHTING_TEXT = {
+    "equal": "with equal weights",
+    "inverse_volatility": "weighted by inverse volatility (1 / standard deviation of each symbol's daily log returns over the last {lb} bars, "
+                          "so calmer stocks get more capital; a symbol without that history is not eligible)",
+    "rank": "weighted linearly by rank (the best of N gets N parts, the next N - 1, down to 1 for the last)",
+}
+
+
 def _ranking_block(panel: Any, pl: ranking.RankingPlan, rs: ranking.RankingSimulation, cfg: AnalysisConfig, ppy: float,
                    perf: dict[str, Any], members: Any, params: dict[str, float]) -> dict[str, Any]:
     reb = rs.rebalances
@@ -660,7 +668,9 @@ def _ranking_block(panel: Any, pl: ranking.RankingPlan, rs: ranking.RankingSimul
     out: dict[str, Any] = {
         "n_symbols": len(panel.symbols), "calendar_bars": len(panel.calendar), "excluded_symbols": panel.excluded,
         "construction": ("Each rebalance date ranks the eligible symbols by score at the close and holds the top N (and shorts the bottom N, if enabled) "
-                         "with equal weights from the next bar's open; weights drift between rebalances; cash is shared."),
+                         f"{_WEIGHTING_TEXT[cfg.strategy.weighting if cfg.strategy else 'equal'].format(lb=cfg.strategy.vol_lookback if cfg.strategy else 63)} "
+                         "from the next bar's open; weights drift between rebalances; cash is shared."),
+        "weighting": cfg.strategy.weighting if cfg.strategy else "equal",
         "schedule": _schedule_text(int(params["rebalance_months"])),
         "n_decisions": int(pl.decisions.size), "n_rebalances": len(reb), "n_invested_rebalances": len(invested),
         "positions_per_rebalance": pl.needed, "membership_enforced": pl.membership_enforced,
@@ -680,7 +690,7 @@ def _ranking_block(panel: Any, pl: ranking.RankingPlan, rs: ranking.RankingSimul
         # what the same strategy shows when it may pick any symbol in the file (ignoring membership)
         sc = cfg.strategy
         assert sc is not None
-        free = ranking.plan(panel, sc.name, params, sc.allow_short, sc.position_fraction, None)
+        free = ranking.plan(panel, sc.name, params, sc.allow_short, sc.position_fraction, None, sc.weighting, sc.vol_lookback)
         a = ranking.simulate_ranking(panel, free, cfg.costs, cfg.initial_capital, ppy).sim.returns.to_numpy()
         out["membership_effect"] = {
             "members_only": {"total_return": perf["total_return"], "cagr": perf["cagr"], "sharpe": perf["sharpe"]},

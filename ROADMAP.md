@@ -39,4 +39,5 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [ ] Extend calibration: anchor more judgement thresholds as citable evidence is found.
 - [x] Platform trade importers: TradingView, QuantConnect, MetaTrader 5.
 - [x] Instant sample reports (reuse identical deterministic runs).
+- [x] Weighted ranking portfolios (inverse volatility, linear rank).
 - [ ] More importers when users ask (NinjaTrader, Backtrader analyzers, MetaTrader 4 statements).

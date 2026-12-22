@@ -10,10 +10,15 @@ Construction:
   September and December, 12 = December).
 - Eligible on a decision date d: the symbol has a bar on d, a finite score on d and, when a
   point-in-time membership file is supplied, is an index member on d. Eligible symbols are sorted
-  by score (highest first; ties broken by symbol name). Long-only: the top ``top_n`` each get
-  ``position_fraction / top_n`` of equity. With shorting: the top ``top_n`` get
-  ``+position_fraction / (2 top_n)`` and the bottom ``top_n`` get ``-position_fraction / (2 top_n)``.
-  Fewer eligible symbols than needed means the portfolio holds cash until the next rebalance.
+  by score (highest first; ties broken by symbol name). Long-only, the top ``top_n`` share
+  ``position_fraction`` of equity; with shorting, the top ``top_n`` share ``+position_fraction / 2``
+  and the bottom ``top_n`` share ``-position_fraction / 2``. Within a leg the split is
+  ``equal`` (1/N each), ``inverse_volatility`` (proportional to 1 / sigma_i, sigma_i the sample
+  standard deviation of the symbol's own daily log returns over ``vol_lookback`` bars up to the
+  decision close; a symbol without a finite, positive sigma is not eligible) or ``rank`` (linear in
+  rank: the best of N gets N / (N (N + 1) / 2), the next N - 1, ..., the last 1; on the short leg the
+  worst-scored symbol gets the largest short). Fewer eligible symbols than needed means the
+  portfolio holds cash until the next rebalance.
 - Orders fill at the open of the bar after the decision (one more bar with ``extra_delay``).
   Target units are ``w x equity_at_open / (open x (1 + slippage) x (1 + commission))`` so costs are paid
   from the portfolio's own equity; each fill pays slippage (price moved against the order),
@@ -77,8 +82,37 @@ def _matrix(panel: Panel, col: str) -> np.ndarray:
     return np.column_stack([panel.bars[s][col].reindex(panel.calendar).to_numpy(dtype=float) for s in panel.symbols])
 
 
+WEIGHTINGS = ("equal", "inverse_volatility", "rank")
+
+
+def trailing_volatility(panel: Panel, lookback: int) -> np.ndarray:
+    """(n_calendar, n_symbols) sample std (ddof=1) of each symbol's own daily log returns over the
+    last ``lookback`` returns up to and including each bar; NaN where the window is incomplete or on
+    dates without a bar. Causal: uses closes up to the bar it is reported on."""
+    cols = []
+    for s in panel.symbols:
+        c = panel.bars[s]["close"].astype(float)
+        lr = np.log(c / c.shift(1))
+        cols.append(lr.rolling(int(lookback), min_periods=int(lookback)).std(ddof=1).reindex(panel.calendar).to_numpy(dtype=float))
+    return np.column_stack(cols)
+
+
+def leg_weights(n: int, weighting: str, inv_vol: np.ndarray | None = None) -> np.ndarray:
+    """Weights summing to 1 for ``n`` selected symbols listed best-first."""
+    if weighting == "equal":
+        return np.full(n, 1.0 / n)
+    if weighting == "rank":
+        raw = np.arange(n, 0, -1, dtype=float)
+        return np.asarray(raw / raw.sum(), dtype=float)
+    if weighting == "inverse_volatility":
+        if inv_vol is None or inv_vol.shape != (n,):
+            raise ValueError("inverse-volatility weights need one volatility per selected symbol")
+        return np.asarray(inv_vol / inv_vol.sum(), dtype=float)
+    raise ValueError(f"unknown weighting '{weighting}'")
+
+
 def plan(panel: Panel, name: str, params: dict[str, float], allow_short: bool, position_fraction: float,
-         members: Any = None) -> RankingPlan:
+         members: Any = None, weighting: str = "equal", vol_lookback: int = 63) -> RankingPlan:
     spec = STRATEGIES[name]
     if spec.kind != "ranking" or spec.score is None:
         raise ValueError(f"{name} is not a ranking strategy")
@@ -87,6 +121,10 @@ def plan(panel: Panel, name: str, params: dict[str, float], allow_short: bool, p
     has_bar = np.isfinite(_matrix(panel, "close"))
     dec = decision_dates(cal, int(params["rebalance_months"]))
     elig = np.isfinite(scores[dec]) & has_bar[dec]
+    sigma = None
+    if weighting == "inverse_volatility":
+        sigma = trailing_volatility(panel, vol_lookback)[dec]
+        elig &= np.isfinite(sigma) & (sigma > 0)
     if members is not None and dec.size:
         r, c = np.nonzero(elig)
         ok = members.is_member(np.asarray(syms, dtype=object)[c], cal[dec[r]])
@@ -101,11 +139,17 @@ def plan(panel: Panel, name: str, params: dict[str, float], allow_short: bool, p
             continue
         cand = np.flatnonzero(elig[i])
         order = cand[np.lexsort((sym_rank[cand], -scores[dec[i], cand]))]
+        longs = order[:top]
+        shorts = order[-top:][::-1]  # worst-scored first, so rank weighting shorts it hardest
+
+        def split(sel: np.ndarray) -> np.ndarray:
+            return leg_weights(sel.size, weighting, None if sigma is None else 1.0 / sigma[i, sel])
+
         if allow_short:
-            w[i, order[:top]] = position_fraction / (2 * top)
-            w[i, order[-top:]] = -position_fraction / (2 * top)
+            w[i, longs] = position_fraction / 2 * split(longs)
+            w[i, shorts] = -position_fraction / 2 * split(shorts)
         else:
-            w[i, order[:top]] = position_fraction / top
+            w[i, longs] = position_fraction * split(longs)
     return RankingPlan(dec, w, n_el, needed, scores, elig, members is not None)
 
 

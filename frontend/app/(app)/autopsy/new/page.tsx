@@ -94,6 +94,8 @@ export default function NewAutopsy() {
   const [params, setParams] = useState<Record<string, string>>({});
   const [grid, setGrid] = useState<Record<string, string>>({});
   const [allowShort, setAllowShort] = useState(false);
+  const [weighting, setWeighting] = useState<"equal" | "inverse_volatility" | "rank">("equal");
+  const [volLookback, setVolLookback] = useState("63");
   const [fraction, setFraction] = useState("1");
   const [benchFile, setBenchFile] = useState<File | null>(null);
   const [gridUp, setGridUp] = useState<TrialGridUpload | null>(null);
@@ -216,10 +218,11 @@ export default function NewAutopsy() {
         allow_short: allowShort,
         position_fraction: numOrNull(fraction) ?? 1,
         param_grid: Object.keys(g).length ? g : null,
+        ...(isRanking ? { weighting, vol_lookback: Math.round(numOrNull(volLookback) ?? 63) } : {}),
       };
     }
     return c;
-  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction, gridUp, selectedTrial, isMl, horizon, folds]);
+  }, [capital, rf, ppy, comm, slip, fixed, varLevel, window_, sims, seed, nTrials, trialVar, delisted, adjusted, claimed, kind, strat, params, grid, allowShort, fraction, weighting, volLookback, isRanking, gridUp, selectedTrial, isMl, horizon, folds]);
 
   const gridSize = Object.values(grid).map((v) => v.split(/[,\s]+/).filter((x) => x.trim() !== "").length).filter((n) => n > 0).reduce((a, b) => a * b, 1);
 
@@ -470,13 +473,27 @@ export default function NewAutopsy() {
                         </optgroup>
                       </select>
                     </Field>
-                    <Field label={isRanking ? "Gross exposure" : "Position fraction"} hint={isRanking ? "Share of equity across all positions (0–1), split equally" : "Share of equity per position (0–1)"}><input className={inputCls} inputMode="decimal" value={fraction} onChange={(e) => setFraction(e.target.value)} /></Field>
+                    <Field label={isRanking ? "Gross exposure" : "Position fraction"} hint={isRanking ? "Share of equity across all positions (0–1)" : "Share of equity per position (0–1)"}><input className={inputCls} inputMode="decimal" value={fraction} onChange={(e) => setFraction(e.target.value)} /></Field>
                     <label className="flex items-center gap-2 pt-7 text-[13px]"><input type="checkbox" checked={allowShort} onChange={(e) => setAllowShort(e.target.checked)} /> {isRanking ? "Long top N, short bottom N" : "Allow short positions"}</label>
                   </div>
                   {isRanking && (
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      <Field label="Position weighting" hint={weighting === "equal" ? "Each selected stock gets the same share" : weighting === "rank" ? "Best of N gets N parts, next N − 1, … last 1" : "Calmer stocks get more: 1 / volatility of daily log returns"}>
+                        <select className={inputCls} value={weighting} onChange={(e) => setWeighting(e.target.value as typeof weighting)}>
+                          <option value="equal">Equal</option>
+                          <option value="inverse_volatility">Inverse volatility</option>
+                          <option value="rank">Linear in rank</option>
+                        </select>
+                      </Field>
+                      {weighting === "inverse_volatility" && (
+                        <Field label="Volatility lookback (bars)" hint="Window ending at the decision close"><input className={inputCls} inputMode="numeric" value={volLookback} onChange={(e) => setVolLookback(e.target.value)} /></Field>
+                      )}
+                    </div>
+                  )}
+                  {isRanking && (
                     <Note><span className="mt-4 block">
                       {multiSymbol
-                        ? "On the last bar of each rebalance month, eligible symbols are ranked by score at the close and the top N are bought in equal weights at the next bar's open. top_n is the number of positions per side; rebalance_months = 1 (monthly), 3 (quarterly) or 12 (yearly); lookback and skip are in bars. Upload an index membership file above to allow only members on each date."
+                        ? "On the last bar of each rebalance month, eligible symbols are ranked by score at the close and the top N are bought at the next bar's open with the weighting chosen above. top_n is the number of positions per side; rebalance_months = 1 (monthly), 3 (quarterly) or 12 (yearly); lookback and skip are in bars. Upload an index membership file above to allow only members on each date."
                         : "Ranking strategies choose between stocks, so they need a file with a symbol column mapped. Go back and map the symbol column, or pick a per-symbol strategy."}
                     </span></Note>
                   )}

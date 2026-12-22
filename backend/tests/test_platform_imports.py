@@ -66,3 +66,10 @@ def test_other_html_and_binary_are_still_rejected(client):  # noqa: F811
     assert r.status_code == 422 and "not a recognised report" in r.json()["detail"]
     r = client.post("/api/v1/datasets", files={"file": ("x.csv", b"a\x00b,c\n", "text/csv")})
     assert r.status_code == 415
+
+
+def test_weighting_is_rejected_for_per_symbol_strategies_at_the_api(client):  # noqa: F811
+    ds = client.post("/api/v1/samples/robust-trend/run").json()["dataset_id"]
+    body = {"dataset_id": ds, "kind": "ohlcv", "name": "x", "config": {"strategy": {"name": "sma_crossover", "weighting": "rank"}}}
+    r = client.post("/api/v1/analyses", json=body)
+    assert r.status_code == 422 and "ranking strategies only" in r.text

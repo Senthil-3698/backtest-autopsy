@@ -6,7 +6,7 @@ import math
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, model_validator, ConfigDict, Field, field_validator
 
 
 class Severity(str, Enum):
@@ -132,6 +132,16 @@ class StrategyConfig(BaseModel):
     params: dict[str, float] = Field(default_factory=dict)
     allow_short: bool = False
     position_fraction: float = Field(1.0, gt=0, le=1.0)
+    weighting: Literal["equal", "inverse_volatility", "rank"] = Field(
+        "equal", description="Ranking portfolios only: how each leg's capital is split among the selected symbols"
+    )
+    vol_lookback: int = Field(63, ge=5, le=756, description="Bars of daily log returns for inverse-volatility weights")
+
+    @model_validator(mode="after")
+    def _weighting_only_for_ranking(self) -> "StrategyConfig":
+        if self.weighting != "equal" and not self.name.startswith("xs_"):
+            raise ValueError("weighting applies to cross-sectional ranking strategies only (xs_*); per-symbol strategies use equal-capital sleeves")
+        return self
     param_grid: dict[str, list[float]] | None = Field(
         None, description="Optional grid for sensitivity, walk-forward, PBO and DSR"
     )
