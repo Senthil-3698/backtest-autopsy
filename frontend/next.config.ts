@@ -12,6 +12,9 @@ if (process.env.VERCEL && !process.env.BACKEND_URL) {
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // The /api rewrite proxy gives up after 30 s by default. PDF reports and large uploads can take
+  // longer on small hosted CPUs; allow up to 5 minutes before returning an error.
+  experimental: { proxyTimeout: 300_000 },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${backend}/api/:path*` },
@@ -27,6 +30,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          // Ignored by browsers over plain HTTP (local use); enforces HTTPS once served over TLS.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
         ],
       },
     ];

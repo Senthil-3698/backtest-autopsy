@@ -40,13 +40,14 @@ class JobRunner:
     """
 
     def __init__(self, db: Database, max_workers: int, storage: Storage, *, stale_seconds: int = 120,
-                 poll_seconds: float = 1.0, max_attempts: int = 2, start: bool = True) -> None:
+                 poll_seconds: float = 1.0, max_attempts: int = 2, start: bool = True, ml_probe_max_rows: int | None = None) -> None:
         self.db = db
         self.storage = storage
         self.max_workers = max(1, max_workers)
         self.stale_seconds = stale_seconds
         self.poll_seconds = poll_seconds
         self.max_attempts = max_attempts
+        self.ml_probe_max_rows = ml_probe_max_rows
         self.worker_id = f"{socket.gethostname()[:30]}-{os.getpid()}-{secrets.token_hex(4)}"
         self.pool = ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="autopsy")
         self._slots = threading.Semaphore(self.max_workers)
@@ -196,6 +197,8 @@ class JobRunner:
             self._stage(analysis_id, "reading file", 0.1)
             raw = self.storage.get(key)
             cfg = AnalysisConfig.model_validate(req.get("config") or {})
+            if self.ml_probe_max_rows and cfg.ml_probe_max_rows > self.ml_probe_max_rows:
+                cfg = cfg.model_copy(update={"ml_probe_max_rows": self.ml_probe_max_rows})
             ing = ingestion.ingest(raw, kind)
             mapping = {**ing.mapping, **(req.get("mapping") or {})}
             bench = None

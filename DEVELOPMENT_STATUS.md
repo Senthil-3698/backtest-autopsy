@@ -86,6 +86,12 @@ _Last updated: 2026-12-21 · Merged to `main`_
   WCAG 2.1 AA scan of 10 pages in light and dark found 0 issues after raising two text colours and
   making scrollable tables keyboard-focusable.
   Verified: CI run 50936709007, 9/9 jobs green, including the single-service image under a 512 MB limit.
+- **Live on Render (2026-12-22)**: https://backtest-autopsy.onrender.com. First live test from the owner's PC:
+  health, meta, calibration, every page, security headers and 14 of 15 browser-journey steps passed. Two
+  defects found and fixed (engine 0.9.1): PDF downloads failed after 30 s (Next.js proxy timeout, now 5 min),
+  and the ML panel sample took about 20 minutes and held the single-job queue (multi-threaded BLAS
+  oversubscribing the small CPU share; BLAS now single-threaded). `ml_probe_max_rows` is configurable but
+  left at 20,000 so hosted and local results match.
 - **Threshold calibration (engine 0.9.0, calibration 1.0)**: `calibration.py` records the basis of every
   severity rule (published, informed by published evidence, or judgement) with 12 cited papers; each
   finding, the PDF and the dashboard show it, `GET /api/v1/calibration` serves it and the Documentation

@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # X-Forwarded-For, so a client cannot spoof it by sending its own header.
     trusted_proxy_hops: int = 0
     max_workers: int = 2
+    # Upper bound on the ML-panel leakage probe's rows (its cost is quadratic). Small hosted CPUs
+    # set this lower so one large panel cannot hold the queue for many minutes; the report
+    # discloses the subset used. None = the engine default (20,000).
+    ml_probe_max_rows: int | None = None
     # Shared job queue: this process claims and runs queued analyses unless worker_enabled is off
     # (then run `python -m backtest_autopsy.worker` separately). A running job whose heartbeat is
     # older than job_stale_seconds is retried once, then failed.

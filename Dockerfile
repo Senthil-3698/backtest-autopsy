@@ -4,6 +4,9 @@ FROM python:3.12-slim AS api
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
     BA_DATA_DIR=/data
 WORKDIR /app
 COPY requirements/runtime.lock ./requirements/runtime.lock

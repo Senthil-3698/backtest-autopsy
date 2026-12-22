@@ -721,10 +721,10 @@ def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fing
         sp = ml_panel.panel_split_decay(df)
         c_codes = np.searchsorted(dates.to_numpy(), pd.DatetimeIndex(complete.index).to_numpy())
         screen = ml_panel.panel_feature_screen(X, y, c_codes, names) if fcols else []
-        mask, kept = ml_panel.probe_sample(complete["symbol"].to_numpy(), cfg.seed)
+        mask, kept = ml_panel.probe_sample(complete["symbol"].to_numpy(), cfg.seed, cfg.ml_probe_max_rows)
         if not mask.all():
             probe_note = (f"The leakage probe used {kept} of {complete['symbol'].nunique()} symbols ({int(mask.sum())} rows, whole histories, seed {cfg.seed}) "
-                          f"to stay within {ml_panel.MAX_PROBE_ROWS:,} rows.")
+                          f"to stay within {cfg.ml_probe_max_rows:,} rows.")
         Xp, yp = X[mask], y[mask]
         _, pc = np.unique(c_codes[mask], return_inverse=True)
 

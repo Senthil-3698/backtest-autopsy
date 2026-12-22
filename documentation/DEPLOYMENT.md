@@ -42,6 +42,15 @@ Default settings in `render.yaml` (change them in the service's Environment tab)
   before it is audited; results already computed are in the database and survive. Set
   `BA_STORAGE_BACKEND=s3` with a bucket to keep uploads across restarts.
 - One analysis runs at a time (`BA_MAX_WORKERS=1`); others wait in the queue.
+- The images set `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and `MKL_NUM_THREADS` to 1. On a
+  host that exposes many cores but grants a small CPU share, multi-threaded BLAS spends several
+  times the CPU for the same work (measured locally: 57 s of CPU with 4 threads vs 13 s with one,
+  for the ML panel sample); results are unchanged.
+- The website's `/api` proxy waits up to 5 minutes (`experimental.proxyTimeout` in
+  `frontend/next.config.ts`; the Next.js default of 30 s made PDF downloads fail on the free CPU).
+- `BA_ML_PROBE_MAX_ROWS` can lower the ML-panel leakage probe's row budget (default 20,000) to
+  save CPU. It is off by default because a smaller probe changes the result: on the ML panel
+  sample, 6,000 rows rated CV leakage High instead of Moderate. The report states the subset used.
 - Share links use Render's `RENDER_EXTERNAL_URL`; set `BA_PUBLIC_BASE_URL` for a custom domain.
 
 CI builds `Dockerfile.web` on every push and runs the full browser journey against it with a

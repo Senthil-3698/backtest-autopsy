@@ -21,7 +21,7 @@ def main() -> None:
     s = get_settings()
     db = Database(s.database_url)
     db.migrate()
-    runner = JobRunner(db, s.max_workers, make_storage(s), stale_seconds=s.job_stale_seconds)
+    runner = JobRunner(db, s.max_workers, make_storage(s), stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows)
     logging.getLogger("backtest_autopsy.worker").info("worker %s started with %d slot(s)", runner.worker_id, runner.max_workers)
     done = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):

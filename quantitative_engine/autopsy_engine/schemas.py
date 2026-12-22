@@ -156,4 +156,5 @@ class AnalysisConfig(BaseModel):
     label_horizon: int = Field(1, ge=1, le=2520, description="ML signals: rows each label spans when no label-end column is mapped")
     cv_folds: int = Field(5, ge=3, le=20, description="ML signals: folds for the cross-validation leakage probe")
     pbo_blocks: int = Field(10, ge=4, le=16)
+    ml_probe_max_rows: int = Field(20_000, ge=1_000, le=100_000, description="ML panels: rows used by the k-NN leakage probe (whole symbols are sampled above this; cost is quadratic)")
     selected_trial: str | None = Field(None, max_length=200, description="Column of the uploaded trial grid that is the strategy being audited")

@@ -4,6 +4,6 @@ Pure-Python analytics for auditing trading-strategy backtests. This package has 
 dependency on any web framework, database or network service.
 """
 
-ENGINE_VERSION = "0.9.0"
+ENGINE_VERSION = "0.9.1"
 
 __all__ = ["ENGINE_VERSION"]

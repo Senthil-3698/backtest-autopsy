@@ -176,15 +176,15 @@ def panel_feature_screen(X: np.ndarray, y: np.ndarray, codes: np.ndarray, names:
     return sorted(out, key=lambda d: -abs(d["rank_corr_with_label"] or 0.0))
 
 
-def probe_sample(symbols: np.ndarray, seed: int) -> tuple[np.ndarray, int]:
-    """Row mask keeping whole symbols (in a seeded random order) up to MAX_PROBE_ROWS rows, so each
+def probe_sample(symbols: np.ndarray, seed: int, max_rows: int = MAX_PROBE_ROWS) -> tuple[np.ndarray, int]:
+    """Row mask keeping whole symbols (in a seeded random order) up to ``max_rows`` rows, so each
     kept symbol's full history, and therefore its label overlap, is preserved."""
     n = symbols.size
-    if n <= MAX_PROBE_ROWS:
+    if n <= max_rows:
         return np.ones(n, dtype=bool), int(pd.unique(symbols).size)
     counts = pd.Series(symbols).value_counts()
     order = np.random.default_rng(seed).permutation(counts.index.to_numpy())
-    kept = order[np.cumsum(counts.loc[order].to_numpy()) <= MAX_PROBE_ROWS]
+    kept = order[np.cumsum(counts.loc[order].to_numpy()) <= max_rows]
     if kept.size == 0:
         kept = order[:1]
     return np.isin(symbols, kept), int(kept.size)

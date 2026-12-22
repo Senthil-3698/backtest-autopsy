@@ -202,3 +202,20 @@ def test_cross_site_writes_are_refused(client):
     r = client.delete("/api/v1/me", headers={"Origin": "https://evil.example"})
     assert r.status_code == 403
     assert client.post("/api/v1/access-key/reveal", headers={"Sec-Fetch-Site": "same-origin"}).json()["key"] == before
+
+
+def test_server_caps_the_ml_probe_rows(tmp_path, monkeypatch, db_url):
+    monkeypatch.setenv("BA_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BA_DATABASE_URL", db_url)
+    monkeypatch.setenv("BA_ML_PROBE_MAX_ROWS", "6000")
+    from backtest_autopsy.config import get_settings
+
+    get_settings.cache_clear()
+    from backtest_autopsy.api import app
+
+    with TestClient(app) as c:
+        a = c.post("/api/v1/samples/ml-factor-panel/run").json()
+        r = _wait(c, a["id"])
+    get_settings.cache_clear()
+    assert r["status"] == "completed"
+    assert r["result"]["meta"]["config"]["ml_probe_max_rows"] == 6000

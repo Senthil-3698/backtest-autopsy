@@ -132,3 +132,13 @@ def test_panel_pipeline_without_predictions_is_honest():
     assert out["ml"]["panel"] and out["ml"]["n_symbols"] == 8 and out["ml"]["n_dates"] == 60
     assert sev["ml_predictive_skill"] == "unable_to_assess" and sev["ml_oos_decay"] == "unable_to_assess"
     assert out["ml"]["label_overlap"]["average_uniqueness"] == 1.0
+
+
+def test_probe_row_cap_is_configurable_and_disclosed():
+    from autopsy_engine.autopsy import run_pipeline
+    from autopsy_engine.synthetic import SAMPLES, sample_csv
+
+    s = SAMPLES["ml-factor-panel"]
+    out = run_pipeline(sample_csv("ml-factor-panel"), s.kind, None, {**s.config, "ml_probe_max_rows": 6000})
+    assert out["meta"]["config"]["ml_probe_max_rows"] == 6000
+    assert "6,000 rows" in json.dumps(out)
