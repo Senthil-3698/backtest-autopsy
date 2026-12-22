@@ -85,6 +85,7 @@ _Last updated: 2026-12-21 · Merged to `main`_
   with PostgreSQL in one click (uploads on, 10 MB, files kept 1 day, results 7 days). Accessibility: axe-core
   WCAG 2.1 AA scan of 10 pages in light and dark found 0 issues after raising two text colours and
   making scrollable tables keyboard-focusable.
+  Verified: CI run 50936709007, 9/9 jobs green, including the single-service image under a 512 MB limit.
 - **Threshold calibration (engine 0.9.0, calibration 1.0)**: `calibration.py` records the basis of every
   severity rule (published, informed by published evidence, or judgement) with 12 cited papers; each
   finding, the PDF and the dashboard show it, `GET /api/v1/calibration` serves it and the Documentation
