@@ -4,7 +4,7 @@
 set -eu
 PORT="${PORT:-10000}"
 
-uvicorn backtest_autopsy.api:app --host 127.0.0.1 --port 8000 --workers 1 &
+uvicorn backtest_autopsy.api:app --host 127.0.0.1 --port 8000 &
 API_PID=$!
 
 # Wait up to 120 s for the API (migrations run at start-up) before opening the public port.

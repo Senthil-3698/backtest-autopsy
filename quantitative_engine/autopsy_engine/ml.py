@@ -23,6 +23,7 @@ from autopsy_engine.robustness import politis_white_block_length, stationary_boo
 MIN_ROWS_SKILL = 30
 MIN_ROWS_CV = 100
 KNN_K = 20  # neighbours in the leakage-probe baseline
+KNN_BLOCK_ELEMENTS = 1_000_000  # distance-matrix elements per query block
 MIRROR_RHO = 0.8  # |same-row rank correlation| at which a feature is treated as mirroring the label
 
 
@@ -163,11 +164,15 @@ def _knn_fit_predict(X: np.ndarray, y: np.ndarray, train: np.ndarray, test: np.n
     kk = min(k, train.size)
     out = np.empty(test.size)
     sq_t = (zt * zt).sum(axis=1)
-    for s0 in range(0, test.size, 512):
-        q = zq[s0:s0 + 512]
+    yt = y[train]
+    # Query rows per block so each distance block holds about KNN_BLOCK_ELEMENTS floats (8 MB):
+    # memory stays flat as the training set grows, which matters on 512 MB hosts.
+    step = max(16, min(512, KNN_BLOCK_ELEMENTS // max(1, train.size)))
+    for s0 in range(0, test.size, step):
+        q = zq[s0:s0 + step]
         d2 = (q * q).sum(axis=1)[:, None] + sq_t[None, :] - 2.0 * q @ zt.T
         nn = np.argpartition(d2, kk - 1, axis=1)[:, :kk]
-        out[s0:s0 + 512] = y[train][nn].mean(axis=1)
+        out[s0:s0 + step] = yt[nn].mean(axis=1)
     return out
 
 

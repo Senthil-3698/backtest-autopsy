@@ -20,7 +20,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
     BA_DATA_DIR=/data \
     NODE_ENV=production \
-    NEXT_TELEMETRY_DISABLED=1
+    NEXT_TELEMETRY_DISABLED=1 \
+    MALLOC_ARENA_MAX=2
 WORKDIR /app
 COPY --from=node-bin /usr/local/bin/node /usr/local/bin/node
 COPY requirements/runtime.lock ./requirements/runtime.lock
