@@ -1,12 +1,13 @@
 "use client";
 
 import { Download, Link2, LoaderCircle } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuditView, TABS, type TabId } from "@/components/AuditView";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, Card, ErrorBox, Progress } from "@/components/ui";
-import { api, type AnalysisDetail } from "@/lib/api";
+import { api, ApiError, type AnalysisDetail } from "@/lib/api";
 import { WORKFLOW_LABEL, dateTime } from "@/lib/format";
 
 function AuditPage() {
@@ -23,14 +24,25 @@ function AuditPage() {
   useEffect(() => {
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
+    let polls = 0;
+    let failures = 0;
+    // Poll quickly at first, then back off to every 5 s so many waiting visitors do not flood a
+    // small server. A few transient failures (a restart, a proxy timeout) are retried before an
+    // error is shown; a 4xx such as "not found" is shown at once.
     const poll = async () => {
       try {
         const d = await api.analysis(id);
         if (stop) return;
+        failures = 0;
         setA(d);
-        if (d.status === "queued" || d.status === "running") timer = setTimeout(poll, 1000);
+        polls += 1;
+        if (d.status === "queued" || d.status === "running") timer = setTimeout(poll, Math.min(5000, 1000 + 250 * polls));
       } catch (e) {
-        if (!stop) setErr((e as Error).message);
+        if (stop) return;
+        const status = e instanceof ApiError ? e.status : 0;
+        failures += 1;
+        if ((status === 0 || status >= 500) && failures <= 5) timer = setTimeout(poll, 3000 * failures);
+        else setErr((e as Error).message);
       }
     };
     poll();
@@ -56,7 +68,17 @@ function AuditPage() {
     setShare(null);
   };
 
-  if (err) return <ErrorBox>{err}</ErrorBox>;
+  if (err)
+    return (
+      <div>
+        <PageHeader title="Audit unavailable" subtitle="This audit could not be opened. It may have been deleted, it may have expired, or it belongs to another browser." />
+        <ErrorBox>{err}</ErrorBox>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Link href="/audits" className="inline-flex h-9 items-center rounded-lg border border-line-strong bg-panel px-4 text-[13.5px] font-medium hover:bg-panel2">All audits</Link>
+          <Link href="/autopsy/new" className="inline-flex h-9 items-center rounded-lg border border-line-strong bg-panel px-4 text-[13.5px] font-medium hover:bg-panel2">New audit</Link>
+        </div>
+      </div>
+    );
   if (!a) return <div className="flex items-center gap-2 text-[13.5px] text-muted"><LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} aria-hidden />Loading audit…</div>;
   const done = a.status === "completed" && a.result;
   return (

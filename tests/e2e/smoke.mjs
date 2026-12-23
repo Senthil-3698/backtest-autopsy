@@ -105,6 +105,37 @@ await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ time
 await page.getByRole("tab", { name: "Data & Reproducibility" }).click();
 await page.getByText("Imported from TradingView Strategy Tester (List of trades)").waitFor();
 
+step("platform import: MetaTrader 5 HTML report (UTF-16, as the terminal saves it)");
+{
+  // Synthetic Deals table: 3 round trips on one symbol. Checks the wizard accepts .htm files.
+  const cells = (xs) => `<tr>${xs.map((x) => `<td>${x}</td>`).join("")}</tr>`;
+  const rows = [cells(["Time", "Deal", "Symbol", "Type", "Direction", "Volume", "Price", "Order", "Commission", "Swap", "Profit", "Balance", "Comment"]),
+    cells(["2024.01.02 00:00:00", 1, "", "balance", "", "", "", "", 0, 0, 10000, 10000, ""])];
+  let deal = 2, bal = 10000;
+  for (let d = 0; d < 3; d++) {
+    const pnl = d === 1 ? -200 : 300; bal += pnl - 14;
+    rows.push(cells([`2024.01.${String(3 + 2 * d).padStart(2, "0")} 10:00:00`, deal, "EURUSD", "buy", "in", "1.00", "1.10000", deal++, "-7.00", 0, 0, bal + pnl - 7, ""]));
+    rows.push(cells([`2024.01.${String(4 + 2 * d).padStart(2, "0")} 10:00:00`, deal, "EURUSD", "sell", "out", "1.00", (1.1 + pnl / 100000).toFixed(5), deal++, "-7.00", 0, pnl, bal, ""]));
+  }
+  const html = `<html><body><table><tr><th colspan=13><b>Deals</b></th></tr>${rows.join("")}</table></body></html>`;
+  const mt5File = "/tmp/e2e_synthetic_ReportTester.htm";
+  fs.writeFileSync(mt5File, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(html, "utf16le")]));
+  await page.goto(`${BASE}/autopsy/new`);
+  await page.locator('input[type="file"]').first().setInputFiles(mt5File);
+  await page.getByText("Recognised: MetaTrader 5 Strategy Tester (Deals)").waitFor();
+}
+
+step("a file just over the upload limit is refused at once, not after a proxy timeout");
+{
+  const m = await (await page.request.get(`${BASE}/api/v1/meta`)).json();
+  const big = Buffer.alloc(Math.ceil((m.max_upload_mb + 1) * 1048576), "1,2\n");
+  const t0 = Date.now();
+  const r = await page.request.post(`${BASE}/api/v1/datasets`, { headers: { origin: BASE }, multipart: { kind: "returns", file: { name: "too_big.csv", mimeType: "text/csv", buffer: big } }, timeout: 60_000 });
+  const secs = (Date.now() - t0) / 1000;
+  if (r.status() !== 413) errors.push(`oversized upload: expected 413, got ${r.status()}`);
+  if (secs > 20) errors.push(`oversized upload took ${secs.toFixed(1)} s to be refused`);
+}
+
 step("returns audit with an uploaded variant grid");
 {
   // deterministic synthetic grid: 8 parameterised variants (4 lookbacks x 2 thresholds) of noise with a small drift (labelled synthetic in the file name)

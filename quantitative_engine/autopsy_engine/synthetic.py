@@ -6,6 +6,7 @@ performance. File names and descriptions carry the word "synthetic".
 
 from __future__ import annotations
 
+import functools
 import io
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -349,13 +350,16 @@ SAMPLES: dict[str, Sample] = {
 }
 
 
+@functools.lru_cache(maxsize=None)
 def sample_csv(sample_id: str) -> bytes:
+    """The sample's CSV bytes. Generation is deterministic, so the bytes are built once per process."""
     s = SAMPLES[sample_id]
     buf = io.StringIO()
     s.build().to_csv(buf, index=False)
     return buf.getvalue().encode()
 
 
+@functools.lru_cache(maxsize=None)
 def sample_membership_csv(sample_id: str) -> bytes | None:
     s = SAMPLES[sample_id]
     if s.membership is None:

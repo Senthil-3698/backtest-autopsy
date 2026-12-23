@@ -40,6 +40,8 @@ services:
         value: "1"
       - key: BA_MAX_JOBS_PER_OWNER
         value: "2"
+      - key: BA_MAX_QUEUED_JOBS        # with one worker, about 10 minutes of waiting at most; beyond it visitors get "busy, try again"
+        value: "20"
 
 databases:
   - name: backtest-autopsy-db

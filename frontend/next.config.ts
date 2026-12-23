@@ -9,12 +9,31 @@ if (process.env.VERCEL && !process.env.BACKEND_URL) {
   throw new Error("Set BACKEND_URL (e.g. https://<your-api>.onrender.com) in the Vercel project before building.");
 }
 
+// Content Security Policy for the website. Next.js inlines its bootstrap scripts and the theme
+// script, so scripts need 'unsafe-inline'; everything else is limited to this origin. Development
+// is left out because the dev server's hot reload needs eval.
+const csp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   // The /api rewrite proxy gives up after 30 s by default. PDF reports and large uploads can take
   // longer on small hosted CPUs; allow up to 5 minutes before returning an error.
-  experimental: { proxyTimeout: 300_000 },
+  // The proxy also truncates request bodies above 10 MB by default, which made a file just over
+  // the upload limit hang until the timeout. Let bodies through so the API answers 413 at once
+  // (the API caps uploads itself; this only has to exceed BA_MAX_UPLOAD_MB plus form overhead).
+  experimental: { proxyTimeout: 300_000, proxyClientMaxBodySize: "64mb" },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${backend}/api/:path*` },
@@ -32,6 +51,7 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
           // Ignored by browsers over plain HTTP (local use); enforces HTTPS once served over TLS.
           { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          ...(process.env.NODE_ENV === "production" ? [{ key: "Content-Security-Policy", value: csp }] : []),
         ],
       },
     ];

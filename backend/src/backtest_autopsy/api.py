@@ -13,6 +13,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from functools import lru_cache
 from typing import Any, Literal
 
 import numpy as np
@@ -36,7 +37,7 @@ from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ShareLink
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
 from backtest_autopsy.compare import compare as build_comparison
-from backtest_autopsy.storage import Storage, StorageError, make_storage
+from backtest_autopsy.storage import Storage, StorageError, delete_raw, make_storage, read_raw, shared_sample_key
 from backtest_autopsy.security import SECURITY_HEADERS, DatabaseRateLimiter, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, owner_token, safe_display_name, same_origin_request
 
 logging.basicConfig(level=logging.INFO, format='{"t":"%(asctime)s","lvl":"%(levelname)s","log":"%(name)s","msg":"%(message)s"}')
@@ -51,6 +52,7 @@ class State:
     jobs: JobRunner
     limiter: RateLimiter | DatabaseRateLimiter
     storage: Storage
+    stored_samples: set[str]  # shared sample files written to this storage by this process
 
 
 state = State()
@@ -72,16 +74,20 @@ async def lifespan(_: FastAPI):
     state.db = Database(s.database_url)
     state.db.migrate()
     state.storage = make_storage(s)
+    state.stored_samples = set()
     # Jobs interrupted by a restart are not failed here: other instances may be running them.
     # The queue's heartbeat reaper retries them once, then fails them (see jobs.JobRunner).
-    state.jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, start=s.worker_enabled)
+    jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, start=s.worker_enabled)
+    state.jobs = jobs
     state.limiter = DatabaseRateLimiter(s.rate_limit_per_minute, state.db) if s.rate_limit_backend == "database" else RateLimiter(s.rate_limit_per_minute)
     purge_expired(state.db, s.result_retention_days, state.storage)
     stop = threading.Event()
     threading.Thread(target=_purge_loop, args=(stop,), daemon=True).start()
     yield
     stop.set()
-    state.jobs.stop()
+    # Stop the runner this start-up created, not whatever state.jobs points at now: a second
+    # lifespan in the same process (tests open two clients) would otherwise leave this one polling.
+    jobs.stop()
 
 
 app = FastAPI(
@@ -99,8 +105,20 @@ app.add_middleware(
 )
 
 
+UPLOAD_PATHS = ("/api/v1/datasets", "/api/v1/trial-grids", "/api/v1/membership-files")
+
+
 @app.middleware("http")
 async def security_mw(request: Request, call_next):
+    if request.method == "POST" and request.url.path in UPLOAD_PATHS:
+        # Refuse an oversized body before it is received and spooled; the file-size check after
+        # reading still applies to bodies sent without a length.
+        try:
+            length = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            length = 0
+        if length > state.settings.max_upload_mb * 1024 * 1024 + 1024 * 1024:
+            return JSONResponse({"detail": f"File exceeds the {state.settings.max_upload_mb:g} MB limit."}, status_code=413)
     if request.method in ("POST", "DELETE") and request.url.path.startswith("/api/"):
         if not same_origin_request(request.headers.get("sec-fetch-site"), request.headers.get("origin"), _allowed_origins()):
             return JSONResponse({"detail": "Cross-site requests are not accepted."}, status_code=403)
@@ -144,7 +162,11 @@ def ready() -> dict[str, str]:
 
 
 @app.get("/api/v1/meta")
-def meta() -> dict[str, Any]:
+def meta(request: Request, response: Response) -> dict[str, Any]:
+    # Every page reads meta first, so the browser holds its owner cookie before its first POST.
+    # Without it that POST is rate limited by address, and behind the website's proxy every new
+    # visitor shares one address.
+    owner_token(request, response, state.settings.cookie_secure)
     s = state.settings
     return {
         "engine_version": ENGINE_VERSION, "calibration_version": calibration.CALIBRATION_VERSION, "api_version": __version__, "max_upload_mb": s.max_upload_mb, "max_rows": s.max_rows,
@@ -169,8 +191,9 @@ def strategies() -> list[dict[str, Any]]:
 
 
 @app.get("/api/v1/calibration")
-def calibration_registry() -> dict[str, Any]:
+def calibration_registry(response: Response) -> dict[str, Any]:
     """Basis of every severity threshold, cited references and reproduced published examples."""
+    response.headers["Cache-Control"] = "public, max-age=3600"
     return calibration.registry()
 
 
@@ -228,6 +251,8 @@ def _store(owner_h: str, name: str, raw: bytes, kind: str | None, synthetic: boo
         raise HTTPException(422, str(e)) from e
     if len(ing.frame) > state.settings.max_rows:
         raise HTTPException(413, f"File has {len(ing.frame):,} rows; the limit is {state.settings.max_rows:,}.")
+    if len(ing.frame) == 0:
+        raise HTTPException(422, "The file has a header row but no data rows.")
     ds_id = new_id()
     key = f"{ds_id}.csv"
     state.storage.put(key, raw)
@@ -246,15 +271,16 @@ async def upload_dataset(file: UploadFile = File(...), kind: Literal["trades", "
     max_bytes = int(state.settings.max_upload_mb * 1024 * 1024)
     raw = await file.read(max_bytes + 1)
     check_upload(file.filename, file.content_type, raw, max_bytes)
-    ds, ing = _store(owner_h, safe_display_name(file.filename), raw, kind)
-    return {"dataset": _dataset_out(ds), "preview": _preview(ing)}
+    # Parsing is CPU-bound; run it on a worker thread so other requests are served meanwhile.
+    ds, ing = await run_in_threadpool(_store, owner_h, safe_display_name(file.filename), raw, kind)
+    return {"dataset": _dataset_out(ds), "preview": await run_in_threadpool(_preview, ing)}
 
 
 def _read(ds: Dataset) -> bytes:
     try:
-        return state.storage.get(ds.storage_path)  # type: ignore[arg-type]
+        return read_raw(state.storage, ds.storage_path)  # type: ignore[arg-type]
     except StorageError as e:
-        raise HTTPException(410, "The raw file is no longer available.") from e
+        raise HTTPException(410, "The raw file is no longer stored on the server (it may have expired, or been cleared when the service restarted). Please upload it again.") from e
 
 
 def _get_dataset(s, ds_id: str, owner_h: str) -> Dataset:  # noqa: ANN001
@@ -278,7 +304,7 @@ async def upload_trial_grid(file: UploadFile = File(...), owner_h: str = Depends
     raw = await file.read(max_bytes + 1)
     check_upload(file.filename, file.content_type, raw, max_bytes)
     try:
-        tm = trials.parse_trial_matrix(raw)
+        tm = await run_in_threadpool(trials.parse_trial_matrix, raw)
     except (validation.ValidationError, ingestion.IngestionError) as e:
         raise HTTPException(422, str(e)) from e
     ds_id = new_id()
@@ -302,7 +328,7 @@ async def upload_membership(file: UploadFile = File(...), owner_h: str = Depends
     raw = await file.read(max_bytes + 1)
     check_upload(file.filename, file.content_type, raw, max_bytes)
     try:
-        mem = membership.parse_membership(raw)
+        mem = await run_in_threadpool(membership.parse_membership, raw)
     except membership.MembershipError as e:
         raise HTTPException(422, str(e)) from e
     ds_id = new_id()
@@ -364,7 +390,7 @@ def delete_dataset(ds_id: str, owner_h: str = Depends(owner)) -> Response:
     with state.db.Session() as s:
         ds = _get_dataset(s, ds_id, owner_h)
         if ds.storage_path:
-            state.storage.delete(ds.storage_path)
+            delete_raw(state.storage, ds.storage_path)
         s.delete(ds)  # cascades to analyses and share links
         s.add(AuditLog(owner_hash=owner_h, action="dataset_deleted", object_id=ds_id))
         s.commit()
@@ -414,7 +440,11 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False, extra: 
         if body.benchmark_dataset_id:
             if body.kind == "signals":
                 raise HTTPException(422, "A benchmark applies to performance audits, not to ML-signal audits.")
-            _get_dataset(s, body.benchmark_dataset_id, owner_h)
+            bds = _get_dataset(s, body.benchmark_dataset_id, owner_h)
+            if bds.kind in ("trials", "membership"):
+                raise HTTPException(422, "benchmark_dataset_id must refer to an uploaded return series.")
+            if not bds.storage_path:
+                raise HTTPException(410, "The benchmark file has been deleted under the retention policy.")
         if body.trial_dataset_id:
             if body.kind == "ohlcv":
                 raise HTTPException(422, "OHLCV audits build their own variant grid; a trial grid applies to trade and return audits.")
@@ -428,6 +458,9 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False, extra: 
         active = s.scalar(select(func.count()).select_from(Analysis).where(Analysis.owner_hash == owner_h, Analysis.status.in_(["queued", "running"])))
         if active and active >= state.settings.max_jobs_per_owner:
             raise HTTPException(429, "You already have analyses running. Wait for them to finish.")
+        queued = s.scalar(select(func.count()).select_from(Analysis).where(Analysis.status == "queued")) or 0
+        if queued >= state.settings.max_queued_jobs:
+            raise HTTPException(503, "The server is busy with other audits. Please try again in a few minutes.", headers={"Retry-After": "120"})
         req = body.model_dump(mode="json") | {"dataset_name": ds.display_name, "synthetic": synthetic or ds.synthetic} | (extra or {})
         a = Analysis(owner_hash=owner_h, dataset_id=ds.id, benchmark_dataset_id=body.benchmark_dataset_id, name=body.name, workflow=WORKFLOW[body.kind], request_json=req)
         s.add(a)
@@ -575,14 +608,62 @@ def sample_membership_file(sid: str) -> Response:
     raw = sample_membership_csv(sid) if sid in SAMPLES else None
     if raw is None:
         raise HTTPException(404, "This sample has no membership file.")
-    return Response(raw, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{SAMPLES[sid].filename.replace(".csv", "_membership.csv")}"'})
+    return Response(raw, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{SAMPLES[sid].filename.replace(".csv", "_membership.csv")}"', "Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/v1/samples/{sid}/csv")
 def sample_file(sid: str) -> Response:
     if sid not in SAMPLES:
         raise HTTPException(404, "Unknown sample.")
-    return Response(sample_csv(sid), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{SAMPLES[sid].filename}"'})
+    return Response(sample_csv(sid), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{SAMPLES[sid].filename}"', "Cache-Control": "public, max-age=86400"})
+
+
+@lru_cache(maxsize=None)
+def _sample_profile(sid: str) -> tuple[str, int, int, str]:
+    """Kind, rows, columns and SHA-256 of a sample file: fixed for a given engine, so parsed once."""
+    raw = sample_csv(sid)
+    ing = ingestion.ingest(raw, SAMPLES[sid].kind)
+    return ing.kind, int(len(ing.frame)), int(ing.frame.shape[1]), sha256_bytes(raw)
+
+
+_stored_lock = threading.Lock()
+
+
+def _ensure_shared(key: str, raw: bytes) -> None:
+    """Write a shared sample file once per storage backend and process (a restart re-writes it,
+    which is harmless: the bytes are identical)."""
+    with _stored_lock:
+        if key in state.stored_samples:
+            return
+    state.storage.put(key, raw)
+    with _stored_lock:
+        state.stored_samples.add(key)
+
+
+def _sample_dataset(owner_h: str, sid: str) -> tuple[Dataset, str | None]:
+    """A dataset row (and membership row) for this visitor that points at the shared sample file."""
+    smp = SAMPLES[sid]
+    raw = sample_csv(sid)
+    kind, n_rows, n_cols, sha = _sample_profile(sid)
+    key = shared_sample_key(sid, sha)
+    _ensure_shared(key, raw)
+    exp = utcnow() + timedelta(days=state.settings.retention_days)
+    ds = Dataset(id=new_id(), owner_hash=owner_h, display_name=smp.filename, kind=kind, sha256=sha, size_bytes=len(raw), n_rows=n_rows,
+                 n_columns=n_cols, storage_path=key, synthetic=True, expires_at=exp)
+    rows: list[Any] = [ds, AuditLog(owner_hash=owner_h, action="dataset_uploaded", object_id=ds.id, detail=f"sample {sid}")]
+    mem_id = None
+    mraw = sample_membership_csv(sid)
+    if mraw is not None:
+        msha = sha256_bytes(mraw)
+        mkey = shared_sample_key(sid, msha, "-membership")
+        _ensure_shared(mkey, mraw)
+        mem_id = new_id()
+        rows.append(Dataset(id=mem_id, owner_hash=owner_h, display_name=smp.filename.replace(".csv", "_membership.csv"), kind="membership", sha256=msha,
+                            size_bytes=len(mraw), n_rows=mraw.count(b"\n") - 1, n_columns=3, storage_path=mkey, synthetic=True, expires_at=exp))
+    with state.db.Session() as s:
+        s.add_all(rows)
+        s.commit()
+    return ds, mem_id
 
 
 @app.post("/api/v1/samples/{sid}/run", status_code=202)
@@ -590,18 +671,7 @@ def run_sample(sid: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
     if sid not in SAMPLES:
         raise HTTPException(404, "Unknown sample.")
     smp = SAMPLES[sid]
-    ds, _ = _store(owner_h, smp.filename, sample_csv(sid), smp.kind, synthetic=True)
-    mem_id = None
-    mraw = sample_membership_csv(sid)
-    if mraw is not None:
-        mem_id = new_id()
-        key = f"{mem_id}.csv"
-        state.storage.put(key, mraw)
-        mds = Dataset(id=mem_id, owner_hash=owner_h, display_name=smp.filename.replace(".csv", "_membership.csv"), kind="membership", sha256=sha256_bytes(mraw), size_bytes=len(mraw),
-                      n_rows=mraw.count(b"\n") - 1, n_columns=3, storage_path=key, synthetic=True, expires_at=utcnow() + timedelta(days=state.settings.retention_days))
-        with state.db.Session() as s:
-            s.add(mds)
-            s.commit()
+    ds, mem_id = _sample_dataset(owner_h, sid)
     body = AnalysisRequest(dataset_id=ds.id, kind=smp.kind, name=smp.title, config=AnalysisConfig.model_validate(smp.config), membership_dataset_id=mem_id)  # type: ignore[arg-type]
     reused = _reuse_sample_result(owner_h, sid, ds, body)
     if reused is not None:
@@ -626,12 +696,14 @@ def _reuse_sample_result(owner_h: str, sid: str, ds: Dataset, body: AnalysisRequ
         cfg = cfg.model_copy(update={"ml_probe_max_rows": cap})
     h = config_hash(cfg.model_dump(mode="json"))
     with state.db.Session() as s:
-        q = (select(Analysis).join(Dataset, Analysis.dataset_id == Dataset.id)
+        # Candidates are read without their results (hundreds of KB each); only the chosen one is loaded.
+        q = (select(Analysis.id, Analysis.request_json).join(Dataset, Analysis.dataset_id == Dataset.id)
              .where(Analysis.status == "completed", Analysis.config_hash == h, Analysis.engine_version == ENGINE_VERSION,
-                    Dataset.sha256 == ds.sha256, Dataset.synthetic.is_(True))
+                    Analysis.result_text.is_not(None), Dataset.sha256 == ds.sha256, Dataset.synthetic.is_(True))
              .order_by(Analysis.finished_at.desc()).limit(20))
-        src = next((a for a in s.scalars(q) if (a.request_json or {}).get("sample_id") == sid and a.result_text), None)
-        if src is None:
+        src_id = next((i for i, rj in s.execute(q) if (rj or {}).get("sample_id") == sid), None)
+        src = s.get(Analysis, src_id) if src_id else None
+        if src is None or not src.result_text:
             return None
         out = json.loads(src.result_text or "{}")
         a = Analysis(owner_hash=owner_h, dataset_id=ds.id, name=body.name, workflow=WORKFLOW[body.kind],
@@ -741,7 +813,7 @@ def delete_everything(owner_h: str = Depends(owner)) -> Response:
     with state.db.Session() as s:
         for ds in s.scalars(select(Dataset).where(Dataset.owner_hash == owner_h)):
             if ds.storage_path:
-                state.storage.delete(ds.storage_path)
+                delete_raw(state.storage, ds.storage_path)
             s.delete(ds)
         for a in s.scalars(select(Analysis).where(Analysis.owner_hash == owner_h)):
             s.delete(a)

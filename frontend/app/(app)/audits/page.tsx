@@ -19,7 +19,7 @@ export default function Audits() {
   }, [load]);
   useEffect(() => {
     if (!list?.some((a) => a.status === "queued" || a.status === "running")) return;
-    const t = setTimeout(load, 1500);
+    const t = setTimeout(load, 3000);
     return () => clearTimeout(t);
   }, [list, load]);
   const del = async (id: string) => {

@@ -31,8 +31,9 @@ class Settings(BaseSettings):
     max_workers: int = 2
     # Upper bound on the ML-panel leakage probe's rows (its cost is quadratic). Small hosted CPUs
     # set this lower so one large panel cannot hold the queue for many minutes; the report
-    # discloses the subset used. None = the engine default (20,000).
-    ml_probe_max_rows: int | None = None
+    # discloses the subset used. Defaults to the engine default (20,000), so a request cannot ask
+    # for the 100,000-row maximum (25 times the work) on a shared server; None removes the cap.
+    ml_probe_max_rows: int | None = 20_000
     # Sample audits are deterministic; reuse a finished identical run (same file, config hash and
     # engine version) instead of recomputing it for every visitor.
     reuse_sample_results: bool = True
@@ -44,6 +45,9 @@ class Settings(BaseSettings):
     # "memory" (one instance) or "database" (shared by every instance behind a load balancer).
     rate_limit_backend: str = "memory"
     max_jobs_per_owner: int = 3  # concurrent queued/running analyses
+    # Queue length across all visitors. Beyond it new audits get 503 + Retry-After instead of
+    # waiting for an hour behind others; reused sample results do not queue and still work.
+    max_queued_jobs: int = 50
     cookie_secure: bool = False  # set True in production behind HTTPS
     # Base URL of the website, used in share links. Render provides RENDER_EXTERNAL_URL, which is
     # used when this is not set explicitly.

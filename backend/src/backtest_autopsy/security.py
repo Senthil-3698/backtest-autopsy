@@ -76,14 +76,26 @@ def check_upload(filename: str | None, content_type: str | None, data: bytes, ma
 class RateLimiter:
     """Sliding-window limiter per key (in-process; use a shared store when running multiple replicas)."""
 
+    PRUNE_EVERY = 1000  # checks between sweeps of idle keys
+
     def __init__(self, per_minute: int) -> None:
         self.per_minute = per_minute
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.lock = threading.Lock()
+        self._calls = 0
+
+    def _prune(self, now: float) -> None:
+        """Drop keys with no hit in the last minute, so a stream of new cookies or addresses
+        cannot grow the table without bound."""
+        for k in [k for k, q in self.hits.items() if not q or now - q[-1] > 60]:
+            del self.hits[k]
 
     def check(self, key: str) -> None:
         now = time.monotonic()
         with self.lock:
+            self._calls += 1
+            if self._calls % self.PRUNE_EVERY == 0:
+                self._prune(now)
             q = self.hits[key]
             while q and now - q[0] > 60:
                 q.popleft()

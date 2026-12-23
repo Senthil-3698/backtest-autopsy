@@ -133,14 +133,19 @@ export default function NewAutopsy() {
 
   const step = !preview ? 1 : !report ? 2 : 3;
 
+  // The server rejects oversized files too; checking here answers at once instead of after the upload.
+  const sizeError = (f: File): string | null =>
+    limits && f.size > limits.mb * 1024 * 1024 ? `File is ${(f.size / 1048576).toFixed(1)} MB; the limit is ${limits.mb} MB.` : null;
+
   const upload = async (f: File) => {
     setErr(null);
-    if (limits && f.size > limits.mb * 1024 * 1024) {
-      setErr(`File is ${(f.size / 1048576).toFixed(1)} MB; the limit is ${limits.mb} MB.`);
+    const tooBig = sizeError(f);
+    if (tooBig) {
+      setErr(tooBig);
       return;
     }
-    if (!/\.(csv|tsv|txt)$/i.test(f.name)) {
-      setErr("Please upload a .csv, .tsv or .txt file.");
+    if (!/\.(csv|tsv|txt|htm|html)$/i.test(f.name)) {
+      setErr("Please upload a .csv, .tsv or .txt file, or a MetaTrader 5 .htm report.");
       return;
     }
     setFile(f);
@@ -150,7 +155,7 @@ export default function NewAutopsy() {
       setDs(r.dataset);
       setPreview(r.preview);
       setMapping(r.preview.mapping);
-      setName(f.name.replace(/\.(csv|tsv|txt)$/i, ""));
+      setName(f.name.replace(/\.(csv|tsv|txt|htm|html)$/i, ""));
       setReport(null);
     } catch (e) {
       setErr((e as Error).message);
@@ -237,6 +242,8 @@ export default function NewAutopsy() {
     setSelectedTrial("");
     setGridErr(null);
     if (!f) return;
+    const tooBig = sizeError(f);
+    if (tooBig) { setGridErr(tooBig); return; }
     setGridBusy(true);
     try {
       setGridUp(await api.uploadTrialGrid(f));
@@ -251,6 +258,8 @@ export default function NewAutopsy() {
     setMemUp(null);
     setMemErr(null);
     if (!f) return;
+    const tooBig = sizeError(f);
+    if (tooBig) { setMemErr(tooBig); return; }
     setMemBusy(true);
     try {
       setMemUp(await api.uploadMembership(f));
@@ -269,6 +278,8 @@ export default function NewAutopsy() {
     try {
       let benchId: string | null = null;
       if (benchFile && !isMl) {
+        const tooBig = sizeError(benchFile);
+        if (tooBig) throw new Error(`Benchmark file: ${tooBig}`);
         const b = await api.upload(benchFile, "returns");
         benchId = b.dataset.id;
       }
@@ -303,7 +314,7 @@ export default function NewAutopsy() {
       <PageHeader title="New Autopsy" subtitle="Upload data, confirm the column mapping, review data quality, configure assumptions, run." />
       <div className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-panel px-4 py-3.5 text-[13px] leading-relaxed text-muted">
         <Lock className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} aria-hidden />
-        <span><span className="font-medium text-ink">Privacy.</span> Your file is transmitted to the Backtest Autopsy server for analysis. It is visible only to this browser, never shared with third parties or AI services, and its raw contents are deleted after {limits?.days ?? 30} days or when you delete it in Settings.</span>
+        <span><span className="font-medium text-ink">Privacy.</span> Your file is transmitted to the Backtest Autopsy server for analysis. It is visible only to this browser, never shared with third parties or AI services, and its raw contents are deleted {limits ? `after ${limits.days} ${limits.days === 1 ? "day" : "days"}` : "automatically after a retention period"} or when you delete it in Settings.</span>
       </div>
       {err && <div className="mb-4"><ErrorBox>{err}</ErrorBox></div>}
       <div className="space-y-4">
@@ -335,7 +346,7 @@ export default function NewAutopsy() {
                 <div className="mt-1 text-[13px] text-muted">or</div>
                 <Button variant="ghost" className="mt-3" onClick={() => inputRef.current?.click()} disabled={busy}>Choose file</Button>
                 <input ref={inputRef} type="file" accept=".csv,.tsv,.txt,.htm,.html,text/csv,text/plain,text/html" className="sr-only" aria-label="Upload file" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
-                <div className="mt-4 text-[12.5px] text-subtle">CSV, TSV or TXT · up to {limits?.mb ?? 50} MB and {int(limits?.rows ?? 2000000)} rows · any common delimiter</div>
+                <div className="mt-4 text-[12.5px] text-subtle">CSV, TSV, TXT or MetaTrader 5 report{limits ? ` · up to ${limits.mb} MB and ${int(limits.rows)} rows` : ""} · any common delimiter</div>
                 <div className="mt-1.5 text-[12.5px] text-subtle">Trade exports from TradingView (List of trades), QuantConnect (Download Trades) and MetaTrader 5 (Strategy Tester report, .htm) are read automatically.</div>
               </div>
             </>

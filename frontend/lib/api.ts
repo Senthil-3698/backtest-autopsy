@@ -380,7 +380,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof j.detail === "string") msg = j.detail;
       else if (Array.isArray(j.detail)) msg = j.detail.map((d: { loc?: string[]; msg: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg}`).join("; ");
     } catch {
-      /* non-JSON error body */
+      // Non-JSON error body: usually the host's proxy page while the server wakes up or restarts.
+      if (res.status === 502 || res.status === 503 || res.status === 504) msg = "The server is starting up or busy. Please try again in a minute.";
     }
     throw new ApiError(res.status, msg);
   }

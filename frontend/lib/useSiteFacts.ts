@@ -31,3 +31,10 @@ export function useSiteFacts(): SiteFacts & { loading: boolean } {
   }, []);
   return { meta: facts?.meta ?? null, calibration: facts?.calibration ?? null, error: facts?.error ?? false, loading: facts === null };
 }
+
+/** Starts the shared meta request without rendering anything. The app shell calls this on every
+ * page so the browser receives its owner cookie before its first POST: without the cookie, that
+ * POST is rate limited by address, and behind the hosting proxy many visitors share an address. */
+export function prefetchSiteFacts(): void {
+  void load();
+}

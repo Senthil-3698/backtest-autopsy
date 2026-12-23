@@ -19,7 +19,7 @@ const ICON: Record<Kind, LucideIcon> = { trades: FileSpreadsheet, ohlcv: Candles
 export function AuditLauncher() {
   const [kind, setKind] = useState<Kind>("trades");
   const [format, setFormat] = useState("generic");
-  const { meta } = useSiteFacts();
+  const { meta, loading } = useSiteFacts();
   const { run, busy, error } = useSampleRun();
   const wf = WORKFLOWS.find((w) => w.kind === kind) ?? WORKFLOWS[0];
   const fmt = wf.formats.includes(format) ? format : "generic";
@@ -69,8 +69,10 @@ export function AuditLauncher() {
                 <li className="inline-flex items-center gap-1.5"><Database className="size-3.5 text-subtle" strokeWidth={1.75} aria-hidden /><span className="num">{meta.max_upload_mb} MB and {int(meta.max_rows)} rows per file</span></li>
                 <li className="inline-flex items-center gap-1.5"><Timer className="size-3.5 text-subtle" strokeWidth={1.75} aria-hidden /><span className="num">Files kept {meta.retention_days} days, results {meta.result_retention_days} days</span></li>
               </>
-            ) : (
+            ) : loading ? (
               <li className="text-subtle">Loading the server&apos;s upload limits…</li>
+            ) : (
+              <li className="text-subtle">The upload limits could not be loaded; the upload page shows them.</li>
             )}
           </ul>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

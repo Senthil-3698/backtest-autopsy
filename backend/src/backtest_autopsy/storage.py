@@ -88,6 +88,54 @@ class S3Storage:
         self.client.delete_object(Bucket=self.bucket, Key=self._key(key))
 
 
+SHARED_SAMPLE_PREFIX = "sample-"
+
+
+def shared_sample_key(sample_id: str, sha256: str, suffix: str = "") -> str:
+    """One stored copy of a synthetic sample file, shared by every visitor's dataset row. Sample
+    files are public and deterministic, so they need not be copied per visitor."""
+    return f"{SHARED_SAMPLE_PREFIX}{sample_id}{suffix}-{sha256[:16]}.csv"
+
+
+def regenerate_shared_sample(key: str) -> bytes | None:
+    """The bytes behind a shared sample key, rebuilt from the engine's deterministic generator.
+
+    Sample files are synthetic and reproducible, so if the disk that held one was cleared (for
+    example a free host restarting) it is rebuilt rather than failing the audit. The SHA-256 in
+    the key must still match, so a key from an older engine version is never silently replaced
+    by different data. Returns None for keys that are not shared samples or no longer match."""
+    if not key.startswith(SHARED_SAMPLE_PREFIX):
+        return None
+    import hashlib
+
+    from autopsy_engine.synthetic import SAMPLES, sample_csv, sample_membership_csv
+
+    for sid in SAMPLES:
+        for suffix, make in (("", sample_csv), ("-membership", sample_membership_csv)):
+            raw = make(sid)
+            if raw is not None and key == shared_sample_key(sid, hashlib.sha256(raw).hexdigest(), suffix):
+                return raw
+    return None
+
+
+def read_raw(storage: Storage, key: str) -> bytes:
+    """Read a stored file, rebuilding a shared sample file if it has gone missing."""
+    try:
+        return storage.get(key)
+    except StorageError:
+        raw = regenerate_shared_sample(key)
+        if raw is None:
+            raise
+        storage.put(key, raw)
+        return raw
+
+
+def delete_raw(storage: Storage, key: str) -> None:
+    """Delete a dataset's raw file, unless it is a shared sample file other datasets point to."""
+    if not key.startswith(SHARED_SAMPLE_PREFIX):
+        storage.delete(key)
+
+
 def make_storage(settings: Any) -> Storage:
     if settings.storage_backend == "s3":
         return S3Storage(settings.s3_bucket, settings.s3_prefix, endpoint_url=settings.s3_endpoint_url, region=settings.s3_region, sse=settings.s3_sse)

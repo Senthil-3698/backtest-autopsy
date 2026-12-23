@@ -73,10 +73,15 @@ Tested in `backend/tests/test_queue_and_access.py`.
 
 - API responses: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, a deny-all `Content-Security-Policy`, `Cache-Control: no-store`.
-- The frontend sets matching headers. CORS is restricted to `BA_CORS_ORIGINS`; in the default
+- The website sets matching headers plus a Content-Security-Policy (`default-src 'self'`, scripts and styles
+  from this origin and inline, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`,
+  `form-action 'self'`, `frame-ancestors 'none'`). CORS is restricted to `BA_CORS_ORIGINS`; in the default
   setup the browser reaches the API through the Next.js proxy on the same origin.
 - Rate limit on POST and DELETE under `/api/` (`BA_RATE_LIMIT_PER_MINUTE`, default 30 per client)
   and at most `BA_MAX_JOBS_PER_OWNER` (default 3) concurrent analyses per owner.
+- At most `BA_MAX_QUEUED_JOBS` (default 50) analyses wait in the queue site-wide; beyond that the API
+  answers 503 with `Retry-After`. Request bodies larger than the upload limit are refused from
+  `Content-Length` before they are read.
 - Containers run as a non-root user; compose binds ports to 127.0.0.1.
 
 ## Dependency auditing

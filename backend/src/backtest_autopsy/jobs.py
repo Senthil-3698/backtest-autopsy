@@ -20,7 +20,7 @@ from autopsy_engine.schemas import AnalysisConfig
 from sqlalchemy import delete, or_, select, update
 
 from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, RateHit, utcnow
-from backtest_autopsy.storage import Storage
+from backtest_autopsy.storage import Storage, StorageError, delete_raw, read_raw
 
 log = logging.getLogger("backtest_autopsy.jobs")
 
@@ -199,7 +199,7 @@ class JobRunner:
                     raise JobInputError("The attached membership file is no longer available (deleted or expired).")
                 mem_key = mem_ds.storage_path if mem_ds else None
             self._stage(analysis_id, "reading file", 0.1)
-            raw = self.storage.get(key)
+            raw = self._read(key, "uploaded file")
             cfg = AnalysisConfig.model_validate(req.get("config") or {})
             if self.ml_probe_max_rows and cfg.ml_probe_max_rows > self.ml_probe_max_rows:
                 cfg = cfg.model_copy(update={"ml_probe_max_rows": self.ml_probe_max_rows})
@@ -207,17 +207,20 @@ class JobRunner:
             mapping = {**ing.mapping, **(req.get("mapping") or {})}
             bench = None
             if bench_key:
-                b_ing = ingestion.ingest(self.storage.get(bench_key), "returns")
-                bdf, _ = validation.validate_returns(b_ing.frame, {**b_ing.mapping, **(req.get("benchmark_mapping") or {})})
+                try:
+                    b_ing = ingestion.ingest(self._read(bench_key, "benchmark file"), "returns")
+                    bdf, _ = validation.validate_returns(b_ing.frame, {**b_ing.mapping, **(req.get("benchmark_mapping") or {})})
+                except (ValueError, ingestion.IngestionError, validation.ValidationError) as exc:
+                    raise JobInputError(f"Benchmark file: {exc}") from exc
                 bench = bdf["return"]
             grid = None
             if trial_key:
                 self._stage(analysis_id, "validating trial grid", 0.2)
-                grid = trials.parse_trial_matrix(self.storage.get(trial_key))
+                grid = trials.parse_trial_matrix(self._read(trial_key, "trial grid"))
             members = None
             if mem_key:
                 self._stage(analysis_id, "reading index membership", 0.22)
-                members = membership.parse_membership(self.storage.get(mem_key))
+                members = membership.parse_membership(self._read(mem_key, "membership file"))
             self._stage(analysis_id, "validating data", 0.25)
             if kind == "trades":
                 clean, rep = validation.validate_trades(ing.frame, mapping)
@@ -268,6 +271,14 @@ class JobRunner:
             log.error("analysis %s failed: %s", analysis_id, traceback.format_exc())
             self._fail(analysis_id, f"Internal error during analysis ({type(exc).__name__}). The failure has been logged.")
 
+    def _read(self, key: str, what: str) -> bytes:
+        try:
+            return read_raw(self.storage, key)
+        except StorageError as exc:
+            # With local disk storage on a host whose disk is cleared on restart, the database can
+            # outlive the file. Say so plainly instead of reporting an internal error.
+            raise JobInputError(f"The {what} is no longer stored on the server (it may have been cleared when the service restarted). Please upload it again.") from exc
+
     def _fail(self, analysis_id: str, message: str) -> None:
         with self.db.Session() as s:
             a = s.get(Analysis, analysis_id)
@@ -284,7 +295,7 @@ def purge_expired(db: Database, result_days: int, storage: Storage) -> dict[str,
     with db.Session() as s:
         for ds in s.query(Dataset).filter(Dataset.expires_at < now, Dataset.storage_path.is_not(None)).all():
             try:
-                storage.delete(ds.storage_path)  # type: ignore[arg-type]
+                delete_raw(storage, ds.storage_path)  # type: ignore[arg-type]
             except Exception:  # noqa: BLE001 - never let one file block the purge
                 log.warning("could not remove %s", ds.id)
             ds.storage_path = None
@@ -294,9 +305,16 @@ def purge_expired(db: Database, result_days: int, storage: Storage) -> dict[str,
         for a in s.query(Analysis).filter(Analysis.created_at < cutoff).all():
             s.delete(a)
             analyses += 1
+        s.flush()
+        # Dataset rows whose file is gone and that no remaining analysis uses (as data or benchmark).
+        used = select(Analysis.dataset_id).union(select(Analysis.benchmark_dataset_id).where(Analysis.benchmark_dataset_id.is_not(None)))
+        rows = s.execute(delete(Dataset).where(Dataset.storage_path.is_(None), Dataset.created_at < cutoff, Dataset.id.not_in(used)))
+        datasets = int(getattr(rows, "rowcount", 0) or 0)
+        # The activity log holds no row contents; keep it for the result period or 90 days, whichever is longer.
+        s.execute(delete(AuditLog).where(AuditLog.at < now - timedelta(days=max(result_days, 90))))
         s.execute(delete(RateHit).where(RateHit.window < int(time.time() // 60) - 2))
         s.commit()
-    return {"files_purged": files, "analyses_purged": analyses}
+    return {"files_purged": files, "analyses_purged": analyses, "datasets_purged": datasets}
 
 
 def summarize(a: Analysis) -> dict[str, Any]:

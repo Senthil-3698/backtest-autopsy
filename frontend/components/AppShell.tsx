@@ -4,6 +4,7 @@ import { BookOpen, ChartLine, FileText, Files, Gauge, Layers, LayoutDashboard, M
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { prefetchSiteFacts } from "@/lib/useSiteFacts";
 
 const NAV: { group: string; items: { href: string; label: string; icon: LucideIcon }[] }[] = [
   {
@@ -95,6 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const menuBtn = useRef<HTMLButtonElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
+  useEffect(() => prefetchSiteFacts(), []);
   useEffect(() => {
     if (!open) return;
     closeBtn.current?.focus();
