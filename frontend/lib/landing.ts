@@ -49,7 +49,7 @@ export const WORKFLOWS: Workflow[] = [
 ];
 
 export const FORMATS: Record<string, { label: string; help: string }> = {
-  generic: { label: "Generic CSV or Excel", help: "Any column names. The wizard suggests a mapping with a confidence for each field, and you confirm it." },
+  generic: { label: "Generic CSV", help: "A .csv, .tsv or .txt file with any column names. The wizard suggests a mapping with a confidence for each field, and you confirm it." },
   tradingview: { label: "TradingView: List of trades", help: "Strategy Tester export, old or new headers. Entry and exit rows are paired; still-open trades are excluded and counted." },
   quantconnect: { label: "QuantConnect: Download Trades", help: "LEAN trade CSV. P&L is read as gross and Fees as commission, as LEAN defines them." },
   metatrader5: { label: "MetaTrader 5: Deals report", help: "Strategy Tester HTML report or its Deals table as CSV. Fills are paired first-in first-out per symbol and side." },
@@ -86,7 +86,7 @@ export const LABS: Lab[] = [
 ];
 
 export const PIPELINE = [
-  { title: "Upload", body: "Trades, price bars, returns or model predictions, as CSV, Excel or a platform export. Columns are mapped for you to confirm." },
+  { title: "Upload", body: "Trades, price bars, returns or model predictions, as CSV (comma, semicolon or tab separated) or a platform export. Columns are mapped for you to confirm." },
   { title: "Validate", body: "Every row is checked for dates, duplicates, impossible prices and gaps. Problems are counted and shown, never silently dropped." },
   { title: "Recalculate", body: "Returns, Sharpe, drawdown and P&L are rebuilt from the raw data. Fills happen on the next bar, so a signal never sees its own close." },
   { title: "Stress-test", body: "Costs are raised, history resampled, parameters perturbed and selection bias measured with the trial count you report." },
