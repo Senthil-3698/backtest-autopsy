@@ -16,6 +16,7 @@ const up = await page.request.post(`${BASE}/api/v1/datasets`, { multipart: { fil
 if (up.status() !== 403) errors.push(`upload returned ${up.status()}, expected 403`);
 
 await page.goto(BASE);
+await page.getByText("Uploads are off on this demo").waitFor();
 const card = page.locator("article[data-sample]", { hasText: "robust trend follower" }).last();
 await card.getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);

@@ -11,6 +11,7 @@
 | Dependencies | CI `dependency-audit` job | `pip-audit` and `npm audit --audit-level=high` |
 | Demo mode | `node tests/e2e/demo.mjs` (API with `BA_DEMO_MODE=true`) | Uploads refused and hidden; a sample still runs end to end |
 | E2E | `node tests/e2e/smoke.mjs` | Landing → sample run → every dashboard tab → PDF → upload wizard with a bad row → returns audit with an uploaded parameterised grid → compare two audits → multi-asset portfolio sample → all pages → lab redirect → theme toggle → mobile menu without horizontal overflow. Fails on any browser console error |
+| API snippets | `node tests/e2e/api_snippets.mjs` | Runs the landing page's cURL, Python and JavaScript examples against `BASE_URL`; each must finish a sample audit and (cURL, Python) download a PDF. Needs curl, jq and Python `requests` |
 
 ## Running the E2E test
 

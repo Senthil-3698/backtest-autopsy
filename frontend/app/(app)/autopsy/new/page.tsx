@@ -110,6 +110,12 @@ export default function NewAutopsy() {
   const [folds, setFolds] = useState("5");
   const isMl = kind === "signals";
 
+  // The landing page's launcher links here as /autopsy/new?kind=<workflow>.
+  useEffect(() => {
+    const k = new URLSearchParams(window.location.search).get("kind");
+    if (k && k in KIND_LABEL) setKind(k as Kind);
+  }, []);
+
   useEffect(() => {
     api.meta().then((m) => {
       setLimits({ mb: m.max_upload_mb, rows: m.max_rows, days: m.retention_days });

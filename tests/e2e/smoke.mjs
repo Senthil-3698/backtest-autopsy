@@ -23,6 +23,21 @@ await page.locator("article[data-sample]", { hasText: "robust trend follower" })
 await page.getByRole("tablist", { name: "Sample audits" }).waitFor();
 await shot("01-landing");
 
+step("landing launcher, gallery filter and inspect dialog");
+const launcher = page.getByRole("tablist", { name: "Evidence type" });
+await launcher.getByRole("tab", { name: /Price bars|Bars/ }).click();
+if ((await page.getByRole("link", { name: "Run your first autopsy" }).getAttribute("href")) !== "/autopsy/new?kind=ohlcv") errors.push("launcher link does not carry the workflow");
+await launcher.getByRole("tab", { name: "Trades" }).click();
+await page.getByRole("tablist", { name: "Filter samples" }).getByRole("tab", { name: "ML signals" }).click();
+await page.locator("article[data-sample]", { hasText: "robust trend follower" }).waitFor({ state: "detached" });
+await page.getByRole("tablist", { name: "Filter samples" }).getByRole("tab", { name: "All" }).click();
+await page.locator("article[data-sample]", { hasText: "overfitted strategy" }).getByRole("button", { name: /Inspect/ }).click();
+const dlg = page.getByRole("dialog", { name: "overfitted strategy" });
+await dlg.getByText("Synthetic data.").waitFor();
+await dlg.getByText("Audit configuration").waitFor();
+await page.keyboard.press("Escape");
+await dlg.waitFor({ state: "hidden" });
+
 step("run robust-trend sample from landing");
 const card = page.locator("article[data-sample]", { hasText: "robust trend follower" }).last();
 await card.getByRole("button", { name: "Run autopsy" }).click();

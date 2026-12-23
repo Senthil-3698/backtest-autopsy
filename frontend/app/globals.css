@@ -101,6 +101,21 @@
   --div-mid: #262d33;
 }
 
+/* Landing page, dark theme: the "obsidian" neutrals (near-black surfaces, hairline white borders).
+ * The light theme keeps Alpine slate. --subtle is lifted from zinc-500 to meet 4.5:1 on #0a0a0b. */
+[data-theme="dark"] .ba-studio {
+  --bg: #0a0a0b;
+  --panel: #121215;
+  --panel2: #18181d;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.16);
+  --ink: #f4f4f6;
+  --muted: #a1a1aa;
+  --subtle: #8b8b94;
+  --accent-soft: rgb(141 178 219 / 0.12);
+  --chart-grid: rgb(255 255 255 / 0.06);
+}
+
 html,
 body {
   background: var(--bg);
@@ -209,6 +224,23 @@ code,
 /* Card lift on hover for interactive cards only. */
 .ba-lift { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
 .ba-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px -12px rgb(15 30 50 / 0.25); border-color: var(--line-strong); }
+
+/* Spotlight: a soft radial highlight that follows the pointer (position set from JS). */
+.ba-spot { position: relative; isolation: isolate; }
+.ba-spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%);
+  transition: opacity 0.3s ease;
+}
+.ba-spot:hover::before { opacity: 1; }
+
+/* Hairline glass for the sticky landing navigation. */
+.ba-glass { background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
 
 @media (prefers-reduced-motion: reduce) {
   *,
