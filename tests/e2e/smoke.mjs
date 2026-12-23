@@ -130,10 +130,12 @@ step("a file just over the upload limit is refused at once, not after a proxy ti
   const m = await (await page.request.get(`${BASE}/api/v1/meta`)).json();
   const big = Buffer.alloc(Math.ceil((m.max_upload_mb + 1) * 1048576), "1,2\n");
   const t0 = Date.now();
-  const r = await page.request.post(`${BASE}/api/v1/datasets`, { headers: { origin: BASE }, multipart: { kind: "returns", file: { name: "too_big.csv", mimeType: "text/csv", buffer: big } }, timeout: 60_000 });
+  const r = await page.request.post(`${BASE}/api/v1/datasets`, { headers: { origin: BASE }, multipart: { kind: "returns", file: { name: "too_big.csv", mimeType: "text/csv", buffer: big } }, timeout: 180_000 });
   const secs = (Date.now() - t0) / 1000;
   if (r.status() !== 413) errors.push(`oversized upload: expected 413, got ${r.status()}`);
-  if (secs > 20) errors.push(`oversized upload took ${secs.toFixed(1)} s to be refused`);
+  // The time includes sending the file, which on a slow home connection takes tens of seconds; the
+  // bug this guards against hung for the proxy's 300 s timeout. Allow for slow uplinks.
+  if (secs > 120) errors.push(`oversized upload took ${secs.toFixed(1)} s to be refused`);
 }
 
 step("returns audit with an uploaded variant grid");
