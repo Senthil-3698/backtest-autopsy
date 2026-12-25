@@ -179,3 +179,75 @@ def test_cleared_upload_fails_with_a_plain_message(client, tmp_path):
     assert done["status"] == "failed" and "no longer stored on the server" in done["error"] and "upload it again" in done["error"]
     v = client.post(f"/api/v1/datasets/{up.json()['dataset']['id']}/validate", json={"kind": "returns", "mapping": {}})
     assert v.status_code == 410 and "upload it again" in v.json()["detail"]
+
+
+def test_reused_sample_runs_share_one_stored_result(client):
+    from backtest_autopsy.api import app, state
+    from backtest_autopsy.db import Analysis, ResultBlob
+    from backtest_autopsy.jobs import purge_expired
+
+    first = client.post("/api/v1/samples/severe-drawdown/run").json()
+    assert _wait(client, first["id"])["status"] == "completed"
+    copies = []
+    for _ in range(2):
+        with TestClient(app) as other:
+            r = other.post("/api/v1/samples/severe-drawdown/run").json()
+            assert r["status"] == "completed"
+            d = other.get(f"/api/v1/analyses/{r['id']}").json()
+            assert d["result"]["meta"]["analysis_id"] == r["id"]  # per-run fields applied on read
+            assert d["result"]["meta"]["result_reused"]["original_generated_at"]
+            assert other.get(f"/api/v1/analyses/{r['id']}/report.pdf").status_code == 200
+            copies.append((other.cookies.get("ba_owner"), r["id"]))
+    with state.db.Session() as s:
+        rows = [s.get(Analysis, i) for _, i in copies]
+        assert all(a.result_text is None and a.result_blob_id for a in rows)
+        assert len({a.result_blob_id for a in rows}) == 1 and s.query(ResultBlob).count() == 1
+    # The run that was copied can be deleted by its owner without breaking the copies.
+    assert client.delete("/api/v1/me").status_code == 204
+    with TestClient(app) as other:
+        other.cookies.set("ba_owner", copies[0][0])
+        assert other.get(f"/api/v1/analyses/{copies[0][1]}").json()["result"]["meta"]["analysis_id"] == copies[0][1]
+    # Once nothing refers to the shared copy, the purge removes it.
+    with state.db.Session() as s:
+        for _, i in copies:
+            s.delete(s.get(Analysis, i))
+        s.commit()
+    purge_expired(state.db, 7, state.storage)
+    with state.db.Session() as s:
+        assert s.query(ResultBlob).count() == 0
+
+
+def test_an_audit_past_the_time_limit_is_stopped_with_a_message(client, monkeypatch):
+    import backtest_autopsy.jobs as jobs
+    from backtest_autopsy.api import state
+
+    real = jobs.ingestion.ingest
+
+    def slow(*a, **k):  # noqa: ANN002, ANN003
+        time.sleep(1.2)
+        return real(*a, **k)
+
+    monkeypatch.setattr(jobs.ingestion, "ingest", slow)
+    monkeypatch.setattr(state.jobs, "timeout_seconds", 1)
+    rows = ["date,return"] + [f"2024-01-{d:02d},{0.001 * ((d % 5) - 2):.4f}" for d in range(1, 29)]
+    up = client.post("/api/v1/datasets", files={"file": ("r.csv", "\n".join(rows).encode(), "text/csv")}, data={"kind": "returns"})
+    r = client.post("/api/v1/analyses", json={"dataset_id": up.json()["dataset"]["id"], "kind": "returns", "name": "slow", "mapping": {}, "config": {}})
+    done = _wait(client, r.json()["id"])
+    assert done["status"] == "failed" and "was stopped" in done["error"]
+
+
+def test_pdfs_are_rendered_once_and_cached(client, monkeypatch):
+    import backtest_autopsy.api as api
+
+    calls = []
+    real = api.render_pdf
+    monkeypatch.setattr(api, "render_pdf", lambda *a, **k: calls.append(1) or real(*a, **k))
+    a = client.post("/api/v1/samples/severe-drawdown/run").json()
+    assert _wait(client, a["id"])["status"] == "completed"
+    p1 = client.get(f"/api/v1/analyses/{a['id']}/report.pdf")
+    p2 = client.get(f"/api/v1/analyses/{a['id']}/report.pdf")
+    assert p1.status_code == p2.status_code == 200 and p1.content == p2.content and len(calls) == 1
+    tok = client.post(f"/api/v1/analyses/{a['id']}/share").json()["token"]
+    assert client.get(f"/api/v1/shared/{tok}/report.pdf").status_code == 200 and len(calls) == 2  # redacted copy is separate
+    assert client.delete(f"/api/v1/analyses/{a['id']}").status_code == 204
+    assert not any(k[0] == a["id"] for k in api._pdf_cache)

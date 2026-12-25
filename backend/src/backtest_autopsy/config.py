@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     # Queue length across all visitors. Beyond it new audits get 503 + Retry-After instead of
     # waiting for an hour behind others; reused sample results do not queue and still work.
     max_queued_jobs: int = 50
+    # Wall-clock limit for one analysis. A thread cannot be killed safely, so the limit is checked
+    # between analysis stages: an audit past it is failed at its next stage with a clear message.
+    job_timeout_seconds: int = 900
+    # Generated PDFs kept in memory (most recent first); a PDF is otherwise rebuilt on each download.
+    pdf_cache_entries: int = 32
     cookie_secure: bool = False  # set True in production behind HTTPS
     # Base URL of the website, used in share links. Render provides RENDER_EXTERNAL_URL, which is
     # used when this is not set explicitly.

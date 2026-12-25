@@ -224,11 +224,11 @@ def test_migrations_create_schema_and_stamp_legacy_db(db_url):
         command.upgrade(cfg, "0001")
         conn.execute(text("DROP TABLE alembic_version"))
     assert "alembic_version" not in set(inspect(db.engine).get_table_names())
-    assert db.migrate() == "0002"
-    assert db.migrate() == "0002"  # idempotent
+    assert db.migrate() == "0003"  # the newest revision
+    assert db.migrate() == "0003"  # idempotent
     tables = set(inspect(db.engine).get_table_names())
-    assert {"datasets", "analyses", "share_links", "audit_log", "rate_hits", "alembic_version"} <= tables
-    assert {"worker_id", "heartbeat_at", "attempts"} <= {c["name"] for c in inspect(db.engine).get_columns("analyses")}
+    assert {"datasets", "analyses", "share_links", "audit_log", "rate_hits", "result_blobs", "alembic_version"} <= tables
+    assert {"worker_id", "heartbeat_at", "attempts", "result_blob_id"} <= {c["name"] for c in inspect(db.engine).get_columns("analyses")}
     db.engine.dispose()
 
 

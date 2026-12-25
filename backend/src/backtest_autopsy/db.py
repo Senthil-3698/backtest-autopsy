@@ -47,6 +47,23 @@ class Dataset(Base):
     analyses: Mapped[list["Analysis"]] = relationship(back_populates="dataset", cascade="all, delete-orphan", foreign_keys="Analysis.dataset_id")
 
 
+REUSE_NOTE = ("This sample result was reused from an identical earlier run: same file SHA-256, configuration hash and engine version, "
+              "so every number is the same as a fresh run.")
+
+
+class ResultBlob(Base):
+    """One stored copy of a finished synthetic-sample result, shared by every visitor's run of it.
+
+    Only results of the built-in synthetic samples are stored here (never a user's own data), so a
+    single copy can back many visitors' analyses. The key is the SHA-256 of the text. A blob is removed
+    by the retention purge once no analysis refers to it."""
+
+    __tablename__ = "result_blobs"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Analysis(Base):
     __tablename__ = "analyses"
     __table_args__ = (Index("ix_analyses_status_created", "status", "created_at"),)
@@ -68,6 +85,8 @@ class Analysis(Base):
     n_concerns: Mapped[int | None] = mapped_column(Integer, nullable=True)
     data_quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     result_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A reused sample run stores no result of its own; it points at the shared copy instead.
+    result_blob_id: Mapped[str | None] = mapped_column(ForeignKey("result_blobs.id"), nullable=True, index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -78,10 +97,25 @@ class Analysis(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     dataset: Mapped[Dataset] = relationship(back_populates="analyses", foreign_keys=[dataset_id])
     shares: Mapped[list["ShareLink"]] = relationship(back_populates="analysis", cascade="all, delete-orphan")
+    result_blob: Mapped[ResultBlob | None] = relationship()
+
+    @property
+    def has_result(self) -> bool:
+        return bool(self.result_text) or self.result_blob_id is not None
 
     @property
     def result(self) -> dict[str, Any] | None:
-        return json.loads(self.result_text) if self.result_text else None
+        if self.result_text:
+            return json.loads(self.result_text)  # type: ignore[no-any-return]
+        if self.result_blob is None:
+            return None
+        # The shared copy is identical for every visitor; only these fields are specific to this run.
+        out: dict[str, Any] = json.loads(self.result_blob.text)
+        meta = out.setdefault("meta", {})
+        meta["result_reused"] = {"original_generated_at": meta.get("generated_at"), "note": REUSE_NOTE}
+        meta["analysis_id"] = self.id
+        meta["dataset_name"] = (self.request_json or {}).get("dataset_name", meta.get("dataset_name"))
+        return out
 
 
 class ShareLink(Base):

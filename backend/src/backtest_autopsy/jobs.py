@@ -19,7 +19,7 @@ from autopsy_engine.autopsy import run_ml_audit, run_returns_audit, run_strategy
 from autopsy_engine.schemas import AnalysisConfig
 from sqlalchemy import delete, or_, select, update
 
-from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, RateHit, utcnow
+from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, RateHit, ResultBlob, utcnow
 from backtest_autopsy.storage import Storage, StorageError, delete_raw, read_raw
 
 log = logging.getLogger("backtest_autopsy.jobs")
@@ -40,7 +40,8 @@ class JobRunner:
     """
 
     def __init__(self, db: Database, max_workers: int, storage: Storage, *, stale_seconds: int = 120,
-                 poll_seconds: float = 1.0, max_attempts: int = 2, start: bool = True, ml_probe_max_rows: int | None = None) -> None:
+                 poll_seconds: float = 1.0, max_attempts: int = 2, start: bool = True, ml_probe_max_rows: int | None = None,
+                 timeout_seconds: int | None = None) -> None:
         self.db = db
         self.storage = storage
         self.max_workers = max(1, max_workers)
@@ -48,6 +49,8 @@ class JobRunner:
         self.poll_seconds = poll_seconds
         self.max_attempts = max_attempts
         self.ml_probe_max_rows = ml_probe_max_rows
+        self.timeout_seconds = timeout_seconds
+        self._deadlines: dict[str, float] = {}
         self.worker_id = f"{socket.gethostname()[:30]}-{os.getpid()}-{secrets.token_hex(4)}"
         self.pool = ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="autopsy")
         self._slots = threading.Semaphore(self.max_workers)
@@ -170,6 +173,11 @@ class JobRunner:
             self._wake.set()
 
     def _stage(self, analysis_id: str, stage: str, progress: float, status: str = "running") -> None:
+        deadline = self._deadlines.get(analysis_id)
+        if deadline is not None and time.monotonic() > deadline:
+            mins = round((self.timeout_seconds or 0) / 60)
+            raise JobInputError(f"The audit ran for more than {mins} minutes on this server and was stopped. "
+                                "Try a shorter file, fewer simulations or a smaller parameter grid.")
         with self.db.Session() as s:
             a = s.get(Analysis, analysis_id)
             if a is None or a.worker_id != self.worker_id:
@@ -178,6 +186,8 @@ class JobRunner:
             s.commit()
 
     def _run(self, analysis_id: str) -> None:
+        if self.timeout_seconds:
+            self._deadlines[analysis_id] = time.monotonic() + self.timeout_seconds
         try:
             with self.db.Session() as s:
                 a = s.get(Analysis, analysis_id)
@@ -270,6 +280,8 @@ class JobRunner:
         except Exception as exc:  # noqa: BLE001 - recorded, never swallowed
             log.error("analysis %s failed: %s", analysis_id, traceback.format_exc())
             self._fail(analysis_id, f"Internal error during analysis ({type(exc).__name__}). The failure has been logged.")
+        finally:
+            self._deadlines.pop(analysis_id, None)
 
     def _read(self, key: str, what: str) -> bytes:
         try:
@@ -312,6 +324,8 @@ def purge_expired(db: Database, result_days: int, storage: Storage) -> dict[str,
         datasets = int(getattr(rows, "rowcount", 0) or 0)
         # The activity log holds no row contents; keep it for the result period or 90 days, whichever is longer.
         s.execute(delete(AuditLog).where(AuditLog.at < now - timedelta(days=max(result_days, 90))))
+        # Shared sample results that no analysis refers to any more.
+        s.execute(delete(ResultBlob).where(ResultBlob.id.not_in(select(Analysis.result_blob_id).where(Analysis.result_blob_id.is_not(None)))))
         s.execute(delete(RateHit).where(RateHit.window < int(time.time() // 60) - 2))
         s.commit()
     return {"files_purged": files, "analyses_purged": analyses, "datasets_purged": datasets}

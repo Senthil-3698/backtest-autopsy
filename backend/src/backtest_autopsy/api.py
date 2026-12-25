@@ -11,6 +11,7 @@ import json
 import logging
 import threading
 import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from functools import lru_cache
@@ -22,7 +23,8 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from autopsy_engine import ENGINE_VERSION, calibration, ingestion, membership, trials, validation
 from autopsy_engine.fingerprint import config_hash, sha256_bytes
@@ -33,7 +35,7 @@ from autopsy_engine.synthetic import SAMPLES, sample_csv, sample_membership_csv
 
 from backtest_autopsy import __version__
 from backtest_autopsy.config import Settings, get_settings
-from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ShareLink, new_id, utcnow
+from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ResultBlob, ShareLink, new_id, utcnow
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
 from backtest_autopsy.compare import compare as build_comparison
@@ -77,7 +79,7 @@ async def lifespan(_: FastAPI):
     state.stored_samples = set()
     # Jobs interrupted by a restart are not failed here: other instances may be running them.
     # The queue's heartbeat reaper retries them once, then fails them (see jobs.JobRunner).
-    jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, start=s.worker_enabled)
+    jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, timeout_seconds=s.job_timeout_seconds, start=s.worker_enabled)
     state.jobs = jobs
     state.limiter = DatabaseRateLimiter(s.rate_limit_per_minute, state.db) if s.rate_limit_backend == "database" else RateLimiter(s.rate_limit_per_minute)
     purge_expired(state.db, s.result_retention_days, state.storage)
@@ -499,14 +501,43 @@ def delete_analysis(a_id: str, owner_h: str = Depends(owner)) -> Response:
     with state.db.Session() as s:
         s.delete(_get_analysis(s, a_id, owner_h))
         s.add(AuditLog(owner_hash=owner_h, action="analysis_deleted", object_id=a_id))
+        _forget_pdfs(a_id)
         s.commit()
     return Response(status_code=204)
 
 
+_pdf_cache: OrderedDict[tuple[str, str, str, bool], bytes] = OrderedDict()
+_pdf_lock = threading.Lock()
+
+
+def _cached_pdf(a: Analysis, redacted: bool) -> bytes:
+    """Render a report PDF once and keep the most recent ones in memory. A finished result never
+    changes, so the analysis ID, finish time and name identify the PDF exactly."""
+    key = (a.id, a.finished_at.isoformat() if a.finished_at else "", a.name, redacted)
+    with _pdf_lock:
+        if key in _pdf_cache:
+            _pdf_cache.move_to_end(key)
+            return _pdf_cache[key]
+    result = a.result or {}
+    pdf = render_pdf(_redact(result) if redacted else result, a.name)
+    if state.settings.pdf_cache_entries > 0:
+        with _pdf_lock:
+            _pdf_cache[key] = pdf
+            while len(_pdf_cache) > state.settings.pdf_cache_entries:
+                _pdf_cache.popitem(last=False)
+    return pdf
+
+
+def _forget_pdfs(a_id: str) -> None:
+    with _pdf_lock:
+        for k in [k for k in _pdf_cache if k[0] == a_id]:
+            del _pdf_cache[k]
+
+
 def _pdf_response(a: Analysis) -> Response:
-    if a.status != "completed" or not a.result:
+    if a.status != "completed" or not a.has_result:
         raise HTTPException(409, "Analysis is not complete.")
-    pdf = render_pdf(a.result, a.name)
+    pdf = _cached_pdf(a, redacted=False)
     fname = f"backtest-autopsy-{a.id[:8]}.pdf"
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
@@ -523,7 +554,7 @@ def compare_analyses(ids: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
             a = s.get(Analysis, i)
             if a is None or a.owner_hash != owner_h:
                 raise HTTPException(404, "Analysis not found.")
-            if a.status != "completed" or not a.result_text:
+            if a.status != "completed" or not a.has_result:
                 raise HTTPException(409, f"Audit '{a.name}' has not completed.")
             items.append((a, a.result))
     return build_comparison(items)
@@ -590,9 +621,9 @@ def get_shared(token: str) -> dict[str, Any]:
 def shared_pdf(token: str) -> Response:
     with state.db.Session() as s:
         a = _shared(s, token)
-        if not a.result:
+        if not a.has_result:
             raise HTTPException(404, "Not available.")
-        pdf = render_pdf(_redact(a.result), a.name)
+        pdf = _cached_pdf(a, redacted=True)
         return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="backtest-autopsy-shared.pdf"'})
 
 
@@ -679,6 +710,19 @@ def run_sample(sid: str, owner_h: str = Depends(owner)) -> dict[str, Any]:
     return summarize(_queue(owner_h, body, synthetic=True, extra={"sample_id": sid}))
 
 
+def _store_blob(text: str) -> str:
+    """Store a synthetic sample result once, keyed by its SHA-256; concurrent callers converge."""
+    key = sha256_bytes(text.encode())
+    with state.db.Session() as s:
+        if s.get(ResultBlob, key) is None:
+            s.add(ResultBlob(id=key, text=text))
+            try:
+                s.commit()
+            except IntegrityError:  # another request stored it first
+                s.rollback()
+    return key
+
+
 def _reuse_sample_result(owner_h: str, sid: str, ds: Dataset, body: AnalysisRequest) -> Analysis | None:
     """Copy a finished run of the same sample instead of recomputing it.
 
@@ -699,24 +743,19 @@ def _reuse_sample_result(owner_h: str, sid: str, ds: Dataset, body: AnalysisRequ
         # Candidates are read without their results (hundreds of KB each); only the chosen one is loaded.
         q = (select(Analysis.id, Analysis.request_json).join(Dataset, Analysis.dataset_id == Dataset.id)
              .where(Analysis.status == "completed", Analysis.config_hash == h, Analysis.engine_version == ENGINE_VERSION,
-                    Analysis.result_text.is_not(None), Dataset.sha256 == ds.sha256, Dataset.synthetic.is_(True))
+                    or_(Analysis.result_text.is_not(None), Analysis.result_blob_id.is_not(None)), Dataset.sha256 == ds.sha256, Dataset.synthetic.is_(True))
              .order_by(Analysis.finished_at.desc()).limit(20))
         src_id = next((i for i, rj in s.execute(q) if (rj or {}).get("sample_id") == sid), None)
         src = s.get(Analysis, src_id) if src_id else None
-        if src is None or not src.result_text:
+        if src is None or not src.has_result:
             return None
-        out = json.loads(src.result_text or "{}")
+        blob_id = src.result_blob_id or _store_blob(src.result_text or "")
         a = Analysis(owner_hash=owner_h, dataset_id=ds.id, name=body.name, workflow=WORKFLOW[body.kind],
                      request_json=body.model_dump(mode="json") | {"dataset_name": ds.display_name, "synthetic": True, "sample_id": sid, "reused_from_run": True})
         a.id = new_id()
-        out["meta"]["analysis_id"] = a.id
-        out["meta"]["dataset_name"] = ds.display_name
-        out["meta"]["result_reused"] = {
-            "original_generated_at": out["meta"].get("generated_at"),
-            "note": "This sample result was reused from an identical earlier run: same file SHA-256, configuration hash and engine version, "
-                    "so every number is the same as a fresh run.",
-        }
-        a.result_text = json.dumps(out)
+        # One shared copy of the (synthetic) result instead of about 400 KB per visitor; the per-run
+        # fields (analysis ID, file name, reuse note) are applied when the result is read.
+        a.result_blob_id = blob_id
         a.status, a.stage, a.progress, a.finished_at = "completed", "completed", 1.0, utcnow()
         a.config_hash, a.engine_version = src.config_hash, src.engine_version
         a.outcome_label, a.composite_score, a.coverage = src.outcome_label, src.composite_score, src.coverage
@@ -816,6 +855,7 @@ def delete_everything(owner_h: str = Depends(owner)) -> Response:
                 delete_raw(state.storage, ds.storage_path)
             s.delete(ds)
         for a in s.scalars(select(Analysis).where(Analysis.owner_hash == owner_h)):
+            _forget_pdfs(a.id)  # cached PDFs are only reachable through the row, but free them now
             s.delete(a)
         s.add(AuditLog(owner_hash=owner_h, action="all_data_deleted"))
         s.commit()
