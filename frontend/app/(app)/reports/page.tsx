@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Download, FileText, Plus } from "lucide-react";
-import { Button, Card, EmptyState, ErrorBox, OutcomeBadge, Table } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorBox, OutcomeBadge, Table, AuditName } from "@/components/ui";
 import { api, type AnalysisSummary } from "@/lib/api";
 import { WORKFLOW_LABEL, dateTime } from "@/lib/format";
 
@@ -24,7 +24,7 @@ export default function Reports() {
         ) : (
           <Table head={["Report", "Workflow", "Outcome", "Score", "Completed", "PDF"]} align={["l", "l", "l", "r", "l", "l"]}
             rows={(list ?? []).map((a) => [
-              <Link key="n" href={`/audits/${a.id}`} className="font-medium text-ink hover:text-accent">{a.name}{a.synthetic ? " (synthetic)" : ""}</Link>,
+              <Link key="n" href={`/audits/${a.id}`} className="font-medium text-ink hover:text-accent"><AuditName name={a.name} synthetic={a.synthetic} /></Link>,
               WORKFLOW_LABEL[a.workflow] ?? a.workflow,
               <OutcomeBadge key="o" label={a.outcome_label} />,
               a.composite_score ?? "—",

@@ -180,6 +180,22 @@ export function Table({ head, rows, align }: { head: ReactNode[]; rows: ReactNod
 }
 
 /** Small section heading used between groups of cards. */
+/** Marks a run of a built-in synthetic sample, so it is never mistaken for the visitor's own data. */
+export function DemoBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-moderate/10 px-2 py-0.5 text-[11.5px] font-medium leading-none text-moderate" title="Demo run on a built-in synthetic dataset, not your data">
+      <FlaskConical className="size-3 shrink-0" strokeWidth={2} aria-hidden />
+      Demo · synthetic
+    </span>
+  );
+}
+
+/** An audit's name with a Demo badge for sample runs (the badge replaces the "Synthetic:" title prefix). */
+export function AuditName({ name, synthetic }: { name: string; synthetic: boolean }) {
+  if (!synthetic) return <>{name}</>;
+  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{name.replace(/^Synthetic:\s*/i, "")}<DemoBadge /></span>;
+}
+
 export function SectionLabel({ children, icon: Icon }: { children: ReactNode; icon?: LucideIcon }) {
   return (
     <h3 className="flex items-center gap-2 text-[13px] font-medium text-muted">

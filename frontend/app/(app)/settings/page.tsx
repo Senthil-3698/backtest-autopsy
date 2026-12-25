@@ -5,7 +5,7 @@ import { AccessKeyCard } from "@/components/AccessKeyCard";
 import { ThemeToggle } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { CircleCheck, Trash2 } from "lucide-react";
-import { Button, Card, EmptyState, ErrorBox, KV, Table } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorBox, KV, Table, DemoBadge } from "@/components/ui";
 import { api, type DatasetInfo } from "@/lib/api";
 import { dateTime, int } from "@/lib/format";
 
@@ -56,7 +56,7 @@ export default function Settings() {
         <Card title="Uploaded files" className="lg:col-span-2">
           {ds && ds.length === 0 ? <EmptyState title="No files stored" body="Files you upload appear here until they expire or you delete them." /> : (
             <Table head={["File", "Kind", "Rows", "SHA-256", "Uploaded", "Raw file expires", ""]} align={["l", "l", "r", "l", "l", "l", "l"]}
-              rows={(ds ?? []).map((d) => [d.name + (d.synthetic ? " (synthetic)" : ""), d.kind, int(d.n_rows), <span key="h" className="num text-[12px]">{d.sha256.slice(0, 16)}…</span>, dateTime(d.created_at),
+              rows={(ds ?? []).map((d) => [d.synthetic ? <span key="n" className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{d.name}<DemoBadge /></span> : d.name, d.kind, int(d.n_rows), <span key="h" className="num text-[12px]">{d.sha256.slice(0, 16)}…</span>, dateTime(d.created_at),
                 d.file_available ? dateTime(d.expires_at) : "already deleted", <button key="x" type="button" onClick={() => delDs(d.id)} aria-label={`Delete ${d.name}`} title="Delete" className="inline-flex size-8 items-center justify-center rounded-lg text-subtle hover:bg-critical/8 hover:text-critical"><Trash2 className="size-4" strokeWidth={1.75} aria-hidden /></button>])} />
           )}
         </Card>

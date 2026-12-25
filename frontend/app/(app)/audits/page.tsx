@@ -4,7 +4,7 @@ import { Files, GitCompareArrows, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
-import { Button, Card, EmptyState, ErrorBox, OutcomeBadge, Table } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorBox, OutcomeBadge, Table, AuditName } from "@/components/ui";
 import { api, type AnalysisSummary } from "@/lib/api";
 import { WORKFLOW_LABEL, dateTime, pct } from "@/lib/format";
 
@@ -47,7 +47,7 @@ export default function Audits() {
             rows={(list ?? []).map((a) => [
               <input key="c" type="checkbox" aria-label={`Select ${a.name} for comparison`} disabled={a.status !== "completed" || (!picked.includes(a.id) && picked.length >= 4)}
                 checked={picked.includes(a.id)} onChange={() => toggle(a.id)} />,
-              <Link key="n" href={`/audits/${a.id}`} className="font-medium text-ink hover:text-accent">{a.name}{a.synthetic ? " (synthetic)" : ""}</Link>,
+              <Link key="n" href={`/audits/${a.id}`} className="font-medium text-ink hover:text-accent"><AuditName name={a.name} synthetic={a.synthetic} /></Link>,
               WORKFLOW_LABEL[a.workflow] ?? a.workflow,
               a.status === "failed" ? <span key="s" className="text-critical" title={a.error ?? ""}>failed</span> : a.status === "completed" ? "completed" : `${a.stage} (${Math.round(a.progress * 100)}%)`,
               <OutcomeBadge key="o" label={a.outcome_label} />,

@@ -8,10 +8,10 @@ import { Button, EmptyState, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 
 const TITLES: Record<string, { title: string; body: string }> = {
-  analytics: { title: "Strategy Analytics", body: "Time-series and trade-level performance, equity curves and monthly returns for your most recent completed audit." },
-  risk: { title: "Risk Laboratory", body: "Tail risk, VaR/ES, drawdowns, concentration, Monte Carlo and benchmark exposure for your most recent completed audit." },
-  robustness: { title: "Robustness Laboratory", body: "Cost survival, bootstrap intervals, walk-forward, parameter stability, PBO and regimes for your most recent completed audit." },
-  bias: { title: "Bias Diagnostics", body: "Every evidence-based finding, from look-ahead to survivorship, for your most recent completed audit." },
+  analytics: { title: "Strategy Analytics", body: "Time-series and trade-level performance, equity curves and monthly returns for your latest audit of your own data, or your latest demo run if you have not uploaded any." },
+  risk: { title: "Risk Laboratory", body: "Tail risk, VaR/ES, drawdowns, concentration, Monte Carlo and benchmark exposure for your latest audit of your own data, or your latest demo run if you have not uploaded any." },
+  robustness: { title: "Robustness Laboratory", body: "Cost survival, bootstrap intervals, walk-forward, parameter stability, PBO and regimes for your latest audit of your own data, or your latest demo run if you have not uploaded any." },
+  bias: { title: "Bias Diagnostics", body: "Every evidence-based finding, from look-ahead to survivorship, for your latest audit of your own data, or your latest demo run if you have not uploaded any." },
 };
 
 export default function Lab() {
@@ -22,7 +22,8 @@ export default function Lab() {
   const meta = TITLES[tab] ?? TITLES.analytics;
   useEffect(() => {
     api.analyses().then((l) => {
-      const latest = l.find((a) => a.status === "completed");
+      // Prefer the visitor's own data; fall back to a demo run only if they have not uploaded anything yet.
+      const latest = l.find((a) => a.status === "completed" && !a.synthetic) ?? l.find((a) => a.status === "completed");
       if (latest) router.replace(`/audits/${latest.id}?tab=${tab in TITLES ? tab : "analytics"}`);
       else setNone(true);
     }).catch((e: Error) => setErr(e.message));
