@@ -1,11 +1,19 @@
 # DEVELOPMENT_STATUS.md
 
-_Last updated: 2026-12-23 · Pre-launch audit_
+_Last updated: 2026-12-26 · Interface redesign_
 
 **Stage:** working end-to-end locally. Not deployed. Not production-hardened (see Known gaps).
 
 ## Completed
 
+- **Interface redesign** (2026-12-26): every page rebuilt on one token set (dark-first, light theme kept) with IBM Plex Sans and Mono. No change to the engine, the API, routes or stored data.
+  - Shell: grouped and collapsible sidebar, breadcrumbs, audit switcher that keeps the open laboratory, keyboard-operable mobile menu.
+  - New Autopsy is six steps (evidence, upload, columns, data quality, configure, run) with byte-level upload progress; running audits show the server's own stages.
+  - Laboratories show the question asked, the findings behind the page and what could not be assessed. "Unable to assess" is hatched grey everywhere, never green. Range plots for VaR, bootstrap and Monte Carlo intervals; charts have time ranges and a table view.
+  - My Audits: search, filters, date range, sorting and comparison of 2 to 4 audits. The comparison chart now places points by date (rows were evenly spaced before). Reports: searchable library with a preview built from the stored result. Documentation: search, contents list, MathML formulas.
+  - Landing page: new hero with real engine output on three synthetic samples; `scripts/build_showcase.py` now writes three samples with a drawdown series and always keeps the deepest point.
+  - Score and count-up animations were removed so that no number is ever shown that is not the result.
+  Verified: engine 195 and API 65 tests passed (SQLite); typecheck and production build; E2E smoke, API snippets and demo mode passed; axe WCAG 2.1 A/AA clean on 15 pages in both themes after two fixes; no horizontal overflow at 390 px on seven pages.
 - **Capacity and reliability** (2026-12-25): reused sample runs no longer store their own copy of the result (about 475 KB of JSON each); they point at one shared copy in the new `result_blobs` table (migration 0003), and the per-run fields (analysis ID, file name, reuse note) are applied when read. Only synthetic sample results are ever stored there; the purge removes a copy once no analysis refers to it, and the original run's owner can delete it without breaking the copies. Each audit has a wall-clock limit (`BA_JOB_TIMEOUT_SECONDS`, default 900), checked between stages because a running thread cannot be killed safely; past it the audit fails with a plain message at its next stage. Report PDFs are kept in an in-memory cache of the 32 most recent (`BA_PDF_CACHE_ENTRIES`), separately for shared (redacted) copies, and dropped when an audit is deleted. Verified: API 65 passed on SQLite and PostgreSQL 16 (new tests for shared results, purge, the time limit and the PDF cache), E2E smoke passed.
 - **Demo runs kept apart from the visitor's own data** (2026-12-25): sample runs carry a "Demo · synthetic" badge in Overview, My Audits, Reports and Settings (replacing the "Synthetic:" title prefix and "(synthetic)" suffix); Overview says "Everything here so far is a demo" with an "Audit your own data" button while a visitor has only demo runs, and explains that demos are visible only to that browser; the four laboratories open the visitor's latest audit of their own data and fall back to a demo run only when there is none. Owner chose "keep as opt-in demos, clearer" over removing samples. Verified: tsc, production build, E2E smoke passed, axe 0 violations, a scripted check (demo-only callout shown, hidden after an upload, Risk Laboratory opened the uploaded audit).
 - **Pre-launch audit** (2026-12-23): security, functionality, performance, scalability and UI checks of the code, a local production build and the live site. Fixed:

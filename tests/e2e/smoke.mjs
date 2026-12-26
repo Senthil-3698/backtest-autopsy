@@ -14,11 +14,22 @@ page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
 const shot = async (name, full = true) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: full }); } };
 const step = (s) => console.log(`• ${s}`);
+// The wizard's first step: choose the evidence, then the file picker appears.
+const openUpload = async (kind) => {
+  await page.goto(`${BASE}/autopsy/new`);
+  await page.getByRole("radio", { name: kind }).click();
+  await page.getByRole("button", { name: "Continue to upload" }).click();
+};
+const reviewAndRun = async () => {
+  await page.getByRole("button", { name: "Review audit" }).click();
+  await page.getByRole("button", { name: "Run autopsy" }).click();
+};
 
 step("landing");
 await page.goto(BASE);
-await page.getByRole("heading", { name: "Your backtest looks profitable. But is it trustworthy?" }).waitFor();
-await page.getByText("Run your first autopsy").waitFor();
+await page.getByRole("heading", { name: "Your backtest looks profitable. Prove that it deserves to be." }).waitFor();
+const launch = page.locator("#launch");
+await launch.getByRole("link", { name: "Run your first autopsy" }).waitFor();
 await page.locator("article[data-sample]", { hasText: "robust trend follower" }).last().waitFor();
 await page.getByRole("tablist", { name: "Sample audits" }).waitFor();
 await shot("01-landing");
@@ -26,13 +37,13 @@ await shot("01-landing");
 step("landing launcher, gallery filter and inspect dialog");
 const launcher = page.getByRole("tablist", { name: "Evidence type" });
 await launcher.getByRole("tab", { name: /Price bars|Bars/ }).click();
-if ((await page.getByRole("link", { name: "Run your first autopsy" }).getAttribute("href")) !== "/autopsy/new?kind=ohlcv") errors.push("launcher link does not carry the workflow");
+if ((await launch.getByRole("link", { name: "Run your first autopsy" }).getAttribute("href")) !== "/autopsy/new?kind=ohlcv") errors.push("launcher link does not carry the workflow");
 await launcher.getByRole("tab", { name: "Trades" }).click();
 await page.getByRole("tablist", { name: "Filter samples" }).getByRole("tab", { name: "ML signals" }).click();
 await page.locator("article[data-sample]", { hasText: "robust trend follower" }).waitFor({ state: "detached" });
 await page.getByRole("tablist", { name: "Filter samples" }).getByRole("tab", { name: "All" }).click();
-await page.locator("article[data-sample]", { hasText: "overfitted strategy" }).getByRole("button", { name: /Inspect/ }).click();
-const dlg = page.getByRole("dialog", { name: "overfitted strategy" });
+await page.locator("article[data-sample]", { hasText: /overfitted strategy/i }).getByRole("button", { name: /Inspect/ }).click();
+const dlg = page.getByRole("dialog", { name: /overfitted strategy/i });
 await dlg.getByText("Synthetic data.").waitFor();
 await dlg.getByText("Audit configuration").waitFor();
 await page.keyboard.press("Escape");
@@ -68,16 +79,17 @@ for (let i = 0; i < 200; i++) {
 rows.push("201,SYN,not a date,2023-08-01 10:00,long,100,100,101,1,99");
 const csv = "/tmp/e2e_trades.csv";
 fs.writeFileSync(csv, rows.join("\n"));
-await page.goto(`${BASE}/autopsy/new`);
+await openUpload(/Trade history/);
 await page.locator('input[type="file"]').first().setInputFiles(csv);
 await page.getByRole("button", { name: "Validate data" }).waitFor();
 await shot("04-mapping");
 await page.getByRole("button", { name: "Validate data" }).click();
 await page.getByRole("heading", { name: "Data-quality report" }).waitFor();
 await page.getByText("invalid timestamp").first().waitFor();
+await page.getByRole("button", { name: "Continue to configuration" }).click();
 await page.locator("label", { hasText: "Claimed Sharpe" }).locator("input").fill("3.5");
 await shot("05-configure");
-await page.getByRole("button", { name: "Run autopsy" }).click();
+await reviewAndRun();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
 await page.getByRole("heading", { name: "Claimed vs recalculated" }).waitFor();
@@ -93,13 +105,14 @@ for (let i = 40; i >= 1; i--) { // newest first, exit row before entry, like the
 }
 const tvFile = "/tmp/e2e_tradingview.csv";
 fs.writeFileSync(tvFile, tv.join("\n"));
-await page.goto(`${BASE}/autopsy/new`);
+await openUpload(/Trade history/);
 await page.locator('input[type="file"]').first().setInputFiles(tvFile);
 await page.getByText("Recognised: TradingView Strategy Tester (List of trades)").waitFor();
 await page.getByText("80 source rows became 40 trades").first().waitFor();
 await page.getByRole("button", { name: "Validate data" }).click();
 await page.getByRole("heading", { name: "Data-quality report" }).waitFor();
-await page.getByRole("button", { name: "Run autopsy" }).click();
+await page.getByRole("button", { name: "Continue to configuration" }).click();
+await reviewAndRun();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
 await page.getByRole("tab", { name: "Data & Reproducibility" }).click();
@@ -120,7 +133,7 @@ step("platform import: MetaTrader 5 HTML report (UTF-16, as the terminal saves i
   const html = `<html><body><table><tr><th colspan=13><b>Deals</b></th></tr>${rows.join("")}</table></body></html>`;
   const mt5File = "/tmp/e2e_synthetic_ReportTester.htm";
   fs.writeFileSync(mt5File, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(html, "utf16le")]));
-  await page.goto(`${BASE}/autopsy/new`);
+  await openUpload(/Trade history/);
   await page.locator('input[type="file"]').first().setInputFiles(mt5File);
   await page.getByText("Recognised: MetaTrader 5 Strategy Tester (Deals)").waitFor();
 }
@@ -149,25 +162,25 @@ step("returns audit with an uploaded variant grid");
   fs.writeFileSync("/tmp/e2e_synthetic_grid.csv", ["date," + Array.from({ length: 8 }, (_, j) => `lookback=${10 * ((j % 4) + 1)}|z=${j < 4 ? 1 : 2}`).join(","), ...days.map((d, i) => d + "," + grid[i].map((x) => x.toFixed(6)).join(","))].join("\n"));
   fs.writeFileSync("/tmp/e2e_synthetic_returns.csv", ["date,return", ...days.map((d, i) => `${d},${grid[i][2].toFixed(6)}`)].join("\n"));
 }
-await page.goto(`${BASE}/autopsy/new`);
-await page.getByRole("radio", { name: /Return/ }).click();
+await openUpload(/Return series/);
 await page.locator('input[type="file"]').first().setInputFiles("/tmp/e2e_synthetic_returns.csv");
 await page.getByRole("button", { name: "Validate data" }).click();
 await page.getByRole("heading", { name: "Data-quality report" }).waitFor();
+await page.getByRole("button", { name: "Continue to configuration" }).click();
 await page.getByLabel("Trial grid CSV").setInputFiles("/tmp/e2e_synthetic_grid.csv");
 await page.getByText("Usable variants").waitFor();
 await page.locator("label", { hasText: "Which variant is the strategy being audited?" }).locator("select").selectOption("lookback=30|z=1");
 await shot("06b-grid-configure");
-await page.getByRole("button", { name: "Run autopsy" }).click();
+await reviewAndRun();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
 await page.getByRole("tab", { name: "Robustness Laboratory" }).click();
-await page.getByText("Uploaded variant grid").waitFor();
-await page.getByText("Probability of Backtest Overfitting").waitFor();
+await page.getByText("Uploaded variant grid").first().waitFor();
+await page.getByText("Probability of Backtest Overfitting").first().waitFor();
 // parameter-aware grid: names like lookback=30|z=1 enable walk-forward re-selection and the heatmap
 await page.getByRole("heading", { name: "Walk-forward validation" }).waitFor();
-await page.getByText("Centre of the neighbourhood").waitFor();
-await page.getByText("across the parameter grid").waitFor();
+await page.getByText("Centre of the neighbourhood").first().waitFor();
+await page.getByText("across the parameter grid").first().waitFor();
 await shot("06c-grid-result");
 
 step("compare audits");
@@ -215,7 +228,7 @@ await page.goto(BASE);
 await page.locator("article[data-sample]", { hasText: "leaky ML signal" }).last().getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 120_000 });
-await page.getByText("Headline signal statistics").waitFor();
+await page.getByText("Headline signal statistics").first().waitFor();
 if (await page.getByRole("tab", { name: "Risk Laboratory" }).count()) throw new Error("performance tabs shown for an ML audit");
 await shot("06f-ml-summary");
 await page.getByRole("tab", { name: "Signal Laboratory" }).click();
@@ -259,9 +272,12 @@ await mp.goto(BASE);
 if (SHOTS) await mp.screenshot({ path: `${SHOTS}/09-mobile-landing.png`, fullPage: false });
 await mp.goto(`${BASE}/overview`);
 await mp.getByRole("button", { name: "Open menu" }).click();
-await mp.getByRole("link", { name: "Risk Laboratory" }).waitFor();
-const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-if (overflow) errors.push("mobile: horizontal overflow on /overview");
+await mp.getByRole("link", { name: "Risk Laboratory", exact: true }).waitFor();
+for (const p of ["/overview", "/", "/audits", "/autopsy/new", "/reports", "/settings", "/docs"]) {
+  await mp.goto(`${BASE}${p}`);
+  await mp.waitForLoadState("networkidle");
+  if (await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) errors.push(`mobile: horizontal overflow on ${p}`);
+}
 
 step("access key: open the same audits on a second device");
 await page.goto(`${BASE}/settings`);
