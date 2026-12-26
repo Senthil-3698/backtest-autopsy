@@ -371,22 +371,42 @@ export class ApiError extends Error {
   }
 }
 
+function errorMessage(status: number, statusText: string, body: string): string {
+  try {
+    const j = JSON.parse(body);
+    if (typeof j.detail === "string") return j.detail;
+    if (Array.isArray(j.detail)) return j.detail.map((d: { loc?: string[]; msg: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg}`).join("; ");
+  } catch {
+    // Non-JSON error body: usually the host's proxy page while the server wakes up or restarts.
+    if (status === 502 || status === 503 || status === 504) return "The server is starting up or busy. Please try again in a minute.";
+  }
+  return `${status} ${statusText}`;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin", ...init });
-  if (!res.ok) {
-    let msg = `${res.status} ${res.statusText}`;
-    try {
-      const j = await res.json();
-      if (typeof j.detail === "string") msg = j.detail;
-      else if (Array.isArray(j.detail)) msg = j.detail.map((d: { loc?: string[]; msg: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg}`).join("; ");
-    } catch {
-      // Non-JSON error body: usually the host's proxy page while the server wakes up or restarts.
-      if (res.status === 502 || res.status === 503 || res.status === 504) msg = "The server is starting up or busy. Please try again in a minute.";
-    }
-    throw new ApiError(res.status, msg);
-  }
+  if (!res.ok) throw new ApiError(res.status, errorMessage(res.status, res.statusText, await res.text()));
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** Multipart upload. XMLHttpRequest is used because fetch cannot report how much has been sent. */
+function sendForm<T>(path: string, fd: FormData, onProgress?: (sent: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", path);
+    if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => {
+      if (x.status < 200 || x.status >= 300) return reject(new ApiError(x.status, errorMessage(x.status, x.statusText, x.responseText)));
+      try {
+        resolve(JSON.parse(x.responseText) as T);
+      } catch {
+        reject(new ApiError(x.status, "The server sent an unreadable reply. Please try again."));
+      }
+    };
+    x.onerror = () => reject(new ApiError(0, "The upload was interrupted. Check your connection and try again."));
+    x.send(fd);
+  });
 }
 
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -401,16 +421,16 @@ export const api = {
   revealKey: () => call<AccessKey>("/api/v1/access-key/reveal", { method: "POST" }),
   useKey: (key: string) => call<{ analyses: number; datasets: number }>("/api/v1/access-key/use", json({ key })),
   rotateKey: () => call<AccessKey>("/api/v1/access-key/rotate", { method: "POST" }),
-  upload: (file: File, kind?: Kind) => {
+  upload: (file: File, kind?: Kind, onProgress?: (sent: number) => void) => {
     const fd = new FormData();
     fd.append("file", file);
     if (kind) fd.append("kind", kind);
-    return call<{ dataset: DatasetInfo; preview: Preview }>("/api/v1/datasets", { method: "POST", body: fd });
+    return sendForm<{ dataset: DatasetInfo; preview: Preview }>("/api/v1/datasets", fd, onProgress);
   },
   uploadTrialGrid: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
-    return call<TrialGridUpload>("/api/v1/trial-grids", { method: "POST", body: fd });
+    return sendForm<TrialGridUpload>("/api/v1/trial-grids", fd);
   },
   compare: (ids: string[]) => call<Comparison>(`/api/v1/compare?ids=${ids.map(encodeURIComponent).join(",")}`),
   datasets: () => call<DatasetInfo[]>("/api/v1/datasets"),
@@ -420,7 +440,7 @@ export const api = {
   uploadMembership: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
-    return call<{ dataset: DatasetInfo; report: MembershipReport }>("/api/v1/membership-files", { method: "POST", body: fd });
+    return sendForm<{ dataset: DatasetInfo; report: MembershipReport }>("/api/v1/membership-files", fd);
   },
   createAnalysis: (body: Dict) => call<AnalysisSummary>("/api/v1/analyses", json(body)),
   analyses: () => call<AnalysisSummary[]>("/api/v1/analyses"),

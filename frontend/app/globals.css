@@ -1,21 +1,31 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
- * Design system: one palette, "Alpine slate".
- * Neutrals are a quiet cool stone; the single brand accent is a deep slate blue. Status colours are
- * the same desaturated family and always ship with an icon and a text label (never colour alone).
- * Chart series 1-4 were validated with the dataviz palette checker (lightness band, chroma floor,
- * colour-vision separation, normal-vision floor, 3:1 contrast) in both themes.
+ * Design system: "Research terminal". Dark first; the light theme uses the same roles.
+ * Lime is the signature accent and is reserved for: the primary action, the active or selected
+ * thing, and the strategy under audit in a chart. Everything else is neutral or a status colour,
+ * and status colours always ship with an icon and a text label (never colour alone).
+ *
+ *   --bg page · --bg2 sidebar and top bar · --panel cards · --raise popovers, hover, wells
+ *   --cta/--cta-ink primary button · --accent lime for text, icons and rules
+ *
+ * --series-1..4 (audit comparison) were checked with the dataviz palette validator on --panel in
+ * both themes. --chart-1 (the audited strategy) sits outside the categorical lightness band on
+ * purpose: it is only ever shown against the grey benchmark, never beside another category.
  */
 @theme inline {
-  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "SFMono-Regular", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --color-bg: var(--bg);
+  --color-bg2: var(--bg2);
   --color-panel: var(--panel);
   --color-panel2: var(--panel2);
+  --color-raise: var(--raise);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
@@ -24,96 +34,96 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-cta: var(--cta);
+  --color-cta-ink: var(--cta-ink);
   --color-critical: var(--critical);
   --color-high: var(--high);
   --color-moderate: var(--moderate);
   --color-low: var(--low);
   --color-ok: var(--ok);
   --color-na: var(--na);
-  --radius-card: 12px;
+  --radius-card: 8px;
   --shadow-card: var(--card-shadow);
+  --shadow-pop: var(--pop-shadow);
 }
 
 :root,
-[data-theme="light"] {
-  color-scheme: light;
-  --bg: #f5f6f5;
-  --panel: #ffffff;
-  --panel2: #f0f2f1;
-  --line: #e4e7e6;
-  --line-strong: #d3d8d7;
-  --ink: #1a2126;
-  --muted: #4f5a62;
-  --subtle: #656f76;
-  --accent: #1f4e80;
-  --accent-ink: #ffffff;
-  --accent-soft: #e8eef5;
-  --critical: #a63f3b;
-  --high: #985816;
-  --moderate: #776515;
-  --low: #55697a;
-  --ok: #2b6b5e;
-  --na: #626b72;
-  --card-shadow: 0 1px 2px rgb(26 33 38 / 0.04), 0 1px 1px rgb(26 33 38 / 0.02);
-  --chart-grid: #eceeed;
-  --chart-1: #2563a8;
-  --series-1: #2563a8;
-  --series-2: #c2573a;
-  --series-3: #00897b;
-  --series-4: #b8860b;
-  --chart-ctx: #9aa3a9;
-  --chart-neg: #c2573a;
-  --div-pos: #2563a8;
-  --div-neg: #c2573a;
-  --div-mid: #eef0ef;
-}
-
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1316;
-  --panel: #151a1e;
-  --panel2: #1b2126;
-  --line: #242b31;
-  --line-strong: #313a41;
-  --ink: #e7ebed;
-  --muted: #9aa5ad;
-  --subtle: #7f8a92;
-  --accent: #8db2db;
-  --accent-ink: #0c1620;
-  --accent-soft: #1c2733;
-  --critical: #e08178;
-  --high: #dd9d5e;
-  --moderate: #cdb85e;
-  --low: #a2b2c1;
-  --ok: #6fb8a6;
-  --na: #8a949b;
+  --bg: #090d13;
+  --bg2: #0e141d;
+  --panel: #151c27;
+  --panel2: #1b2633;
+  --raise: #1b2633;
+  --line: #263241;
+  --line-strong: #35455a;
+  --ink: #f3f5f8;
+  --muted: #a1acbb;
+  --subtle: #929eae;
+  --accent: #c7ff55;
+  --accent-ink: #0c1206;
+  --accent-soft: rgb(199 255 85 / 0.1);
+  --cta: #c7ff55;
+  --cta-ink: #0c1206;
+  --critical: #ff7a84;
+  --high: #f0ad55;
+  --moderate: #ddd06c;
+  --low: #69a9ff;
+  --ok: #35d49a;
+  --na: #a1acbb;
   --card-shadow: none;
-  --chart-grid: #20272c;
-  --chart-1: #4d8ad0;
+  --pop-shadow: 0 16px 48px -12px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(0 0 0 / 0.2);
+  --chart-grid: #212c3a;
+  --chart-1: #c7ff55;
+  --chart-bar: #4d8ad0;
+  --chart-ctx: #76869a;
+  --chart-neg: #e8636c;
   --series-1: #4d8ad0;
   --series-2: #db6e4b;
   --series-3: #14a08f;
   --series-4: #be8b22;
-  --chart-ctx: #66717a;
-  --chart-neg: #db6e4b;
   --div-pos: #4d8ad0;
   --div-neg: #db6e4b;
-  --div-mid: #262d33;
+  --div-mid: #202b39;
 }
 
-/* Landing page, dark theme: the "obsidian" neutrals (near-black surfaces, hairline white borders).
- * The light theme keeps Alpine slate. --subtle is lifted from zinc-500 to meet 4.5:1 on #0a0a0b. */
-[data-theme="dark"] .ba-studio {
-  --bg: #0a0a0b;
-  --panel: #121215;
-  --panel2: #18181d;
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.16);
-  --ink: #f4f4f6;
-  --muted: #a1a1aa;
-  --subtle: #8b8b94;
-  --accent-soft: rgb(141 178 219 / 0.12);
-  --chart-grid: rgb(255 255 255 / 0.06);
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f5f7;
+  --bg2: #fafbfc;
+  --panel: #ffffff;
+  --panel2: #edf0f4;
+  --raise: #ffffff;
+  --line: #dce2e9;
+  --line-strong: #bcc7d3;
+  --ink: #0e141d;
+  --muted: #465262;
+  --subtle: #596676;
+  --accent: #466500;
+  --accent-ink: #ffffff;
+  --accent-soft: #eef6da;
+  --cta: #0e141d;
+  --cta-ink: #c7ff55;
+  --critical: #b8303a;
+  --high: #8f5200;
+  --moderate: #6d6000;
+  --low: #1f5fae;
+  --ok: #0f6b4a;
+  --na: #56636f;
+  --card-shadow: 0 1px 2px rgb(14 20 29 / 0.04);
+  --pop-shadow: 0 16px 48px -16px rgb(14 20 29 / 0.28);
+  --chart-grid: #e8ecf1;
+  --chart-1: #5b8a0a;
+  --chart-bar: #2563a8;
+  --chart-ctx: #8794a3;
+  --chart-neg: #c2453f;
+  --series-1: #2563a8;
+  --series-2: #c2573a;
+  --series-3: #00897b;
+  --series-4: #b8860b;
+  --div-pos: #2563a8;
+  --div-neg: #c2573a;
+  --div-mid: #eef1f4;
 }
 
 html,
@@ -121,22 +131,24 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-feature-settings: "cv11", "ss01";
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Figures: tabular lining numerals in the body face. */
-.num {
-  font-variant-numeric: tabular-nums lining-nums;
-  font-feature-settings: "tnum", "lnum", "cv11";
+/* Figures. Large values use the text face with tabular numerals; figures in tables and definition
+ * lists use the mono face so columns line up digit by digit. */
+@layer components {
+  .num { font-variant-numeric: tabular-nums lining-nums; }
+  td.num, dd.num, .fig { font-family: var(--font-mono); font-size: 0.94em; font-variant-numeric: tabular-nums lining-nums; }
 }
 
-code,
-.code {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
+@layer components {
+  code,
+  .code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+  }
 }
 
 ::selection {
@@ -147,16 +159,17 @@ code,
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
+/* Recharts 3 writes the tick colour as an inline style, so this has to outrank it. */
 .recharts-cartesian-axis-tick-value {
-  fill: var(--muted);
+  fill: var(--muted) !important;
   font-size: 11px;
 }
 
 .recharts-label {
-  fill: var(--muted);
+  fill: var(--muted) !important;
   font-size: 11px;
 }
 
@@ -181,18 +194,6 @@ code,
 }
 @keyframes ba-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ba-draw { to { stroke-dashoffset: 0; } }
-@keyframes ba-scan {
-  0% { left: -4rem; opacity: 0; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { left: 100%; opacity: 0; }
-}
-@keyframes ba-grid-pan { to { transform: translate(-48px, -48px); } }
-@keyframes ba-drift {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(-3%, 1.5%, 0); }
-}
-@keyframes ba-marquee { to { transform: translateX(-50%); } }
 @keyframes ba-pulse {
   0%, 100% { opacity: 0.35; transform: scale(1); }
   50% { opacity: 1; transform: scale(1.35); }
@@ -206,41 +207,17 @@ code,
 @keyframes ba-bar { from { transform: scaleX(0); } }
 .ba-bar { transform-origin: left center; animation: ba-bar 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s backwards; }
 .ba-pulse { animation: ba-pulse 2.4s ease-in-out infinite; }
-.ba-marquee { animation: ba-marquee 60s linear infinite; }
-.ba-marquee-wrap:hover .ba-marquee,
-.ba-marquee-wrap:focus-within .ba-marquee { animation-play-state: paused; }
-.ba-drift { animation: ba-drift 26s ease-in-out infinite; }
-.ba-grid-pan { animation: ba-grid-pan 18s linear infinite; }
 .ba-skeleton {
   background: linear-gradient(90deg, var(--panel2) 0%, var(--line) 50%, var(--panel2) 100%);
   background-size: 200% 100%;
   animation: ba-shimmer 1.4s linear infinite;
 }
 
-/* Reveal on scroll (see components/motion.tsx). Without JavaScript content stays visible. */
-.js [data-reveal] { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
-.js [data-reveal][data-shown="true"] { opacity: 1; transform: none; }
-
 /* Card lift on hover for interactive cards only. */
 .ba-lift { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
-.ba-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px -12px rgb(15 30 50 / 0.25); border-color: var(--line-strong); }
+.ba-lift:hover { transform: translateY(-2px); border-color: var(--line-strong); }
 
-/* Spotlight: a soft radial highlight that follows the pointer (position set from JS). */
-.ba-spot { position: relative; isolation: isolate; }
-.ba-spot::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  opacity: 0;
-  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%);
-  transition: opacity 0.3s ease;
-}
-.ba-spot:hover::before { opacity: 1; }
 
-/* Hairline glass for the sticky landing navigation. */
-.ba-glass { background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -249,14 +226,15 @@ code,
     animation: none !important;
     transition: none !important;
   }
-  .js [data-reveal] { opacity: 1; transform: none; }
 }
 
-input[type="checkbox"],
-input[type="radio"] {
-  accent-color: var(--accent);
-  width: 16px;
-  height: 16px;
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+  }
 }
 
 /* The chevron is Lucide's chevron-down path, inlined because native selects cannot hold a component. */
@@ -267,3 +245,24 @@ select {
   background-position: right 10px center;
   padding-right: 34px !important;
 }
+
+/* Fine measurement grid used behind hero and laboratory headers. Purely structural: no values. */
+.ba-grid {
+  background-image: linear-gradient(var(--chart-grid) 1px, transparent 1px), linear-gradient(90deg, var(--chart-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* "Unable to assess" is hatched wherever it is drawn as an area, so it can't be read as a pass. */
+.ba-hatch { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--na) 38%, transparent) 0 2px, transparent 2px 6px); }
+
+/* Dialogs and popovers */
+dialog.ba-dialog { margin: auto; }
+dialog.ba-dialog[open] { animation: ba-fade-up 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+dialog.ba-dialog::backdrop { background: rgb(4 7 11 / 0.66); }
+
+math { font-size: 1.08em; }
+math[display="block"] { margin: 0; text-align: left; }
+
+dialog.ba-drawer[open] { animation: ba-drawer 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+dialog.ba-drawer::backdrop { background: rgb(4 7 11 / 0.6); }
+@keyframes ba-drawer { from { transform: translateX(-100%); } }

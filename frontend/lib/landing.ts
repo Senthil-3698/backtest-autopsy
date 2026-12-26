@@ -1,6 +1,7 @@
 // Content for the landing page. Every figure and claim here describes what the engine and API
 // actually do; limits that the server can change are fetched from /api/v1/meta at runtime instead.
 
+import type { LabId } from "@/components/glyphs";
 import type { Kind } from "./api";
 
 export const EASE = [0.22, 1, 0.36, 1] as const;
@@ -56,31 +57,30 @@ export const FORMATS: Record<string, { label: string; help: string }> = {
 };
 
 export interface Lab {
-  id: string;
+  id: LabId;
   title: string;
   body: string;
   checks: string[];
   href?: string;
-  span: "wide" | "tall" | "base";
 }
 
 export const LABS: Lab[] = [
-  { id: "analytics", title: "Strategy Analytics", span: "wide", href: "/lab/analytics",
+  { id: "analytics", title: "Strategy Analytics", href: "/lab/analytics",
     body: "Every headline number is recalculated from your raw rows and compared with what was claimed.",
     checks: ["Reported metrics verification", "Sharpe confidence interval", "Probabilistic Sharpe ratio", "Minimum track record length"] },
-  { id: "risk", title: "Risk Laboratory", span: "tall", href: "/lab/risk",
+  { id: "risk", title: "Risk Laboratory", href: "/lab/risk",
     body: "Drawdown depth and duration, tail shape and what happens to the edge as costs rise.",
     checks: ["Tail risk and return distribution", "Transaction-cost survival", "Profit concentration", "Delisting stress"] },
-  { id: "robustness", title: "Robustness Laboratory", span: "base", href: "/lab/robustness",
+  { id: "robustness", title: "Robustness Laboratory", href: "/lab/robustness",
     body: "Is the result a stable plateau or one lucky parameter?",
     checks: ["Probability of backtest overfitting", "Deflated Sharpe ratio", "Walk-forward selection", "Block bootstrap"] },
-  { id: "bias", title: "Bias Diagnostics", span: "base", href: "/lab/bias",
+  { id: "bias", title: "Bias Diagnostics", href: "/lab/bias",
     body: "The biases that make backtests look better than trading.",
     checks: ["Look-ahead", "Survivorship", "Point-in-time membership", "Regime dependence"] },
-  { id: "data", title: "Data & Reproducibility", span: "base",
+  { id: "data", title: "Data & Reproducibility",
     body: "Each audit records a SHA-256 of the file, a hash of the configuration, the engine version and every seed.",
     checks: ["Row-level validation", "Invalid rows counted, never dropped", "Seeds in the report"] },
-  { id: "ml", title: "ML signals", span: "base",
+  { id: "ml", title: "ML signals",
     body: "Skill that survives overlapping labels and purged cross-validation, or leakage that does not.",
     checks: ["Label overlap", "Purged CV sensitivity", "Train vs test decay", "Score rank IC"] },
 ];
@@ -95,7 +95,7 @@ export const PIPELINE = [
 
 export const FAQ: { q: string; a: string }[] = [
   { q: "Where is my data processed?", a: "On the Backtest Autopsy server, not in your browser. Uploaded files are never sent to third-party or AI services. You can delete a dataset, or everything you have uploaded, at any time from Settings." },
-  { q: "How long are files kept?", a: "Raw files and results are deleted automatically after the retention periods the server reports, shown in the launcher at the top of this page. Shared report links leave out your file name, column mapping and raw validation messages." },
+  { q: "How long are files kept?", a: "Raw files and results are deleted automatically after the retention periods the server reports, shown in the launcher at the end of this page. Shared report links leave out your file name, column mapping and raw validation messages." },
   { q: "Are the sample results real?", a: "They are real engine output on synthetic data. Each sample is generated to show one weakness, or none, and every page that shows one labels it synthetic. None of it represents real market or investment performance." },
   { q: "What does the integrity score mean?", a: "It summarises the quality of the evidence you supplied: whether the numbers reproduce, survive costs and hold up out of sample. It is not a probability of future profit." },
   { q: "What if a check cannot run on my data?", a: "It is reported as Unable to assess, with the reason. Missing evidence lowers coverage; it is never counted as a pass. The strongest clean label is \u201cNo issue detected within tested scope\u201d." },

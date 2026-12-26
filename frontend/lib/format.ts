@@ -22,7 +22,7 @@ export const SEVERITY_META: Record<SeverityKey, { label: string; short: string; 
 
 export const OUTCOME_CLS: Record<string, string> = {
   "Strong Evidence": "text-ok bg-ok/10",
-  "Conditional Evidence": "text-low bg-low/12",
+  "Conditional Evidence": "text-low bg-low/10",
   "Weak Evidence": "text-moderate bg-moderate/10",
   "High Integrity Concerns": "text-critical bg-critical/10",
   "Insufficient Evidence": "text-na bg-na/10",

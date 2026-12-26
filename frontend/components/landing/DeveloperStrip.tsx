@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { SNIPPET_LABEL, SNIPPETS, type SnippetLang } from "@/lib/landing";
 import { CopyButton } from "./CopyButton";
-import { PillTabs } from "./Tabs";
+import { TabList } from "./TabList";
 
 const LANGS = Object.keys(SNIPPETS) as SnippetLang[];
 
@@ -15,9 +15,9 @@ export function DeveloperStrip() {
   useEffect(() => setOrigin(window.location.origin), []);
   const code = SNIPPETS[lang].replaceAll("__ORIGIN__", origin);
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-panel">
+    <div className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
-        <PillTabs id="snippet" label="Language" size="sm" value={lang} onChange={setLang} items={LANGS.map((l) => ({ value: l, label: SNIPPET_LABEL[l] }))} />
+        <TabList id="snippet" label="Language" value={lang} onChange={setLang} items={LANGS.map((l) => ({ value: l, label: SNIPPET_LABEL[l] }))} />
         <CopyButton text={code} label="Copy code" />
       </div>
       <div id="snippet-panel" role="tabpanel" aria-labelledby={`snippet-tab-${lang}`}>
