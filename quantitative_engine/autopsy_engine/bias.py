@@ -18,6 +18,10 @@ from autopsy_engine.calibration import HLZ_P_HURDLE, HLZ_T_HURDLE
 
 D, S = Dimension, Severity
 
+SURVIVORSHIP_SIZE = ("Published estimates of the bias: about 1 percentage point a year for mutual-fund samples longer than 15 years "
+                     "(Carhart et al. 2002), and about 4 for holding the S&P 500 members of the end of 2001-2006 instead of those at "
+                     "the start, which also contains look-ahead (Daniel et al. 2008).")
+
 
 def _f(check_id: str, title: str, category: str, dim: Dimension, sev: Severity, technical: str, plain: str,
        evidence: dict[str, Any] | None = None, significance: str = "", limitations: str = "") -> Finding:
@@ -171,18 +175,20 @@ def check_dsr(returns: np.ndarray, n_trials: int | None, var_sr: float | None, d
 
 # ------------------------------------------------------------------ risk
 
+def tail_severity(skew: float | None, kurt: float | None, es_var_ratio: float | None, reject_normal: bool) -> Severity:
+    if (kurt is not None and kurt > 10) or (skew is not None and skew < -2):
+        return S.HIGH
+    if (kurt is not None and kurt > 3) or (skew is not None and skew < -0.5) or (es_var_ratio is not None and es_var_ratio > 1.8):
+        return S.MODERATE
+    return S.LOW if reject_normal else S.NONE_DETECTED
+
+
 def check_tail_risk(tails: dict[str, Any], kurt: float | None, skew: float | None) -> Finding:
     hv, hes = tails.get("historical_var"), tails.get("historical_es")
     if hv is None or hes is None:
         return _f("tail_risk", "Tail risk", "Risk", D.RISK_QUALITY, S.UNABLE, "Too few observations.", "Not enough data to estimate tail losses.")
     ratio = hes / hv if hv > 0 else None
-    sev = S.NONE_DETECTED
-    if kurt is not None and kurt > 10 or (skew is not None and skew < -2):
-        sev = S.HIGH
-    elif (kurt is not None and kurt > 3) or (skew is not None and skew < -0.5) or (ratio is not None and ratio > 1.8):
-        sev = S.MODERATE
-    elif tails.get("reject_normal_5pct"):
-        sev = S.LOW
+    sev = tail_severity(skew, kurt, ratio, bool(tails.get("reject_normal_5pct")))
     return _f("tail_risk", "Tail risk and return distribution", "Risk", D.RISK_QUALITY, sev,
               f"Historical VaR{tails['level']:.0%} = {hv:.2%}, ES = {hes:.2%} per period (ES/VaR = {ratio if ratio is None else round(ratio, 2)}); skew = {skew if skew is None else round(skew, 2)}, excess kurtosis = {kurt if kurt is None else round(kurt, 2)}; Jarque–Bera p = {tails.get('p_value')}.",
               "This looks at how bad the bad days are. Negative skew and fat tails mean occasional losses much larger than volatility suggests, which Sharpe ratios do not capture.",
@@ -192,7 +198,7 @@ def check_tail_risk(tails: dict[str, Any], kurt: float | None, skew: float | Non
 
 
 def check_drawdown(mdd: float, recovery: int | None, in_dd: bool, cagr: float | None) -> Finding:
-    sev = S.CRITICAL if mdd <= -0.6 else S.HIGH if mdd <= -0.4 else S.MODERATE if mdd <= -0.25 else S.LOW if mdd <= -0.15 else S.NONE_DETECTED
+    sev = S.CRITICAL if mdd <= -0.6 else S.HIGH if mdd <= -0.4 else S.MODERATE if mdd <= -0.2 else S.LOW if mdd <= -0.15 else S.NONE_DETECTED
     return _f("drawdown", "Drawdown severity", "Risk", D.RISK_QUALITY, sev,
               f"Maximum drawdown {mdd:.1%}; deepest episode {'recovered after ' + str(recovery) + ' periods' if recovery is not None else 'not recovered by the end of the data'}; currently in drawdown: {in_dd}; Calmar = {round(cagr / abs(mdd), 2) if cagr is not None and mdd < 0 else None}.",
               f"At its worst the strategy lost {abs(mdd):.0%} from a previous high." + (" It had not recovered by the end of the data." if recovery is None and mdd < 0 else ""),
@@ -330,7 +336,7 @@ def check_survivorship(flag: bool | None, n_symbols: int) -> Finding:
         t = f"User states the universe excludes delisted instruments ({n_symbols} symbols traded)."
         p = "The test universe contains only survivors, which systematically overstates returns for stock-selection strategies."
     return _f("survivorship", "Survivorship bias", "Survivorship", D.BIAS_EXPOSURE, sev, t, p, {"declared_includes_delisted": flag, "n_symbols": n_symbols},
-              "Survivorship bias commonly adds 1–4% a year to equity backtests.", "Based on the user's declaration; not independently verified.")
+              SURVIVORSHIP_SIZE, "Based on the user's declaration; not independently verified.")
 
 
 def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_delisted: bool | None, stress: dict[str, Any] | None = None) -> Finding:
@@ -374,7 +380,7 @@ def check_universe_history(sleeves: list[dict[str, Any]], declared_includes_deli
              + ("You stated delisted instruments were included, but none appear in this file." if declared_includes_delisted else
                 "It can also be legitimate (for example a fixed set of ETFs or futures), which the data alone cannot tell apart."))
     return _f("universe_history", "Universe history (survivorship evidence)", "Survivorship", D.BIAS_EXPOSURE, sev, t, p, ev,
-              "Survivor-only universes typically overstate equity strategy returns by 1–4% a year.",
+              SURVIVORSHIP_SIZE,
               "Derived from where each symbol's price history starts and ends and any supplied delisting returns; index membership dates are not available.")
 
 
@@ -735,7 +741,7 @@ def check_membership_coverage(cov: dict[str, Any]) -> Finding:
                "That is the signature of a universe built from today's survivors, which flatters results."
                if sev in (S.HIGH, S.MODERATE) else
                "Stocks that later left the index are represented about as well as those that stayed, as a point-in-time universe should be."),
-              ev, "Survivorship bias typically adds 1 to 4 percentage points a year to equity backtests (Elton, Gruber & Blake 1996).",
+              ev, SURVIVORSHIP_SIZE,
               "Coverage is measured on the dates present in your file and only for symbols the membership file names; it cannot check the membership file itself.")
 
 

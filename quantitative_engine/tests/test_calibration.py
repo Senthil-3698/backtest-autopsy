@@ -98,3 +98,21 @@ def test_registry_is_json_serialisable():
     reg = calibration.registry()
     json.dumps(reg)
     assert sum(reg["counts"].values()) == len(THRESHOLDS)
+
+
+@pytest.mark.parametrize("mdd,expected", [(-0.149, "none_detected"), (-0.15, "low"), (-0.199, "low"), (-0.20, "moderate"),
+                                          (-0.399, "moderate"), (-0.40, "high"), (-0.599, "high"), (-0.60, "critical")])
+def test_drawdown_levels_follow_managed_account_practice(mdd, expected):
+    assert bias.check_drawdown(mdd, None, False, 0.1).severity.value == expected
+
+
+def test_each_upgraded_check_says_what_remains_judgement():
+    upgraded = ("bootstrap_sharpe", "tail_risk", "drawdown", "benchmark", "ml_feature_leakage", "universe_membership",
+                "universe_lookahead", "ranking_breadth")
+    for c in upgraded:
+        assert THRESHOLDS[c].basis != "judgement" and "judgement" in THRESHOLDS[c].rationale, c
+
+
+def test_every_reference_is_used():
+    used = {r for t in THRESHOLDS.values() for r in t.references}
+    assert used == set(REFERENCES)

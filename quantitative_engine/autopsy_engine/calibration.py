@@ -3,8 +3,8 @@
 Every severity rule in :mod:`autopsy_engine.bias` is listed here with its basis:
 
 * ``published``  - the cut-off is the value a cited paper proposes or uses as its decision rule;
-* ``informed``   - the cut-off is a judgement, positioned using magnitudes reported in cited
-  studies of real backtest and live-performance outcomes;
+* ``informed``   - the cut-off is a judgement, positioned using figures reported in cited studies
+  (live or out-of-sample outcomes, market data, or documented practice);
 * ``judgement``  - a documented judgement call with no direct published anchor (calibrated on
   labelled synthetic data only).
 
@@ -26,7 +26,7 @@ from scipy import stats
 
 from autopsy_engine.schemas import Severity
 
-CALIBRATION_VERSION = "1.0"
+CALIBRATION_VERSION = "1.1"
 
 Basis = Literal["published", "informed", "judgement"]
 
@@ -101,6 +101,42 @@ REFERENCES: dict[str, Reference] = {r.id: r for r in (
               "Novy-Marx, R. & Velikov, M. (2016). A Taxonomy of Anomalies and Their Trading Costs. Review of Financial Studies 29(1), 104-147.",
               "Most anomalies with one-sided monthly turnover below 50% keep significant net spreads after costs; few higher-turnover strategies do. Costs always reduce significance.",
               "https://www.nber.org/papers/w20721"),
+    Reference("ledoit_wolf_2008",
+              "Ledoit, O. & Wolf, M. (2008). Robust Performance Hypothesis Testing with the Sharpe Ratio. Journal of Empirical Finance 15(5), 850-859.",
+              "Tests Sharpe ratios with a block-bootstrap confidence interval and rejects equality when zero lies outside it; the applications use 95% intervals. Standard tests are not valid for heavy-tailed or serially dependent returns.",
+              "https://ideas.repec.org/a/eee/empfin/v15y2008i5p850-859.html"),
+    Reference("daniel_moskowitz_2016",
+              "Daniel, K. & Moskowitz, T. J. (2016). Momentum Crashes. Journal of Financial Economics 122(2), 221-247 (NBER WP 20439).",
+              "Skewness of monthly log returns, 1927-2013: -0.57 for the US market and -4.70 for the winners-minus-losers momentum strategy, which lost 74% in its worst month.",
+              "https://www.nber.org/papers/w20439"),
+    Reference("chekhlov_2003",
+              "Chekhlov, A., Uryasev, S. & Zabarankin, M. (2003). Portfolio Optimization with Drawdown Constraints. Working paper, University of Florida.",
+              "Describes practice for managed accounts: a drawdown of about 15% typically triggers a warning, about 20% a shutdown, and a client is unlikely to tolerate 50%.",
+              "https://www.cis.upenn.edu/~mkearns/finread/drawdown.pdf"),
+    Reference("bossert_2010",
+              "Bossert, T., Füss, R., Rindler, P. & Schneider, C. (2010). How \"Informative\" Is the Information Ratio for Evaluating Mutual Fund Managers? Journal of Investing, Spring 2010, 67-81.",
+              "Annualised information ratio needed to reach the top quartile of equity funds, 1998-2008: 0.28 in the US, 0.32 in the UK, 0.40 in Europe. Cites Grinold & Kahn (2000), who put the top quartile at 0.5.",
+              "https://www.alexandria.unisg.ch/entities/publication/2f89b478-5438-48fe-8abc-2b98a8cc0fa1"),
+    Reference("gu_kelly_xiu_2020",
+              "Gu, S., Kelly, B. & Xiu, D. (2020). Empirical Asset Pricing via Machine Learning. Review of Financial Studies 33(5), 2223-2273 (NBER WP 25398).",
+              "The best of the machine-learning models compared reaches a monthly out-of-sample R-squared of 0.40% for individual US stocks, equivalent to a correlation of roughly 0.06.",
+              "https://www.nber.org/papers/w25398"),
+    Reference("daniel_sornette_2008",
+              "Daniel, G., Sornette, D. & Wohrmann, P. (2008). Look-Ahead Benchmark Bias in Portfolio Performance Evaluation. Swiss Finance Institute Research Paper 08-33 (arXiv:0810.1922).",
+              "Holding the S&P 500 members of the end of 2006 from January 2001 earned 6.4% a year against 2.3% for the members known in January 2001 (Sharpe ratio 0.4 against 0.1).",
+              "https://arxiv.org/abs/0810.1922"),
+    Reference("carhart_2002",
+              "Carhart, M. M., Carpenter, J. N., Lynch, A. W. & Musto, D. K. (2002). Mutual Fund Survivorship. Review of Financial Studies 15(5), 1439-1463.",
+              "The survivor bias in average annual fund performance grows from 0.07% for one-year samples to about 1% for samples longer than 15 years.",
+              "https://pages.stern.nyu.edu/~jcarpen0/pdfs/CarhartCarpenterLynchMusto.pdf"),
+    Reference("fama_french_1993",
+              "Fama, E. F. & French, K. R. (1993). Common Risk Factors in the Returns on Stocks and Bonds. Journal of Financial Economics 33(1), 3-56.",
+              "The value and growth portfolios hold the top and bottom 30% of stocks by book-to-market ratio (30th and 70th NYSE percentiles).",
+              "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/six_portfolios.html"),
+    Reference("boudoukh_2019",
+              "Boudoukh, J., Israel, R. & Richardson, M. (2019). Long-Horizon Predictability: A Cautionary Tale. Financial Analysts Journal 75(1), 17-30.",
+              "Overlapping long-horizon returns add only marginal information, and the usual adjustments for overlap leave t-statistics greatly overstated.",
+              "https://www.aqr.com/Insights/Research/Working-Paper/Long-Horizon-Predictability-A-Cautionary-Tale"),
 )}
 
 
@@ -114,24 +150,28 @@ THRESHOLDS: dict[str, ThresholdBasis] = {t.check_id: t for t in (
     ThresholdBasis("pnl_reconciliation", "Low below 2% mismatched trades, Moderate below 10%, High above.", _J),
     ThresholdBasis("claimed_metrics", "Critical if two or more claimed metrics overstate the recalculation; High if one does; Moderate for differences in the other direction.", _J),
     ThresholdBasis("reproduction", "Informational: the engine re-runs the strategy from raw data.", _J),
-    ThresholdBasis("corporate_actions", "Moderate or Low when extreme single-bar moves appear without adjusted prices.", _J),
+    ThresholdBasis("corporate_actions", "High when extreme single-bar moves appear and prices are neither adjusted nor declared so; Moderate when they appear anyway; Low when the adjustment status is unknown. For uploaded trades and returns: Moderate if declared unadjusted.", _J),
     # statistical reliability
     ThresholdBasis("sample_size", "PSR(0) below 0.95 is a concern (Low 0.90-0.95, Moderate 0.50-0.90, High below 0.50); MinTRL at 95% longer than the record is Moderate; fewer than 126 observations High, fewer than 30 Critical.", _P,
                    ("bailey_ldp_2012",), "The 95% decision level and the MinTRL definition follow Bailey & López de Prado (2012); the lower bands and the observation counts are judgement."),
-    ThresholdBasis("bootstrap_sharpe", "High if the 95% block-bootstrap interval lies at or below zero; Moderate if it includes zero; Low if its lower end is below 0.3.", _J,
-                   rationale="The 95% interval is conventional; the 0.3 margin is judgement."),
+    ThresholdBasis("bootstrap_sharpe", "High if the 95% block-bootstrap interval lies at or below zero; Moderate if it includes zero; Low if its lower end is below 0.3.", _P,
+                   ("ledoit_wolf_2008",), "Whether zero lies inside a 95% block-bootstrap interval is the paper's decision rule. It applies it to the difference of two Sharpe ratios with a studentised interval; here it is applied to one Sharpe ratio against zero. The 0.3 margin is judgement."),
     ThresholdBasis("deflated_sharpe", "DSR below 0.95 is a concern (Low 0.90-0.95, Moderate 0.50-0.90, High below 0.50).", _P,
                    ("bailey_ldp_2014", "wiecki_2016"), "The paper's worked example (DSR 0.9004) fails its 95% level and is graded Low here, never 'No issue detected'."),
     ThresholdBasis("ranking_signal", "Low if the mean rank IC t-statistic is below 3.0, even when it clears the conventional 2.0; Moderate if the IC is not positive while the backtest is profitable.", _P,
                    ("hlz_2016", "hxz_2020"), "Calibration 1.0 raised the clean bar from t = 2 to the multiple-testing hurdle t = 3 (85% of replicated anomalies fail it)."),
     ThresholdBasis("ml_predictive_skill", "High if the IC is not positive; Moderate if p >= 0.05; Low if p >= 0.0027 (the two-sided equivalent of t = 3) or the bootstrap interval includes zero.", _P,
                    ("hlz_2016", "hxz_2020"), "Calibration 1.0 replaced the p < 0.01 clean bar with the t > 3.0 hurdle."),
-    ThresholdBasis("ml_label_overlap", "Moderate if fewer than 20% of labels are independent, Low below 50%.", _J),
+    ThresholdBasis("ml_label_overlap", "Moderate if fewer than 20% of labels are independent, Low below 50%.", _J, ("boudoukh_2019",),
+                   "The reference supports counting overlapping labels as less evidence; it gives no cut-off, so the levels remain judgement."),
     # risk
-    ThresholdBasis("tail_risk", "High if excess kurtosis above 10 or skew below -2; Moderate if excess kurtosis above 3, skew below -0.5 or ES/VaR above 1.8; Low if normality is rejected.", _J),
-    ThresholdBasis("drawdown", "Critical at -60% or worse, High at -40%, Moderate at -25%, Low at -15%.", _J),
+    ThresholdBasis("tail_risk", "High if excess kurtosis above 10 or skew below -2; Moderate if excess kurtosis above 3, skew below -0.5 or ES/VaR above 1.8; Low if normality is rejected.", _I, ("daniel_moskowitz_2016",),
+                   "The skewness levels sit just above the long-run US market (-0.57) and well above momentum (-4.70), a profitable strategy known for crashes. Kurtosis and ES/VaR levels are judgement."),
+    ThresholdBasis("drawdown", "Critical at -60% or worse, High at -40%, Moderate at -20%, Low at -15%.", _I, ("chekhlov_2003",),
+                   "Low and Moderate are the typical warning and shutdown levels the paper describes for managed accounts; calibration 1.1 moved Moderate from -25% to -20%. The -50% it calls unlikely to be tolerated is graded High. The High and Critical levels are judgement: Critical alone decides the verdict, and a long-only stock index can fall by half."),
     ThresholdBasis("trade_concentration", "High if profit disappears without the best 5% of trades; Moderate if less than 30% of it remains; Low if one symbol earns over 70%.", _J),
-    ThresholdBasis("benchmark", "Concern when beta is above 0.8 with no positive alpha, or above 0.5 with information ratio below 0.3, or information ratio below zero.", _J),
+    ThresholdBasis("benchmark", "Concern when beta is above 0.8 with no positive alpha, or above 0.5 with information ratio below 0.3, or information ratio below zero.", _I, ("bossert_2010",),
+                   "0.3 is close to where the top quartile of US and UK equity funds began (0.28 and 0.32). The beta levels are judgement."),
     ThresholdBasis("regime_dependence", "Concern when profits come from a minority of years or disappear without the best year.", _J),
     ThresholdBasis("position_overlap", "Low when positions overlap in time (capital adequacy cannot be confirmed).", _J),
     # execution
@@ -154,14 +194,18 @@ THRESHOLDS: dict[str, ThresholdBasis] = {t.check_id: t for t in (
                    ("harvey_liu_2015",), "A neighbour retaining under 50% is a larger loss than the common 50% haircut."),
     ThresholdBasis("grid_selection", "Concern when the reported variant is the best of a grid most of whose variants fail.", _J),
     ThresholdBasis("ml_cv_leakage", "CV inflation of the baseline probe: High at 0.10 or more, Moderate at 0.05, Low at 0.02.", _J),
-    ThresholdBasis("ml_feature_leakage", "High if a feature correlates 0.95 or more with the label, Moderate at 0.8.", _J),
+    ThresholdBasis("ml_feature_leakage", "High if a feature correlates 0.95 or more with the label, Moderate at 0.8.", _I, ("gu_kelly_xiu_2020",),
+                   "Real predictors are weak: the best model in the reference corresponds to a correlation of about 0.06, so 0.8 is more than ten times that. The exact levels are judgement."),
     # survivorship and universe
-    ThresholdBasis("survivorship", "High for multi-symbol universes declared to exclude delisted names.", _I, ("shumway_1997",)),
+    ThresholdBasis("survivorship", "High for multi-symbol universes declared to exclude delisted names.", _I, ("shumway_1997", "carhart_2002", "daniel_sornette_2008")),
     ThresholdBasis("universe_history", "Concern when symbols end early; delisting stress at -30% and -55%.", _P,
                    ("shumway_1997", "shumway_warther_1999"), "Stress returns are the published average performance-delisting returns."),
-    ThresholdBasis("universe_membership", "Leaver coverage ratio: High below 0.5, Moderate below 0.8, Low below 0.95.", _J),
-    ThresholdBasis("universe_lookahead", "Share of positions taken before index entry: High above 5%, Moderate above 1%, Low above 0.", _J),
-    ThresholdBasis("ranking_breadth", "Eligible names per slot: Moderate below 1.5, Low below 3.", _J),
+    ThresholdBasis("universe_membership", "Leaver coverage ratio: High below 0.5, Moderate below 0.8, Low below 0.95.", _I, ("daniel_sornette_2008", "carhart_2002"),
+                   "A universe with no leavers at all (ratio 0) added about 4 percentage points a year in the reference and is graded High. The levels between are judgement."),
+    ThresholdBasis("universe_lookahead", "Share of positions taken before index entry: High above 5%, Moderate above 1%, Low above 0.", _I, ("daniel_sornette_2008",),
+                   "Using index members before they joined, together with dropping those that left, added about 4 percentage points a year in the reference. It does not relate the bias to the share of positions, so the 1% and 5% levels are judgement."),
+    ThresholdBasis("ranking_breadth", "Eligible names per slot: Moderate below 1.5, Low below 3.", _I, ("fama_french_1993",),
+                   "Standard value and growth portfolios hold 30% of the ranked stocks (3.3 eligible names per slot), which passes. Holding more than a third is a broader selection than that. The 1.5 level is judgement."),
 )}
 
 
@@ -232,6 +276,30 @@ def _walk_forward_cases() -> list[CaseResult]:
     return out
 
 
+def _risk_and_universe_cases() -> list[CaseResult]:
+    from autopsy_engine import bias
+
+    out = []
+    for cid, title, skew, exp in (("market_skew", "US stock market, monthly skewness", -0.57, Severity.MODERATE),
+                                  ("momentum_skew", "Momentum strategy, monthly skewness", -4.70, Severity.HIGH)):
+        sev = bias.tail_severity(skew, None, None, False)
+        out.append(CaseResult(cid, title, "daniel_moskowitz_2016", {"skewness": skew}, {"skewness": skew}, sev.value, bool(sev == exp),
+                              "Graded on the published skewness alone (log returns, 1927-2013)."))
+    for mdd, label, exp in ((-0.15, "warning level", Severity.LOW), (-0.20, "shutdown level", Severity.MODERATE), (-0.50, "unlikely to be tolerated", Severity.HIGH)):
+        sev = bias.check_drawdown(mdd, None, True, None).severity
+        out.append(CaseResult(f"drawdown_{abs(mdd):.0%}".rstrip("%"), f"Managed-account drawdown, {label}", "chekhlov_2003",
+                              {"drawdown": mdd}, {"max_drawdown": mdd}, sev.value, bool(sev == exp)))
+    rho = math.sqrt(0.0040)
+    sev = bias.check_ml_feature_leakage([{"feature": "best published model", "rank_corr_with_label": rho}]).severity
+    out.append(CaseResult("gkx_best_model", "Best machine-learning stock model, out of sample", "gu_kelly_xiu_2020", {"r_squared": 0.0040},
+                          {"correlation": round(rho, 3)}, sev.value, bool(sev == Severity.NONE_DETECTED),
+                          "The square root of the published R-squared is used as an approximate correlation."))
+    sev = bias.check_ranking_breadth([100], 30, 100).severity
+    out.append(CaseResult("fama_french_30pct", "Value portfolio holding 30% of ranked stocks", "fama_french_1993", {"share_held": 0.30},
+                          {"eligible_per_slot": round(100 / 30, 2)}, sev.value, bool(sev == Severity.NONE_DETECTED)))
+    return out
+
+
 def _delisting_case() -> CaseResult:
     from autopsy_engine.strategies.portfolio import DELISTING_STRESS
 
@@ -242,7 +310,7 @@ def _delisting_case() -> CaseResult:
 
 
 def published_cases() -> list[dict[str, Any]]:
-    cases = [_dsr_example(), *_hlz_cases(), *_walk_forward_cases(), _delisting_case()]
+    cases = [_dsr_example(), *_hlz_cases(), *_walk_forward_cases(), *_risk_and_universe_cases(), _delisting_case()]
     return [asdict(c) for c in cases]
 
 

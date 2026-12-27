@@ -8,7 +8,7 @@ export function EngineFacts() {
   const all: { value: number | string | null; label: string }[] = [
     { value: calibration?.thresholds ?? null, label: "severity thresholds, each with a stated basis" },
     { value: calibration?.references ?? null, label: "cited references behind the methods" },
-    { value: calibration ? `${calibration.reproduced}/${calibration.cases}` : null, label: "published examples reproduced by the engine" },
+    { value: calibration ? `${calibration.reproduced}/${calibration.cases}` : null, label: "published examples handled as expected by the engine" },
     { value: meta ? `v${meta.engine_version}` : null, label: "engine version, recorded in every report" },
   ];
   const shown = loading ? all : all.filter((t) => t.value !== null);
