@@ -260,3 +260,73 @@ def test_own_audit_of_a_sample_file_is_never_reused(client):  # noqa: F811
     body = {"dataset_id": ds_id, "kind": "ohlcv", "name": "custom", "config": r1["result"]["meta"]["config"]}
     a = client.post("/api/v1/analyses", json=body)
     assert a.status_code == 202 and a.json()["status"] == "queued"  # computed, not copied
+
+
+def _counting_runner(db, monkeypatch, **kw):
+    r = JobRunner(db, 1, storage=None, stale_seconds=0, poll_seconds=0.01, idle_after_seconds=0.1, start=False, **kw)  # type: ignore[arg-type]
+    seen = {"claims": 0}
+    ran: list[str] = []
+    real = r.claim_next
+
+    def claim():
+        seen["claims"] += 1
+        return real()
+
+    def run(aid: str) -> None:
+        ran.append(aid)
+        with db.Session() as s:
+            s.get(Analysis, aid).status = "completed"
+            s.commit()
+
+    monkeypatch.setattr(r, "claim_next", claim)
+    monkeypatch.setattr(r, "_run", run)
+    return r, seen, ran
+
+
+def _until(cond, seconds: float = 5.0) -> bool:
+    end = time.monotonic() + seconds
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.01)
+    return bool(cond())
+
+
+def test_idle_runner_leaves_the_database_alone_but_starts_new_jobs_at_once(db, monkeypatch):
+    r, seen, ran = _counting_runner(db, monkeypatch, idle_poll_seconds=60)
+    r.start()
+    try:
+        time.sleep(0.6)
+        settled = seen["claims"]
+        time.sleep(0.5)
+        assert seen["claims"] == settled  # idle: no more queries
+        (aid,) = _queued(db, 1)
+        r.submit(aid)
+        assert _until(lambda: ran == [aid])  # far sooner than the 60 s idle interval
+    finally:
+        r.stop()
+
+
+def test_runner_does_not_go_idle_while_another_workers_job_is_unfinished(db, monkeypatch):
+    (aid,) = _queued(db, 1)
+    with db.Session() as s:  # running elsewhere, heartbeat in the future so it is never stale here
+        a = s.get(Analysis, aid)
+        a.status, a.worker_id, a.heartbeat_at = "running", "other", utcnow() + timedelta(hours=1)
+        s.commit()
+    r, seen, _ = _counting_runner(db, monkeypatch, idle_poll_seconds=60)
+    r.start()
+    try:
+        time.sleep(0.4)
+        before = seen["claims"]
+        assert _until(lambda: seen["claims"] > before + 3)
+    finally:
+        r.stop()
+
+
+def test_runner_keeps_polling_by_default(db, monkeypatch):
+    r, seen, _ = _counting_runner(db, monkeypatch)
+    r.start()
+    try:
+        time.sleep(0.3)
+        before = seen["claims"]
+        assert _until(lambda: seen["claims"] > before + 3)
+    finally:
+        r.stop()

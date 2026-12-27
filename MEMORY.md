@@ -103,6 +103,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-26 | Uploads use XMLHttpRequest | `fetch` cannot report bytes sent, and the progress bar must be real |
 | 2026-12-26 | Report preview is built from the stored result, not an embedded PDF | The Content-Security-Policy forbids framing; the page says it is an excerpt |
 | 2026-12-26 | Results are never animated from zero | An audit tool must not show a figure that is not the result, even for a second |
+| 2026-12-27 | Neon free plan for the public site's database, with idle polling (`BA_JOB_IDLE_POLL_SECONDS`) | Render's free Postgres expires after 30 days; polling every second would exhaust Neon's 100 CU-hours in about 17 days |
 
 ## 4. Current state
 

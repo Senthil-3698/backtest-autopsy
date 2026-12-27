@@ -79,7 +79,7 @@ async def lifespan(_: FastAPI):
     state.stored_samples = set()
     # Jobs interrupted by a restart are not failed here: other instances may be running them.
     # The queue's heartbeat reaper retries them once, then fails them (see jobs.JobRunner).
-    jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, timeout_seconds=s.job_timeout_seconds, start=s.worker_enabled)
+    jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, timeout_seconds=s.job_timeout_seconds, start=s.worker_enabled, idle_poll_seconds=s.job_idle_poll_seconds)
     state.jobs = jobs
     state.limiter = DatabaseRateLimiter(s.rate_limit_per_minute, state.db) if s.rate_limit_backend == "database" else RateLimiter(s.rate_limit_per_minute)
     purge_expired(state.db, s.result_retention_days, state.storage)
