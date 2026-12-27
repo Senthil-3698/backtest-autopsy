@@ -52,6 +52,8 @@ Default settings in `render.yaml` (change them in the service's Environment tab)
   save CPU. It is off by default because a smaller probe changes the result: on the ML panel
   sample, 6,000 rows rated CV leakage High instead of Moderate. The report states the subset used.
 - Share links use Render's `RENDER_EXTERNAL_URL`; set `BA_PUBLIC_BASE_URL` for a custom domain.
+- When hosting a copy on another domain, build with `NEXT_PUBLIC_SITE_URL=https://your-domain`
+  (canonical links, previews and sitemap default to https://backtestautopsy.com).
 
 CI builds `Dockerfile.web` on every push and runs the full browser journey against it with a
 512 MB memory limit (job "Single-service image").

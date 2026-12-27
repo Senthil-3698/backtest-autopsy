@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_URL } from "@/lib/site";
 import { useEffect, useState } from "react";
 import { SNIPPET_LABEL, SNIPPETS, type SnippetLang } from "@/lib/landing";
 import { CopyButton } from "./CopyButton";
@@ -11,7 +12,7 @@ const LANGS = Object.keys(SNIPPETS) as SnippetLang[];
  * verdict and download the PDF. The origin is filled in from the page being viewed. */
 export function DeveloperStrip() {
   const [lang, setLang] = useState<SnippetLang>("curl");
-  const [origin, setOrigin] = useState("https://backtest-autopsy.onrender.com");
+  const [origin, setOrigin] = useState(SITE_URL);
   useEffect(() => setOrigin(window.location.origin), []);
   const code = SNIPPETS[lang].replaceAll("__ORIGIN__", origin);
   return (

@@ -6,6 +6,7 @@ _Last updated: 2026-12-26 · Interface redesign_
 
 ## Completed
 
+- **Own domain and discoverability** (2026-12-27): the site runs at https://backtestautopsy.com with a Neon database. Link-preview image (`scripts/build_og_image.mjs`, real engine output on a synthetic sample), canonical addresses, `sitemap.xml`, `robots.txt` and noindex on the workspace and shared reports. Pages on the old `onrender.com` address redirect to the domain; `/api` and `/health` still answer there. The browser-tab icon now matches the logo.
 - **Idle job queue** (2026-12-27): `BA_JOB_IDLE_POLL_SECONDS` lets the queue stop reading the database every second when nothing is queued or running, so a Neon database can suspend and stay within its free allowance. Off by default; on in `render.yaml`. `BA_DATABASE_URL` is now set in the Render dashboard so a Blueprint sync cannot replace it.
 - **Interface redesign** (2026-12-26): every page rebuilt on one token set (dark-first, light theme kept) with IBM Plex Sans and Mono. No change to the engine, the API, routes or stored data.
   - Shell: grouped and collapsible sidebar, breadcrumbs, audit switcher that keeps the open laboratory, keyboard-operable mobile menu.

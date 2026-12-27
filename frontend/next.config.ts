@@ -40,8 +40,22 @@ const nextConfig: NextConfig = {
       { source: "/health", destination: `${backend}/health` },
     ];
   },
+  // The hosted site moved to its own domain. The API and health check stay reachable on the old
+  // address, so existing scripts, open tabs and uptime monitors keep working.
+  async redirects() {
+    return [
+      {
+        source: "/:path((?!api/|health$).*)",
+        has: [{ type: "host", value: "backtest-autopsy.onrender.com" }],
+        destination: "https://backtestautopsy.com/:path",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
+      // Private workspace and shared reports: never list them in search results.
+      { source: "/:page(overview|audits|autopsy|compare|lab|reports|settings|shared)/:rest*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       {
         source: "/:path*",
         headers: [
