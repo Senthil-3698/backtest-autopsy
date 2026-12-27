@@ -6,6 +6,7 @@ _Last updated: 2026-12-26 · Interface redesign_
 
 ## Completed
 
+- **Idle job queue** (2026-12-27): `BA_JOB_IDLE_POLL_SECONDS` lets the queue stop reading the database every second when nothing is queued or running, so a Neon database can suspend and stay within its free allowance. Off by default; on in `render.yaml`. `BA_DATABASE_URL` is now set in the Render dashboard so a Blueprint sync cannot replace it.
 - **Interface redesign** (2026-12-26): every page rebuilt on one token set (dark-first, light theme kept) with IBM Plex Sans and Mono. No change to the engine, the API, routes or stored data.
   - Shell: grouped and collapsible sidebar, breadcrumbs, audit switcher that keeps the open laboratory, keyboard-operable mobile menu.
   - New Autopsy is six steps (evidence, upload, columns, data quality, configure, run) with byte-level upload progress; running audits show the server's own stages.

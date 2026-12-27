@@ -37,11 +37,16 @@ class JobRunner:
     Running jobs send a heartbeat; a job whose worker stops sending one for ``stale_seconds`` is
     put back in the queue once and failed on the second loss, so a job that crashes its worker
     cannot loop forever.
+
+    With ``idle_poll_seconds`` set, a runner that has seen no queued or running job for
+    ``idle_after_seconds`` looks at the database only that often, so a database that bills by
+    active time (Neon) can suspend. ``submit`` still starts a job at once, but only in this
+    process: leave it unset when another process queues the jobs.
     """
 
     def __init__(self, db: Database, max_workers: int, storage: Storage, *, stale_seconds: int = 120,
                  poll_seconds: float = 1.0, max_attempts: int = 2, start: bool = True, ml_probe_max_rows: int | None = None,
-                 timeout_seconds: int | None = None) -> None:
+                 timeout_seconds: int | None = None, idle_poll_seconds: float | None = None, idle_after_seconds: float = 600.0) -> None:
         self.db = db
         self.storage = storage
         self.max_workers = max(1, max_workers)
@@ -50,6 +55,9 @@ class JobRunner:
         self.max_attempts = max_attempts
         self.ml_probe_max_rows = ml_probe_max_rows
         self.timeout_seconds = timeout_seconds
+        self.idle_poll_seconds = idle_poll_seconds
+        # Never idle before a job interrupted by a restart has gone stale and can be retried.
+        self.idle_after_seconds = max(idle_after_seconds, 2.0 * stale_seconds) if idle_poll_seconds else idle_after_seconds
         self._deadlines: dict[str, float] = {}
         self.worker_id = f"{socket.gethostname()[:30]}-{os.getpid()}-{secrets.token_hex(4)}"
         self.pool = ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="autopsy")
@@ -131,6 +139,7 @@ class JobRunner:
 
     def _dispatch_loop(self) -> None:
         last_reap = 0.0
+        last_active = time.monotonic()
         while not self._stop.is_set():
             try:
                 if time.monotonic() - last_reap > max(5.0, self.stale_seconds / 4):
@@ -144,10 +153,22 @@ class JobRunner:
                     with self._mine_lock:
                         self._mine.add(aid)
                     self.pool.submit(self._run_claimed, aid)
+                wait = self.poll_seconds
+                if self.idle_poll_seconds and time.monotonic() - last_active > self.idle_after_seconds:
+                    if self._has_unfinished():
+                        last_active = time.monotonic()
+                    else:
+                        wait = max(self.poll_seconds, self.idle_poll_seconds)
             except Exception:  # noqa: BLE001 - the loop must survive database hiccups
                 log.exception("job dispatcher error")
-            self._wake.wait(self.poll_seconds)
+                wait = self.poll_seconds
+            if self._wake.wait(wait):
+                last_active = time.monotonic()
             self._wake.clear()
+
+    def _has_unfinished(self) -> bool:
+        with self.db.Session() as s:
+            return s.scalar(select(Analysis.id).where(Analysis.status.in_(("queued", "running"))).limit(1)) is not None
 
     def _heartbeat_loop(self) -> None:
         interval = max(1.0, self.stale_seconds / 4)

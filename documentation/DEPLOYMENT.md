@@ -60,7 +60,8 @@ CI builds `Dockerfile.web` on every push and runs the full browser journey again
 
 1. Open the **Deploy to Render** link above and sign in to Render (GitHub sign-in works).
 2. Render shows the `backtest-autopsy` service and the `backtest-autopsy-db` database from
-   `render.yaml`. Click **Deploy Blueprint**. The first build takes several minutes.
+   `render.yaml`, and asks for `BA_DATABASE_URL`: paste a Neon connection string (see below), or
+   the Render database's internal URL once it exists. Click **Deploy Blueprint**. The first build takes several minutes.
 3. Open `https://<service>.onrender.com/health`: it returns `{"status":"ok"}` when the site is up.
 4. Open `https://<service>.onrender.com`, run a sample, open its PDF.
 
@@ -73,9 +74,14 @@ purpose if `BACKEND_URL` is missing.
 
 Things to know:
 
-- The free database expires after 30 days. Recreate it (Render shows a notice), or point
-  `BA_DATABASE_URL` at another Postgres such as Neon; `postgres://` and `postgresql://` URLs are
-  accepted as-is.
+- The free Render database expires after 30 days. Neon's free plan does not (checked 2026-12-26:
+  1 GB per project, 100 CU-hours a month, compute suspends after 5 idle minutes). Paste its
+  connection string into `BA_DATABASE_URL`; `postgres://` and `postgresql://` URLs are accepted
+  as-is and the tables are created at startup. Audits in the old database are not copied.
+- Keep `BA_JOB_IDLE_POLL_SECONDS=3600` with Neon. By default the job queue reads the database every
+  second, which would keep a 0.25 CU compute awake all month (about 183 CU-hours) if the site
+  itself never sleeps. With the setting, it checks hourly after 10 quiet minutes; audits started on
+  the site still run at once. Do not set it when a separate worker process runs the audits.
 - Results are kept 7 days and the rate limit is 60 write requests per minute per visitor
   (`render.yaml`), to stay inside the free database and CPU.
 - `autoDeployTrigger: checksPass` redeploys only after CI passes on `main`.

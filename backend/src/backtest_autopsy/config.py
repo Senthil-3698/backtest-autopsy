@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # older than job_stale_seconds is retried once, then failed.
     worker_enabled: bool = True
     job_stale_seconds: int = 120
+    # After 10 quiet minutes, look for queued work only this often instead of every second, so a
+    # database billed by active time (Neon) can suspend. New audits still start at once. Leave
+    # unset when more than one process shares the queue.
+    job_idle_poll_seconds: float | None = None
     # "memory" (one instance) or "database" (shared by every instance behind a load balancer).
     rate_limit_backend: str = "memory"
     max_jobs_per_owner: int = 3  # concurrent queued/running analyses

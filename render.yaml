@@ -15,10 +15,12 @@ services:
     envVars:
       - key: BA_ENVIRONMENT
         value: production
+      # Set in the dashboard, so a Blueprint sync never replaces it. Use a Neon connection string (free,
+      # does not expire) or the internal URL of the database below, which Render deletes after 30 days.
       - key: BA_DATABASE_URL          # postgresql:// is rewritten to postgresql+psycopg:// by the app
-        fromDatabase:
-          name: backtest-autopsy-db
-          property: connectionString
+        sync: false
+      - key: BA_JOB_IDLE_POLL_SECONDS # lets a database billed by active time (Neon) suspend when idle
+        value: "3600"
       - key: BA_COOKIE_SECURE
         value: "true"
       # Share links use RENDER_EXTERNAL_URL automatically; set BA_PUBLIC_BASE_URL for a custom domain.
