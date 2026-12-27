@@ -92,6 +92,10 @@ Things to know:
   (`render.yaml`), to stay inside the free database and CPU.
 - `autoDeployTrigger: checksPass` redeploys only after CI passes on `main`.
   It has not always started; if the Events page shows no deploy, use Manual Deploy, Deploy latest commit.
+- Visits are counted without cookies or outside services and written about once an hour. To read them,
+  run this in Neon's SQL Editor (days are UTC; `internal` is people moving around after arriving):
+  `SELECT day, source, sum(count) AS visits FROM visit_counts WHERE source <> 'internal' GROUP BY day, source ORDER BY day DESC, visits DESC;`
+  Tag shared links to name their source, for example `https://backtestautopsy.com/?ref=whatsapp`.
 - Read `SECURITY.md` before accepting uploads on any hosted instance.
 - Visitors keep access to their audits through a private access key (Settings, "Access on another
   device"); there are no accounts or emails.

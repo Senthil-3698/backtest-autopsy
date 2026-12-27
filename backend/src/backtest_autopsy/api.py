@@ -39,6 +39,7 @@ from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ResultBlo
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
 from backtest_autopsy.compare import compare as build_comparison
+from backtest_autopsy.visits import INTERNAL, VisitCounter, classify_source
 from backtest_autopsy.storage import Storage, StorageError, delete_raw, make_storage, read_raw, shared_sample_key
 from backtest_autopsy.security import SECURITY_HEADERS, DatabaseRateLimiter, RateLimiter, check_upload, client_ip, rate_limit_key, OWNER_COOKIE, hash_token, new_token, owner_hash, owner_token, safe_display_name, same_origin_request
 
@@ -54,18 +55,27 @@ class State:
     jobs: JobRunner
     limiter: RateLimiter | DatabaseRateLimiter
     storage: Storage
+    visits: VisitCounter
     stored_samples: set[str]  # shared sample files written to this storage by this process
 
 
 state = State()
 
 
-def _purge_loop(stop: threading.Event) -> None:
+def _purge_loop(stop: threading.Event, visits: VisitCounter) -> None:
     while not stop.wait(3600):
         try:
             purge_expired(state.db, state.settings.result_retention_days, state.storage)
         except Exception:  # noqa: BLE001
             log.exception("purge failed")
+        _flush_visits(visits)
+
+
+def _flush_visits(visits: VisitCounter) -> None:
+    try:
+        visits.flush()
+    except Exception:  # noqa: BLE001 - counting visits must never disturb the site
+        log.exception("could not store visit counts")
 
 
 @asynccontextmanager
@@ -77,6 +87,7 @@ async def lifespan(_: FastAPI):
     state.db.migrate()
     state.storage = make_storage(s)
     state.stored_samples = set()
+    state.visits = visits = VisitCounter(state.db)
     # Jobs interrupted by a restart are not failed here: other instances may be running them.
     # The queue's heartbeat reaper retries them once, then fails them (see jobs.JobRunner).
     jobs = JobRunner(state.db, s.max_workers, state.storage, stale_seconds=s.job_stale_seconds, ml_probe_max_rows=s.ml_probe_max_rows, timeout_seconds=s.job_timeout_seconds, start=s.worker_enabled, idle_poll_seconds=s.job_idle_poll_seconds)
@@ -84,12 +95,13 @@ async def lifespan(_: FastAPI):
     state.limiter = DatabaseRateLimiter(s.rate_limit_per_minute, state.db) if s.rate_limit_backend == "database" else RateLimiter(s.rate_limit_per_minute)
     purge_expired(state.db, s.result_retention_days, state.storage)
     stop = threading.Event()
-    threading.Thread(target=_purge_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=_purge_loop, args=(stop, state.visits), daemon=True).start()
     yield
     stop.set()
     # Stop the runner this start-up created, not whatever state.jobs points at now: a second
     # lifespan in the same process (tests open two clients) would otherwise leave this one polling.
     jobs.stop()
+    _flush_visits(visits)
 
 
 app = FastAPI(
@@ -107,6 +119,7 @@ app.add_middleware(
 )
 
 
+VISITS_PATH = "/api/v1/visits"
 UPLOAD_PATHS = ("/api/v1/datasets", "/api/v1/trial-grids", "/api/v1/membership-files")
 
 
@@ -124,6 +137,10 @@ async def security_mw(request: Request, call_next):
     if request.method in ("POST", "DELETE") and request.url.path.startswith("/api/"):
         if not same_origin_request(request.headers.get("sec-fetch-site"), request.headers.get("origin"), _allowed_origins()):
             return JSONResponse({"detail": "Cross-site requests are not accepted."}, status_code=403)
+        if request.url.path == VISITS_PATH:
+            # Not rate limited: it only adds to a fixed set of in-memory totals, and it must not use up
+            # the allowance that first-time visitors share before they hold a cookie.
+            return await call_next(request)
         ip = client_ip(request.client.host if request.client else None, request.headers.get("x-forwarded-for"), state.settings.trusted_proxy_hops)
         client = rate_limit_key(request.cookies.get(OWNER_COOKIE), ip)
         try:
@@ -176,6 +193,20 @@ def meta(request: Request, response: Response) -> dict[str, Any]:
         "processing": "Uploaded files are processed on this server. They are not shared with third parties or AI services.",
         "demo_mode": s.demo_mode,
     }
+
+
+class Visit(BaseModel):
+    page: str = Field(max_length=100)
+    internal: bool = False
+    referrer: str = Field(default="", max_length=253)
+    tag: str = Field(default="", max_length=32)
+
+
+@app.post(VISITS_PATH, status_code=204)
+def count_visit(body: Visit) -> Response:
+    """Add one to today's anonymous total for a site area. Nothing about the visitor is kept."""
+    state.visits.add(body.page, INTERNAL if body.internal else classify_source(body.referrer, body.tag))
+    return Response(status_code=204)
 
 
 DEMO_UPLOAD_MESSAGE = ("Uploads are switched off on this public demo, so no visitor data is stored here. "
