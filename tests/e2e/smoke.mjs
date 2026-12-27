@@ -34,6 +34,17 @@ await page.locator("article[data-sample]", { hasText: "robust trend follower" })
 await page.getByRole("tablist", { name: "Sample audits" }).waitFor();
 await shot("01-landing");
 
+step("search engines: public pages listed, private pages kept out, preview image served");
+{
+  const get = (p) => page.request.get(`${BASE}${p}`);
+  if (!/Sitemap: https?:/.test(await (await get("/robots.txt")).text())) errors.push("robots.txt has no sitemap");
+  const map = await (await get("/sitemap.xml")).text();
+  if (!map.includes("/docs</loc>") || /\/(audits|shared|overview)/.test(map)) errors.push("sitemap lists the wrong pages");
+  for (const p of ["/overview", "/audits/x", "/shared/x"]) if (!/noindex/.test((await get(p)).headers()["x-robots-tag"] ?? "")) errors.push(`${p} can be indexed`);
+  for (const p of ["/", "/docs"]) if ((await get(p)).headers()["x-robots-tag"]) errors.push(`${p} cannot be indexed`);
+  if ((await get("/opengraph-image.png")).headers()["content-type"] !== "image/png") errors.push("link preview image missing");
+}
+
 step("landing launcher, gallery filter and inspect dialog");
 const launcher = page.getByRole("tablist", { name: "Evidence type" });
 await launcher.getByRole("tab", { name: /Price bars|Bars/ }).click();

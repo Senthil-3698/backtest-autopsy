@@ -1,7 +1,13 @@
 import type { Metadata, Viewport } from "next";
+import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  // "./" resolves to the current path, so every page names its own address without its query.
+  alternates: { canonical: "./" },
+  openGraph: { type: "website", siteName: "Backtest Autopsy", url: "./", locale: "en" },
+  twitter: { card: "summary_large_image" },
   title: { default: "Backtest Autopsy · Don't trust the backtest. Audit it.", template: "%s · Backtest Autopsy" },
   description: "Independent quantitative validation, risk diagnostics, and robustness testing for algorithmic trading strategies.",
 };
