@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { SITE_URL } from "@/lib/site";
+import { VisitCounter } from "@/components/VisitCounter";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -23,7 +24,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-screen text-[14px] leading-relaxed">{children}</body>
+      <body className="min-h-screen text-[14px] leading-relaxed">{children}<VisitCounter /></body>
     </html>
   );
 }

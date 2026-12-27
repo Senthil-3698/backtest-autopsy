@@ -168,6 +168,16 @@ class RateHit(Base):
     count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class VisitCount(Base):
+    """Anonymous page totals per UTC day (see ``visits``). Holds nothing about any visitor."""
+
+    __tablename__ = "visit_counts"
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)  # YYYY-MM-DD
+    page: Mapped[str] = mapped_column(String(16), primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

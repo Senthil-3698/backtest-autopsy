@@ -18,6 +18,10 @@ Please open a private GitHub security advisory on this repository rather than a 
   at startup and hourly.
 - Users can delete a dataset (cascades to its analyses and share links), an analysis, or
   everything they own (`DELETE /api/v1/me`, exposed in Settings).
+- Page visits are counted as daily totals per site area and kind of source (`visit_counts`, `visits.py`).
+  No cookie, address, browser detail, full URL or referring address is stored, and the endpoint accepts
+  only labels from fixed lists, so shared-report tokens cannot end up there. Anyone can inflate the
+  totals, so treat them as a rough guide.
 - An `AuditLog` table records actions (upload, delete, share) by owner hash, never file contents.
 
 ## Public demo mode
