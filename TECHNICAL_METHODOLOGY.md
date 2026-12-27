@@ -180,7 +180,7 @@ composite = coverage-weighted mean of dimension scores (rounded to 5). Outcome r
 
 The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
 on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since
-calibration 1.0, 12 of them are anchored to published evidence instead (§16).
+calibration 1.1, 20 of the 36 cite published evidence (§16).
 
 ## 11. Uploaded variant grids (trade and return audits)
 
@@ -476,8 +476,8 @@ when a membership file is supplied). Up to 500 symbols per file; grids of up to 
 ## 16. Threshold calibration (`calibration.py`)
 
 Every severity rule carries a basis: **published** (the cut-off is a cited paper's decision rule),
-**informed** (a judgement positioned using magnitudes from cited studies of real backtest and live
-outcomes) or **judgement** (calibrated on labelled synthetic data only). Each finding includes its
+**informed** (a judgement positioned using figures from cited studies: outcomes, market data or
+documented practice) or **judgement** (calibrated on labelled synthetic data only). Each finding includes its
 basis; `GET /api/v1/calibration` returns the full registry.
 
 **Published examples reproduced by the engine** (from summary statistics; no third-party series):
@@ -488,6 +488,10 @@ basis; `GET /api/v1/calibration` returns the full registry.
 | Factor t = 2.5 / 3.2 (Harvey, Liu & Zhu 2016) | hurdle t > 3 | | Low / none |
 | Median alternative-beta index, live vs backtest (Suhonen et al. 2017) | retention 0.27 | WFE 0.27 | Moderate |
 | Published predictors out of sample / after publication (McLean & Pontiff 2016) | 0.74 / 0.42 | WFE | none / Low |
+| Monthly skewness of the US market / momentum (Daniel & Moskowitz 2016) | -0.57 / -4.70 | graded on skewness | Moderate / High |
+| Managed-account drawdown: warning / shutdown / unlikely to be tolerated (Chekhlov et al. 2003) | -15% / -20% / -50% | drawdown check | Low / Moderate / High |
+| Best machine-learning stock model (Gu, Kelly & Xiu 2020) | R² 0.40% a month | correlation ≈ √0.004 = 0.063 | none |
+| Value portfolio of the top 30% (Fama & French 1993) | 30% held | 3.33 eligible per slot | none |
 | Delisting returns (Shumway 1997; Shumway & Warther 1999) | -29.9% / -55% | stress -30% / -55% | n/a |
 
 Hand check for SR0: √0.5 · ((1 − 0.5772)·Φ⁻¹(0.99) + 0.5772·Φ⁻¹(1 − 1/(100e))) = 0.7071 · (0.4228·2.3263 + 0.5772·2.6802) = 1.789.
@@ -496,8 +500,14 @@ Hand check for SR0: √0.5 · ((1 − 0.5772)·Φ⁻¹(0.99) + 0.5772·Φ⁻¹(1
 (two-sided p < 0.0027), the multiple-testing hurdle of Harvey, Liu & Zhu (2016); Hou, Xue & Zhang
 (2020) find 85% of replicated anomalies fail it.
 
+**Change in calibration 1.1.** Eight more rules cite evidence, each stating which part remains
+judgement. Drawdown becomes Moderate at -20% (was -25%), the typical shutdown level for managed
+accounts. Critical stays at -60%: a single Critical finding decides the verdict, and a long-only
+stock index can fall by half. The survivorship text now quotes about 1 point a year for mutual funds
+(Carhart et al. 2002) and about 4 for end-of-period S&P 500 members (Daniel et al. 2008).
+
 **Limits.** These cases show where thresholds sit relative to documented outcomes; they do not
-prove the thresholds optimal. 24 of 36 rules remain judgement.
+prove the thresholds optimal. 16 of 36 rules remain judgement.
 
 ## References
 
@@ -505,7 +515,6 @@ prove the thresholds optimal. 24 of 36 rules remain judgement.
 - Bailey, D. & López de Prado, M. (2014). The Deflated Sharpe Ratio. *Journal of Portfolio Management*.
 - Bailey, Borwein, López de Prado & Zhu (2014). The Probability of Backtest Overfitting. *Journal of Computational Finance*.
 - López de Prado, M. (2018). *Advances in Financial Machine Learning*. Wiley (ch. 4 sample uniqueness, ch. 7 purged cross-validation).
-- Elton, E., Gruber, M. & Blake, C. (1996). Survivorship Bias and Mutual Fund Performance. *Review of Financial Studies*.
 - Shumway, T. (1997). The Delisting Bias in CRSP Data. *Journal of Finance*.
 - Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data and Its Implications for the Size Effect. *Journal of Finance*.
 - Politis, D. & Romano, J. (1994). The Stationary Bootstrap. *JASA*.
@@ -519,6 +528,15 @@ prove the thresholds optimal. 24 of 36 rules remain judgement.
 - Suhonen, A., Lennkh, M. & Perez, F. (2017). Quantifying Backtest Overfitting in Alternative Beta Strategies. *Journal of Portfolio Management*.
 - Wiecki, T., Campbell, A., Lent, J. & Stauth, J. (2016). All that Glitters Is Not Gold. *Journal of Investing*.
 - Shumway, T. & Warther, V. (1999). The Delisting Bias in CRSP's Nasdaq Data. *Journal of Finance*.
+- Bossert, T., Füss, R., Rindler, P. & Schneider, C. (2010). How "Informative" Is the Information Ratio for Evaluating Mutual Fund Managers? *Journal of Investing*.
+- Boudoukh, J., Israel, R. & Richardson, M. (2019). Long-Horizon Predictability: A Cautionary Tale. *Financial Analysts Journal*.
+- Carhart, M., Carpenter, J., Lynch, A. & Musto, D. (2002). Mutual Fund Survivorship. *Review of Financial Studies*.
+- Chekhlov, A., Uryasev, S. & Zabarankin, M. (2003). Portfolio Optimization with Drawdown Constraints. Working paper, University of Florida.
+- Daniel, G., Sornette, D. & Wohrmann, P. (2008). Look-Ahead Benchmark Bias in Portfolio Performance Evaluation. arXiv:0810.1922.
+- Daniel, K. & Moskowitz, T. (2016). Momentum Crashes. *Journal of Financial Economics*.
+- Fama, E. & French, K. (1993). Common Risk Factors in the Returns on Stocks and Bonds. *Journal of Financial Economics*.
+- Gu, S., Kelly, B. & Xiu, D. (2020). Empirical Asset Pricing via Machine Learning. *Review of Financial Studies*.
+- Ledoit, O. & Wolf, M. (2008). Robust Performance Hypothesis Testing with the Sharpe Ratio. *Journal of Empirical Finance*.
 - Novy-Marx, R. & Velikov, M. (2016). A Taxonomy of Anomalies and Their Trading Costs. *Review of Financial Studies*.
 
 ## 17. Platform trade exports

@@ -105,6 +105,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-26 | Results are never animated from zero | An audit tool must not show a figure that is not the result, even for a second |
 | 2026-12-27 | Neon free plan for the public site's database, with idle polling (`BA_JOB_IDLE_POLL_SECONDS`) | Render's free Postgres expires after 30 days; polling every second would exhaust Neon's 100 CU-hours in about 17 days |
 | 2026-12-27 | Own anonymous visit totals instead of an analytics service | The privacy text promises no third-party services; totals answer "is anyone opening the link, and from where" without identifying anyone |
+| 2026-12-27 | A check is upgraded from judgement only when the cited source was read and gives a figure or decision rule that bears on the cut-off | Adding citations that merely sound related would overstate the evidence. Critical drawdown stays at -60% although a source calls -50% intolerable for managed accounts: one Critical finding decides the verdict, and long-only stock indices reach -50% |
 
 ## 4. Current state
 

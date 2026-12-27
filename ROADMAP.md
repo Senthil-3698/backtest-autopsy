@@ -36,7 +36,8 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 - [x] Parameter-aware grids (parse parameter values from variant names) for neighbour stability on external grids.
 - [x] Shared queue for multi-instance scaling (database-backed; Redis not needed).
 - [x] Calibrate severity thresholds against published evidence (calibration 1.0: provenance for every rule, reproduced published examples).
-- [ ] Extend calibration: anchor more judgement thresholds as citable evidence is found.
+- [x] Extend calibration (1.1): 20 of 36 rules cite evidence; 16 remain judgement.
+- [ ] Anchor more judgement thresholds as citable evidence is found.
 - [x] Platform trade importers: TradingView, QuantConnect, MetaTrader 5.
 - [x] Instant sample reports (reuse identical deterministic runs).
 - [x] Weighted ranking portfolios (inverse volatility, linear rank).
