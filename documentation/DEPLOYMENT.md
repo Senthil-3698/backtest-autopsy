@@ -84,9 +84,14 @@ Things to know:
   second, which would keep a 0.25 CU compute awake all month (about 183 CU-hours) if the site
   itself never sleeps. With the setting, it checks hourly after 10 quiet minutes; audits started on
   the site still run at once. Do not set it when a separate worker process runs the audits.
+- Neon's free plan also allows 5 GB of outgoing database traffic per project a month and suspends the
+  compute until the next billing cycle once that is used (checked 2026-12-27). Watch "Network
+  transfer" on the Neon overview page. Each opened audit of a visitor's own data reads its stored
+  result, a few hundred KB; lists and sample audits read very little.
 - Results are kept 7 days and the rate limit is 60 write requests per minute per visitor
   (`render.yaml`), to stay inside the free database and CPU.
 - `autoDeployTrigger: checksPass` redeploys only after CI passes on `main`.
+  It has not always started; if the Events page shows no deploy, use Manual Deploy, Deploy latest commit.
 - Read `SECURITY.md` before accepting uploads on any hosted instance.
 - Visitors keep access to their audits through a private access key (Settings, "Access on another
   device"); there are no accounts or emails.

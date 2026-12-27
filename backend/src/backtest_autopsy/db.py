@@ -8,7 +8,9 @@ revision 0001, which matches that schema exactly, and then upgraded.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any
 
@@ -64,6 +66,30 @@ class ResultBlob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# Shared sample results kept in memory: every visitor who opens a sample reads the same few texts. The
+# key is the SHA-256 of the text, so an entry can never be stale, and only synthetic samples are stored
+# as blobs, so no user data stays in memory. Eight entries are about 3 MB.
+_BLOB_CACHE_ENTRIES = 8
+_blob_cache: OrderedDict[str, str] = OrderedDict()
+_blob_lock = threading.Lock()
+
+
+def _cached_blob(blob_id: str) -> str | None:
+    with _blob_lock:
+        if blob_id in _blob_cache:
+            _blob_cache.move_to_end(blob_id)
+        return _blob_cache.get(blob_id)
+
+
+def _remember_blob(blob_id: str, text: str) -> str:
+    with _blob_lock:
+        _blob_cache[blob_id] = text
+        _blob_cache.move_to_end(blob_id)
+        while len(_blob_cache) > _BLOB_CACHE_ENTRIES:
+            _blob_cache.popitem(last=False)
+    return text
+
+
 class Analysis(Base):
     __tablename__ = "analyses"
     __table_args__ = (Index("ix_analyses_status_created", "status", "created_at"),)
@@ -84,7 +110,9 @@ class Analysis(Base):
     coverage: Mapped[float | None] = mapped_column(Float, nullable=True)
     n_concerns: Mapped[int | None] = mapped_column(Integer, nullable=True)
     data_quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    result_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Hundreds of KB, so it is read only when a result is opened: lists, status checks, the purge and
+    # the job queue never need it, and a hosted database counts every byte sent.
+    result_text: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
     # A reused sample run stores no result of its own; it points at the shared copy instead.
     result_blob_id: Mapped[str | None] = mapped_column(ForeignKey("result_blobs.id"), nullable=True, index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -101,16 +129,19 @@ class Analysis(Base):
 
     @property
     def has_result(self) -> bool:
-        return bool(self.result_text) or self.result_blob_id is not None
+        return self.result_blob_id is not None or bool(self.result_text)
 
     @property
     def result(self) -> dict[str, Any] | None:
-        if self.result_text:
-            return json.loads(self.result_text)  # type: ignore[no-any-return]
-        if self.result_blob is None:
-            return None
+        if self.result_blob_id is None:
+            return json.loads(self.result_text) if self.result_text else None
+        text = _cached_blob(self.result_blob_id)
+        if text is None:
+            if self.result_blob is None:
+                return None
+            text = _remember_blob(self.result_blob_id, self.result_blob.text)
         # The shared copy is identical for every visitor; only these fields are specific to this run.
-        out: dict[str, Any] = json.loads(self.result_blob.text)
+        out: dict[str, Any] = json.loads(text)
         meta = out.setdefault("meta", {})
         meta["result_reused"] = {"original_generated_at": meta.get("generated_at"), "note": REUSE_NOTE}
         meta["analysis_id"] = self.id

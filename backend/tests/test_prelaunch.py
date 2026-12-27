@@ -251,3 +251,41 @@ def test_pdfs_are_rendered_once_and_cached(client, monkeypatch):
     assert client.get(f"/api/v1/shared/{tok}/report.pdf").status_code == 200 and len(calls) == 2  # redacted copy is separate
     assert client.delete(f"/api/v1/analyses/{a['id']}").status_code == 204
     assert not any(k[0] == a["id"] for k in api._pdf_cache)
+
+
+def test_results_leave_the_database_only_when_opened(client):
+    """A hosted database bills every byte it sends, and a stored result is hundreds of KB."""
+    from sqlalchemy import event
+
+    from backtest_autopsy import db as db_module
+    from backtest_autopsy.api import app, state
+
+    first = client.post("/api/v1/samples/severe-drawdown/run").json()
+    assert _wait(client, first["id"])["status"] == "completed"
+    db_module._blob_cache.clear()
+    seen: list[str] = []
+
+    def record(conn, cursor, statement, *args):  # noqa: ANN001, ANN002, ARG001
+        seen.append(statement.split("FROM")[0] if statement.startswith("SELECT") else "")
+
+    def reads() -> int:
+        n = sum("result_text" in q or "result_blobs.text" in q for q in seen)
+        seen.clear()
+        return n
+
+    with TestClient(app) as other:
+        event.listen(state.db.engine, "before_cursor_execute", record)
+        try:
+            copy = other.post("/api/v1/samples/severe-drawdown/run").json()
+            seen.clear()
+            assert len(client.get("/api/v1/analyses").json()) == 1
+            assert len(other.get("/api/v1/analyses").json()) == 1
+            assert reads() == 0
+            assert client.get(f"/api/v1/analyses/{first['id']}").json()["result"]["scores"]
+            assert reads() == 1  # a visitor's own run is never cached
+            one = other.get(f"/api/v1/analyses/{copy['id']}").json()["result"]
+            assert reads() == 1
+            two = other.get(f"/api/v1/analyses/{copy['id']}").json()["result"]
+            assert reads() == 0 and one == two  # the shared synthetic copy is served from memory
+        finally:
+            event.remove(state.db.engine, "before_cursor_execute", record)
