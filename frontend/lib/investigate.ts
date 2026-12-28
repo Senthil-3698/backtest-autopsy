@@ -30,6 +30,7 @@ export const NEXT_STEP: Record<string, string> = {
   benchmark: "Supply the benchmark the strategy would realistically replace, so market exposure can be separated from skill.",
   regime_dependence: "Check whether the favourable regime was over-represented in the sample, and size expectations on the weaker regimes.",
   stability_split: "Look for what changed between the two periods: market structure, costs, or the parameters being chosen on the earlier one.",
+  since_change: "Give the date you last changed the strategy, then keep the rules frozen and audit again once more results have come in.",
   walk_forward: "Provide a parameter grid or variant returns so re-selection can be tested, and keep a final period untouched until the end.",
   pbo: "Reduce the number of variants to those with a prior reason to work, or test the chosen one on data collected after it was chosen.",
   parameter_sensitivity: "Prefer a setting in the middle of a stable region over the single best cell, and widen the grid around it.",
@@ -60,6 +61,6 @@ export const BIAS_QUESTIONS: { title: string; asks: string; checks: string[] }[]
 export const LAB_CHECKS: Record<string, string[]> = {
   analytics: ["claimed_metrics", "reproduction", "pnl_reconciliation", "sample_size", "benchmark", "ranking_signal", "ranking_breadth"],
   risk: ["tail_risk", "drawdown", "trade_concentration", "benchmark", "costs_declared", "position_overlap"],
-  robustness: ["pbo", "deflated_sharpe", "walk_forward", "parameter_sensitivity", "bootstrap_sharpe", "cost_sensitivity", "regime_dependence", "stability_split", "execution_timing"],
+  robustness: ["pbo", "deflated_sharpe", "walk_forward", "parameter_sensitivity", "bootstrap_sharpe", "cost_sensitivity", "regime_dependence", "stability_split", "since_change", "execution_timing"],
   ml: ["ml_predictive_skill", "ml_oos_decay", "ml_label_overlap", "ml_cv_leakage", "ml_feature_leakage", "universe_membership", "universe_lookahead"],
 };

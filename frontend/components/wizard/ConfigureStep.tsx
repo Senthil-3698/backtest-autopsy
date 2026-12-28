@@ -166,6 +166,7 @@ export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, members
             </Group>
             <Group title="Research context" body="Leave anything you don't know blank. Missing context is reported as “Unable to assess”; it is never guessed.">
               <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="When did you last change this strategy?" hint="Results after this date are compared with results up to it"><input type="date" className={inputCls} value={cfg.lastChanged} onChange={(e) => set({ lastChanged: e.target.value })} /></Field>
                 <Field label="Strategy variants tried before this one" hint={trialGrid.up ? "The larger of this and the grid's variant count is used" : "Needed for the Deflated Sharpe Ratio"}>{text("nTrials", "numeric")}</Field>
                 <Field label="Variance of trial Sharpe ratios (per period)" hint={trialGrid.up ? "Measured from the grid when its frequency matches" : "Needed with the count above"}>{text("trialVar")}</Field>
                 <Field label="Universe includes delisted assets?">{tri("delisted")}</Field>

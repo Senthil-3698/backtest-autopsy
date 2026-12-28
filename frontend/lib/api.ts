@@ -120,6 +120,11 @@ export interface AuditResult {
   robustness?: {
     subperiods?: Record<string, Num | string>[];
     split_sample?: Dict;
+    since_change?: {
+      available: boolean; last_changed: string; reason?: string; trades_before?: number; trades_after?: number;
+      before?: Record<"start" | "end", string> & Record<"sharpe" | "total_return" | "max_drawdown", Num>;
+      after?: Record<"start" | "end", string> & Record<"sharpe" | "total_return" | "max_drawdown", Num>;
+    } | null;
     regimes?: { available: boolean; reason?: string; volatility_regimes?: Record<string, Num | string>[]; trend_regimes?: Record<string, Num | string>[] };
     rolling_consistency?: Record<string, Num | boolean>;
     bootstrap_sharpe?: Record<string, Num | boolean | string>;

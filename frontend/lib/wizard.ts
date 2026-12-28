@@ -22,13 +22,13 @@ export type Weighting = "equal" | "inverse_volatility" | "rank";
 /** Form state. Numbers stay as text until the audit is built so a half-typed value is never coerced. */
 export interface Cfg {
   name: string; capital: string; rf: string; ppy: string; comm: string; slip: string; fixed: string; varLevel: string; window: string; sims: string; seed: string;
-  nTrials: string; trialVar: string; delisted: Tri; adjusted: Tri; claimed: Record<string, string>; strat: string; params: Record<string, string>; grid: Record<string, string>;
+  nTrials: string; trialVar: string; lastChanged: string; delisted: Tri; adjusted: Tri; claimed: Record<string, string>; strat: string; params: Record<string, string>; grid: Record<string, string>;
   allowShort: boolean; weighting: Weighting; volLookback: string; fraction: string; selectedTrial: string; horizon: string; folds: string;
 }
 
 export const DEFAULT_CFG: Cfg = {
   name: "", capital: "100000", rf: "0", ppy: "", comm: "0", slip: "0", fixed: "0", varLevel: "0.95", window: "63", sims: "1000", seed: "20261221",
-  nTrials: "", trialVar: "", delisted: "unknown", adjusted: "unknown", claimed: {}, strat: "sma_crossover", params: {}, grid: {},
+  nTrials: "", trialVar: "", lastChanged: "", delisted: "unknown", adjusted: "unknown", claimed: {}, strat: "sma_crossover", params: {}, grid: {},
   allowShort: false, weighting: "equal", volLookback: "63", fraction: "1", selectedTrial: "", horizon: "1", folds: "5",
 };
 
@@ -61,6 +61,7 @@ export function buildConfig(c: Cfg, kind: Kind, opts: { isRanking: boolean; hasT
     n_trials_tested: numOrNull(c.nTrials),
     selected_trial: kind !== "ohlcv" && opts.hasTrialGrid && c.selectedTrial ? c.selectedTrial : null,
     trial_sharpe_variance: numOrNull(c.trialVar),
+    last_changed: isMl || !c.lastChanged ? null : c.lastChanged,
     universe_includes_delisted: tri(c.delisted),
     prices_adjusted: tri(c.adjusted),
     claimed: Object.fromEntries(Object.entries(c.claimed).map(([k, v]) => {

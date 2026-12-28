@@ -20,7 +20,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, openloss, overfitting, risk, robustness, scoring, validation
+from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, openloss, sincechange, overfitting, risk, robustness, scoring, validation
 from autopsy_engine.fingerprint import config_hash
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.metrics import trades as tm
@@ -193,6 +193,33 @@ def _equity_metrics_builder(trades: pd.DataFrame, capital: float, ppy: float, rf
     return build
 
 
+def _since_change(returns: pd.Series, cfg: AnalysisConfig, ppy: float) -> dict[str, Any] | None:
+    if cfg.last_changed is None:
+        return None
+    a, b = sincechange.split_returns(returns, cfg.last_changed)
+    return sincechange.analyse(a, b, cfg.last_changed, ppy, cfg.risk_free_rate)
+
+
+def _since_change_trades(trades: pd.DataFrame, cfg: AnalysisConfig, ppy: float) -> dict[str, Any] | None:
+    """Split by when each trade was opened, so one opened before the change never counts as after it."""
+    if cfg.last_changed is None:
+        return None
+    opened = trades["entry_time"].dt.normalize()
+    later = opened > pd.Timestamp(cfg.last_changed, tz=opened.dt.tz)
+
+    def returns_of(part: pd.DataFrame) -> pd.Series:
+        if part.empty:
+            return pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+        eq = realized_equity(part, part["net_pnl"], cfg.initial_capital)
+        eq = pd.concat([pd.Series([cfg.initial_capital], index=[eq.index[0] - pd.Timedelta(days=1)]), eq])
+        out: pd.Series = eq.pct_change().dropna().clip(lower=-1.0)
+        return out
+
+    before, after = trades[~later], trades[later]
+    return sincechange.analyse(returns_of(before), returns_of(after), cfg.last_changed, ppy, cfg.risk_free_rate,
+                               trades=(len(before), len(after)))
+
+
 def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
                     bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None, grid: Any | None = None,
                     platform: dict[str, float] | None = None) -> dict[str, Any]:
@@ -249,6 +276,8 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
     result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": go["pbo"],
                              "pbo_reason": None if go["pbo"] else pbo_reason, "trial_grid": go["grid"]}
     result["robustness"] |= go["robustness"]
+    since = _since_change_trades(trades, cfg, ppy)
+    result["robustness"]["since_change"] = since
     recalc = {"total_return": perf_ts["total_return"], "cagr": perf_ts["cagr"], "sharpe": perf_ts["sharpe"], "sortino": perf_ts["sortino"],
               "max_drawdown": perf_ts["max_drawdown"], "win_rate": tstats["win_rate"], "profit_factor": tstats["profit_factor"], "n_trades": tstats["n_trades"]}
     cf, rows = bias.check_claims(cfg.claimed, recalc)
@@ -275,6 +304,7 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
         bias.check_split_sample(common["split_sample"]),
+        bias.check_since_change(since),
         bias.check_walk_forward(go["robustness"].get("walk_forward")),
         bias.check_pbo(go["pbo"], pbo_reason),
         bias.check_param_stability(go["robustness"].get("parameter_stability")),
@@ -357,6 +387,8 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
         dsr = overfitting.deflated_sharpe_ratio(returns.to_numpy(), n_trials, var_sr)
     result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo, "pbo_reason": None if pbo else pbo_reason, "trial_grid": go["grid"]}
     result["robustness"] |= go["robustness"]
+    since = _since_change(returns, cfg, ppy)
+    result["robustness"]["since_change"] = since
     recalc = {k: perf.get(k) for k in ("total_return", "cagr", "sharpe", "sortino", "max_drawdown")}
     cf, rows = bias.check_claims(cfg.claimed, recalc)
     result["verification"] = rows
@@ -374,6 +406,7 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
         bias.check_split_sample(common["split_sample"]),
+        bias.check_since_change(since),
         bias.check_walk_forward(go["robustness"].get("walk_forward")),
         bias.check_pbo(pbo, pbo_reason),
         bias.check_param_stability(go["robustness"].get("parameter_stability")),
@@ -582,6 +615,8 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {
         "monte_carlo": mc, "execution_delay": delay, "parameter_grid": grid_res, "parameter_stability": ps,
         "walk_forward": {k: v for k, v in (wf or {}).items() if k != "oos_returns"} or None}
+    since = _since_change(returns, cfg, ppy)
+    result["robustness"]["since_change"] = since
     result["overfitting"] = {"psr": common["psr"], "min_track_record_length": common["min_trl"], "dsr": dsr, "pbo": pbo,
                              "pbo_reason": None if pbo else grid_res.get("pbo_error", "No parameter grid supplied.")}
     recalc = {"total_return": perf["total_return"], "cagr": perf["cagr"], "sharpe": perf["sharpe"], "sortino": perf["sortino"], "max_drawdown": perf["max_drawdown"],
@@ -607,6 +642,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
         bias.check_corporate_actions(cfg.prices_adjusted, "adj_close" in bars, extreme, "ohlcv"),
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
+        bias.check_since_change(since),
         bias.check_walk_forward(wf),
         bias.check_pbo(pbo, result["overfitting"]["pbo_reason"] or ""),
         bias.check_param_stability(ps),
