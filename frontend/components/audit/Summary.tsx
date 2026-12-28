@@ -78,12 +78,38 @@ export function Summary({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
               <span key="s" className={v.status === "consistent" ? "text-ok" : v.status === "inconsistent" ? "text-critical" : "text-muted"}>{v.status}</span>])} />
         </Card>
       )}
+      {r.live_check && <LiveCheck r={r} />}
       {r.charts.equity && <Card><PerformanceChart equity={r.charts.equity} benchmark={r.charts.benchmark_equity} drawdown={r.charts.drawdown} benchLabel={r.charts.benchmark_label} /></Card>}
     </div>
   );
 }
 
 /** Headline performance figures. Anything the engine could not compute is named, not shown as a dash. */
+function LiveCheck({ r }: { r: R }) {
+  const lc = r.live_check!;
+  const f = r.findings.find((x) => x.check_id === "live_check");
+  const money = (v?: number) => (v == null ? "—" : v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  return (
+    <Card title="Live Check" subtitle={lc.available ? `Your account against the backtest, ${lc.from} to ${lc.to}` : "Your account against the backtest"}>
+      {f && <p className="mb-4 flex items-start gap-2 text-[13.5px] leading-relaxed text-ink"><SeverityIcon s={f.severity} />{f.plain_english}</p>}
+      {lc.available && lc.gap ? (
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <Table label="Profit gap" head={["Profit at your account's size", "Amount"]} align={["l", "r"]} rows={[
+            ["Backtest", money(lc.expected_net)], ["Trades you missed", money(lc.gap.missed_trades)], ["Trades the backtest did not make", money(lc.gap.extra_trades)],
+            ["Different prices", money(lc.gap.price_differences)], ["Different sizes", money(lc.gap.size_differences)], ["Different costs", money(lc.gap.cost_differences)],
+            ["Your account", money(lc.live_net)],
+          ]} />
+          <Table label="Trade matching" head={["Trades", ""]} align={["l", "r"]} rows={[
+            ["In the backtest", int(lc.backtest_trades)], ["Taken by your account", int(lc.matched)], ["Missed", int(lc.missed)], ["Not in the backtest", int(lc.extra)],
+            ["Typical entry slippage (bps, positive is worse)", num(lc.median_entry_slippage_bps, 1)], ["Typical exit slippage (bps)", num(lc.median_exit_slippage_bps, 1)],
+          ]} />
+        </div>
+      ) : <Note>{lc.reason}</Note>}
+      <div className="mt-3"><Note>Trades match when they open within {lc.tolerance_minutes} minutes in the same symbol and direction. This shows whether your account follows the backtest, not whether the strategy still works.</Note></div>
+    </Card>
+  );
+}
+
 export function Headline({ r, full = false }: { r: AuditResult; full?: boolean }) {
   const ts = r.performance?.timeseries ?? {};
   const tr = r.performance?.trades;

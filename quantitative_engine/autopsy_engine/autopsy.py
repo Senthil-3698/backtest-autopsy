@@ -20,7 +20,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, openloss, sincechange, overfitting, risk, robustness, scoring, validation
+from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, livecheck, openloss, sincechange, overfitting, risk, robustness, scoring, validation
 from autopsy_engine.fingerprint import config_hash
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.metrics import trades as tm
@@ -222,7 +222,8 @@ def _since_change_trades(trades: pd.DataFrame, cfg: AnalysisConfig, ppy: float) 
 
 def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
                     bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None, grid: Any | None = None,
-                    platform: dict[str, float] | None = None) -> dict[str, Any]:
+                    platform: dict[str, float] | None = None,
+                    live: tuple[pd.DataFrame, dict[str, Any], str | None] | None = None) -> dict[str, Any]:
     deposit = (platform or {}).get("initial_deposit")
     from_report = bool(deposit) and cfg.initial_capital == AnalysisConfig.model_fields["initial_capital"].default
     if from_report:
@@ -309,6 +310,14 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         bias.check_pbo(go["pbo"], pbo_reason),
         bias.check_param_stability(go["robustness"].get("parameter_stability")),
     ] + ([bias.check_grid_selection(go["grid"])] if go["grid"] else [])
+    if live is not None:
+        live_trades, live_dq, live_sha = live
+        if live_sha is not None and live_sha == fingerprint:
+            compared: dict[str, Any] = {"available": False, "reason": "The live account file is the same file as the backtest."}
+        else:
+            compared = livecheck.analyse(trades, live_trades, cfg.live_match_minutes)
+        result["live_check"] = compared | {"file": {k: live_dq[k] for k in ("rows_received", "rows_usable", "rows_excluded")} | {"sha256": live_sha}}
+        findings.append(bias.check_live(compared))
     ch = _charts(returns, eq, cfg, ppy, benchmark) | _wf_chart(go["robustness"].get("walk_forward"))
     ch["trade_pnl_histogram"] = _hist(trades["net_pnl"].to_numpy())
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in cost.get("scenarios", []) if r.get("extra_bps_per_side") is not None]
@@ -318,7 +327,7 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         "Signal logic is not available, so look-ahead bias in signal generation cannot be tested.",
         "Out-of-sample validity cannot be established without knowing when the strategy was designed, or the results of other variants tried.",
         "Contract multipliers, financing, borrow fees and taxes are not modelled.",
-    ]
+    ] + ([] if live is not None else ["No live account file was supplied, so whether a real account follows this backtest was not tested."])
     return _finish(result, findings)
 
 
@@ -859,8 +868,19 @@ def run_ml_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fing
 
 # ------------------------------------------------------------------ pipeline from raw bytes
 
+def load_live(raw: bytes) -> tuple[pd.DataFrame, dict[str, Any], str]:
+    """Read a live account's trade history the same way as a backtest trade file."""
+    from autopsy_engine import ingestion
+    from autopsy_engine.fingerprint import sha256_bytes
+
+    ing = ingestion.ingest(raw, "trades")
+    clean, rep = validation.validate_trades(ing.frame, ing.mapping)
+    return clean, rep.to_dict(), sha256_bytes(raw)
+
+
 def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | None, config: dict[str, Any] | AnalysisConfig,
-                 benchmark_raw: bytes | None = None, trials_raw: bytes | None = None, membership_raw: bytes | None = None) -> dict[str, Any]:
+                 benchmark_raw: bytes | None = None, trials_raw: bytes | None = None, membership_raw: bytes | None = None,
+                 live_raw: bytes | None = None) -> dict[str, Any]:
     """Ingest, validate and audit one uploaded file. ``mapping`` overrides the auto-mapping.
 
     ``trials_raw``: optional trial-grid CSV (see ``trials.py``) for PBO / DSR on trade and
@@ -897,7 +917,8 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
         ing.warnings.append(f"A membership file was supplied but is not used for {ing.kind} audits.")
     if ing.kind == "trades":
         clean, rep = validation.validate_trades(ing.frame, m)
-        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid, platform=ing.platform_stats)
+        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid, platform=ing.platform_stats,
+                              live=load_live(live_raw) if live_raw else None)
     elif ing.kind == "ohlcv":
         clean, rep = validation.validate_ohlcv(ing.frame, m)
         out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, members=members)

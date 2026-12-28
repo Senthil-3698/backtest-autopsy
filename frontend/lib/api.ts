@@ -117,6 +117,12 @@ export interface AuditResult {
   ranking?: RankingResult;
   risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string; open_loss?: { drawdown_including_open: Num; closed_max_drawdown: Num } };
   costs?: { available: boolean; reason?: string; mode?: string; scenarios?: Record<string, Num | string>[]; break_even_extra_bps_per_side?: Num; assumption?: string; square_root_impact_bps_median?: number; square_root_impact_bps_p95?: number; impact_note?: string };
+  live_check?: {
+    available: boolean; reason?: string; tolerance_minutes: number; from?: string; to?: string; backtest_trades?: number; live_trades?: number;
+    matched?: number; missed?: number; extra?: number; expected_net?: number; live_net?: number; size_scale?: number | null; live_outside_window?: number;
+    gap?: Record<"missed_trades" | "extra_trades" | "price_differences" | "size_differences" | "cost_differences", number>;
+    median_entry_slippage_bps?: Num; median_exit_slippage_bps?: Num; clock_offset_hours?: number | null; file: Record<string, number | string | null>;
+  };
   robustness?: {
     subperiods?: Record<string, Num | string>[];
     split_sample?: Dict;
