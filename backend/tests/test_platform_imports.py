@@ -101,3 +101,17 @@ def test_last_changed_date_is_compared_and_printed(client):  # noqa: F811
     assert client.get(f"/api/v1/analyses/{res['id']}/report.pdf").status_code == 200
     body["config"]["last_changed"] = "not a date"
     assert client.post("/api/v1/analyses", json=body).status_code == 422
+
+
+def test_live_account_file_is_compared_with_the_backtest(client):  # noqa: F811
+    upload = lambda name, raw: client.post("/api/v1/datasets", files={"file": (name, raw, "text/csv")}, data={"kind": "trades"}).json()["dataset"]["id"]  # noqa: E731
+    bt, live = upload("bt.csv", _tv_csv(60)), upload("live.csv", _tv_csv(50))
+    body = {"dataset_id": bt, "live_dataset_id": live, "kind": "trades", "name": "Live", "config": {"n_simulations": 200}}
+    res = wait(client, client.post("/api/v1/analyses", json=body).json()["id"])
+    assert res["status"] == "completed", res.get("error")
+    lc = res["result"]["live_check"]
+    assert lc["available"] and lc["file"]["rows_usable"] == 50
+    assert abs(lc["live_net"] - lc["expected_net"] - sum(lc["gap"].values())) < 1e-6
+    assert client.get(f"/api/v1/analyses/{res['id']}/report.pdf").status_code == 200
+    body["live_dataset_id"] = "missing"
+    assert client.post("/api/v1/analyses", json=body).status_code == 404

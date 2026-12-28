@@ -55,6 +55,7 @@ export default function NewAutopsy() {
   const [strategies, setStrategies] = useState<StrategyInfo[]>([]);
   const [cfg, setCfg] = useState<Cfg>(DEFAULT_CFG);
   const [benchFile, setBenchFile] = useState<File | null>(null);
+  const [liveFile, setLiveFile] = useState<File | null>(null);
   const head = useRef<HTMLHeadingElement>(null);
 
   // The server rejects oversized files too; checking here answers at once instead of after the upload.
@@ -105,6 +106,7 @@ export default function NewAutopsy() {
       setCfg((c) => ({ ...c, name: f.name.replace(/\.(csv|tsv|txt|htm|html)$/i, ""), selectedTrial: "" }));
       membership.clear();
       trialGrid.clear();
+      setLiveFile(null);
       go(2);
     } catch (e) {
       setErr((e as Error).message);
@@ -133,6 +135,7 @@ export default function NewAutopsy() {
     setDs(null);
     setFile(null);
     setBenchFile(null);
+    setLiveFile(null);
     membership.clear();
     trialGrid.clear();
     go(0);
@@ -155,7 +158,14 @@ export default function NewAutopsy() {
         if (big) throw new Error(`Benchmark file: ${big}`);
         benchId = (await api.upload(benchFile, "returns")).dataset.id;
       }
+      let liveId: string | null = null;
+      if (liveFile && kind === "trades") {
+        const big = sizeError(liveFile);
+        if (big) throw new Error(`Live account file: ${big}`);
+        liveId = (await api.upload(liveFile, "trades")).dataset.id;
+      }
       const a = await api.createAnalysis({
+        live_dataset_id: liveId,
         dataset_id: ds.id, kind, name: cfg.name || "Untitled audit", mapping, benchmark_dataset_id: benchId,
         config: buildConfig(cfg, kind, { isRanking, hasTrialGrid: !!trialGrid.up }),
         trial_dataset_id: useGrid ? trialGrid.up!.dataset.id : null,
@@ -222,14 +232,14 @@ export default function NewAutopsy() {
             {step === 1 && <UploadStep kind={kind} limits={limits} state={sending} onFile={(f) => upload(f)} onBack={() => go(0)} />}
             {step === 2 && preview && <MappingStep kind={kind} preview={preview} mapping={mapping} busy={busy || !!sending} onMap={(m) => { setMapping(m); setReport(null); }} onSwitch={(k) => { if (file) void upload(file, k); }} onValidate={validate} onBack={() => go(1)} />}
             {step === 3 && report && ds && <QualityStep ds={ds} report={report} onNext={() => go(4)} onBack={() => go(2)} />}
-            {step === 4 && <ConfigureStep kind={kind} cfg={cfg} set={(p) => setCfg((c) => ({ ...c, ...p }))} strategies={strategies} multiSymbol={multiSymbol} membership={membership} trialGrid={trialGrid} benchFile={benchFile} onBench={setBenchFile} onNext={() => go(5)} onBack={() => go(3)} />}
+            {step === 4 && <ConfigureStep kind={kind} cfg={cfg} set={(p) => setCfg((c) => ({ ...c, ...p }))} strategies={strategies} multiSymbol={multiSymbol} membership={membership} trialGrid={trialGrid} liveFile={liveFile} onLive={setLiveFile} benchFile={benchFile} onBench={setBenchFile} onNext={() => go(5)} onBack={() => go(3)} />}
             {step === 5 && ds && report && (
               <>
                 <KV cols={2} rows={[
                   ["Audit name", cfg.name || "Untitled audit"], ["Evidence", KIND_LABEL[kind]], ["File", ds.name], ["Rows analysed", `${int(report.rows_usable)} of ${int(report.rows_received)}`],
                   ["Period", `${report.span.start?.slice(0, 10) ?? "—"} to ${report.span.end?.slice(0, 10) ?? "—"}`], ["Random seed", cfg.seed],
                   ...((kind === "ohlcv" ? [["Strategy", `${cfg.strat.replaceAll("_", " ")} (${Object.entries(cfg.params).map(([k, v]) => `${k}=${v}`).join(", ")})`], ["Parameter grid", gridSize(cfg.grid) ? `${gridSize(cfg.grid)} combinations` : "none"], ["Costs per side", `${cfg.comm || 0} + ${cfg.slip || 0} bps, ${cfg.fixed || 0} fixed`]] : []) as [string, string][]),
-                  ...((isMl ? [["Label horizon", `${cfg.horizon} rows`], ["Cross-validation folds", cfg.folds]] : [["Initial capital", int(Number(cfg.capital))], ["Risk-free rate", `${cfg.rf || 0}% per year`], ["Benchmark", benchFile?.name ?? "none supplied"], ["Claims to verify", claims ? String(claims) : "none"]]) as [string, string][]),
+                  ...((isMl ? [["Label horizon", `${cfg.horizon} rows`], ["Cross-validation folds", cfg.folds]] : [["Initial capital", int(Number(cfg.capital))], ["Risk-free rate", `${cfg.rf || 0}% per year`], ["Benchmark", benchFile?.name ?? "none supplied"], ...(kind === "trades" ? [["Live account file", liveFile?.name ?? "none supplied"]] : []), ["Claims to verify", claims ? String(claims) : "none"]]) as [string, string][]),
                   ...((useGrid ? [["Variant grid", `${int(trialGrid.up!.summary.n_variants)} variants`]] : []) as [string, string][]),
                   ...((useMembers ? [["Index membership", `${int(membership.up!.report.n_symbols)} symbols`]] : []) as [string, string][]),
                 ]} />

@@ -160,6 +160,7 @@ class AnalysisConfig(BaseModel):
     n_trials_tested: int | None = Field(None, ge=1, description="Strategy variants tried before this one (for DSR)")
     trial_sharpe_variance: float | None = Field(None, ge=0, description="Variance of per-period Sharpe across trials (for DSR)")
     last_changed: date | None = Field(None, description="Date the strategy's rules or settings were last changed; results after it are compared with results up to it")
+    live_match_minutes: int = Field(60, ge=1, le=1440, description="Live Check: a live trade matches a backtest trade opened within this many minutes")
     universe_includes_delisted: bool | None = None
     prices_adjusted: bool | None = None
     claimed: ClaimedMetrics = Field(default_factory=ClaimedMetrics)

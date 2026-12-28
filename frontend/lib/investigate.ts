@@ -31,6 +31,7 @@ export const NEXT_STEP: Record<string, string> = {
   regime_dependence: "Check whether the favourable regime was over-represented in the sample, and size expectations on the weaker regimes.",
   stability_split: "Look for what changed between the two periods: market structure, costs, or the parameters being chosen on the earlier one.",
   since_change: "Give the date you last changed the strategy, then keep the rules frozen and audit again once more results have come in.",
+  live_check: "Find out why trades were missed or added (time zone, connection, broker rules, different settings), then run the backtest over the same dates and compare again.",
   walk_forward: "Provide a parameter grid or variant returns so re-selection can be tested, and keep a final period untouched until the end.",
   pbo: "Reduce the number of variants to those with a prior reason to work, or test the chosen one on data collected after it was chosen.",
   parameter_sensitivity: "Prefer a setting in the middle of a stable region over the single best cell, and widen the grid around it.",

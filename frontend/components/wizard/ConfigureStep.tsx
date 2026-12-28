@@ -23,9 +23,9 @@ const G = ({ children }: { children: ReactNode }) => <div className="grid gap-4 
 
 const CLAIMS = [["sharpe", "Claimed Sharpe"], ["cagr", "Claimed CAGR (%)"], ["total_return", "Claimed total return (%)"], ["max_drawdown", "Claimed max DD (%, negative)"], ["win_rate", "Claimed win rate (%)"], ["profit_factor", "Claimed profit factor"]];
 
-export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, membership, trialGrid, benchFile, onBench, onNext, onBack }: {
+export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, membership, trialGrid, liveFile, onLive, benchFile, onBench, onNext, onBack }: {
   kind: Kind; cfg: Cfg; set: (p: Partial<Cfg>) => void; strategies: StrategyInfo[]; multiSymbol: boolean;
-  membership: SideFile<MembershipUp>; trialGrid: SideFile<TrialGridUpload>; benchFile: File | null; onBench: (f: File | null) => void; onNext: () => void; onBack: () => void;
+  membership: SideFile<MembershipUp>; trialGrid: SideFile<TrialGridUpload>; liveFile: File | null; onLive: (f: File | null) => void; benchFile: File | null; onBench: (f: File | null) => void; onNext: () => void; onBack: () => void;
 }) {
   const isMl = kind === "signals";
   const spec = strategies.find((s) => s.name === cfg.strat);
@@ -113,6 +113,13 @@ export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, members
                 <div className="mt-2 space-y-1">{Object.entries(membership.up.report.issue_counts).map(([k, v]) => <Note key={k}>• {k.replaceAll("_", " ")}: {int(v)} row(s) excluded</Note>)}<Note>{membership.up.report.convention}</Note></div>
               </div>
             )}
+          </Group>
+        )}
+
+        {kind === "trades" && (
+          <Group title="Live Check" body="Optional. Has a real or demo account been running this strategy? See whether it follows the backtest.">
+            <p className="text-[13px] leading-relaxed text-muted">Upload the account&apos;s trade history. The backtest must cover the same dates, so run it again up to today first. We compare which trades were taken, at what prices and costs. This does not show whether the strategy still works.</p>
+            <div className="max-w-md"><Field label="Live account trades" hint={liveFile ? `Selected: ${liveFile.name}` : "Same formats as the backtest file, at least 20 trades in shared dates"}><input type="file" accept=".csv,.tsv,.txt,.htm,.html" aria-label="Live account trades" className={fileCls} onChange={(e) => onLive(e.target.files?.[0] ?? null)} /></Field></div>
           </Group>
         )}
 

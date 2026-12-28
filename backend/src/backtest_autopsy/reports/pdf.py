@@ -580,6 +580,20 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
             q = mc["permutation_mdd_quantiles"]
             st.append(Paragraph(f"Monte Carlo trade-order permutation ({mc['n_simulations']} runs, seed {mc['seed']}): median max drawdown {pct(q['0.5'])}, 5th percentile {pct(q['0.05'])}. Historical max drawdown sits at the {pct(mc['actual_mdd_percentile_in_permutations'], 0)} percentile. i.i.d. bootstrap probability of a net loss: {pct(mc['bootstrap_prob_loss'], 1)}.", BODY))
 
+        lc = result.get("live_check")
+        if lc:
+            st.append(Paragraph("Live account against backtest", H2))
+            if lc.get("available"):
+                gap = lc["gap"]
+                st.append(Paragraph(f"Shared dates {lc['from']} to {lc['to']}. Backtest positions {lc['backtest_trades']}, account positions {lc['live_trades']}: "
+                                    f"{lc['matched']} matched, {lc['missed']} missed, {lc['extra']} not in the backtest. Both files are taken as supplied.", BODY))
+                st.append(_table([["Profit at the account's size", "Amount"], ["Backtest", f"{lc['expected_net']:,.2f}"],
+                                  ["Trades the account missed", f"{gap['missed_trades']:,.2f}"], ["Trades the backtest did not make", f"{gap['extra_trades']:,.2f}"],
+                                  ["Different prices", f"{gap['price_differences']:,.2f}"], ["Different sizes", f"{gap['size_differences']:,.2f}"],
+                                  ["Different costs", f"{gap['cost_differences']:,.2f}"], ["Account", f"{lc['live_net']:,.2f}"]], [90 * mm, 40 * mm]))
+            else:
+                st.append(Paragraph("Unable to assess: " + _esc(str(lc["reason"])), BODY))
+
         # 9. Robustness
         st.append(Paragraph("9. Robustness testing", H1))
         rob = result.get("robustness") or {}

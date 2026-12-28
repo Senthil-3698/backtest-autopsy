@@ -180,7 +180,7 @@ composite = coverage-weighted mean of dimension scores (rounded to 5), then capp
 
 The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
 on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since
-calibration 1.3, 20 of the 40 cite published evidence (§16).
+calibration 1.4, 20 of the 41 cite published evidence (§16).
 
 ## 11. Uploaded variant grids (trade and return audits)
 
@@ -507,7 +507,7 @@ stock index can fall by half. The survivorship text now quotes about 1 point a y
 (Carhart et al. 2002) and about 4 for end-of-period S&P 500 members (Daniel et al. 2008).
 
 **Limits.** These cases show where thresholds sit relative to documented outcomes; they do not
-prove the thresholds optimal. 20 of 40 rules remain judgement.
+prove the thresholds optimal. 21 of 41 rules remain judgement.
 
 ## References
 
@@ -622,3 +622,37 @@ Toy check: before = (0.02, 0) x 10, after = (0.01, -0.01) x 10 at one period per
 
 Limits: the date cannot be verified; if anything was tuned on later data the comparison means
 little. It is therefore not counted as the out-of-sample test needed for "Strong Evidence".
+
+## 20. Live Check (`livecheck.py`, trade audits)
+
+Optional second trade file from a real or demo account. Both files go through the same validation;
+partial closes are merged into one position; broker symbol suffixes (`EURUSD.m`) are ignored, and
+two single-instrument files are treated as the same instrument. Only the shared dates are compared:
+from the later of the two first entries to the earlier of the two last entries, widened by the
+tolerance. A backtest trade and a live trade **match** when symbol and direction agree and the
+entries are within `live_match_minutes` (default 60); pairs are one-to-one, closest first. If a
+whole-hour shift between -14 and +14 would match at least 5 and 20% more, it is reported as a likely
+time-zone difference and **not** applied.
+
+With `s` = median of live size / backtest size over matched pairs (1 when sizes are missing),
+`r_i` that ratio for pair i, `g` gross P&L and `c = gross - net`:
+
+`live net - s * backtest net = - s * sum(missed net) + sum(extra net)
+ + sum(g_live - r_i g_bt) [prices] + sum((r_i - s) g_bt) [sizes] + sum(s c_bt - c_live) [costs]`
+
+The identity is exact. Execution shortfall = -(prices + costs), as a share of `s *` matched backtest
+net when that is positive. Entry and exit slippage are the median signed price differences in basis
+points, positive meaning worse than the backtest.
+
+Severity (judgement, not tested on real accounts): **High** below 60% matched, above 40% extra or
+above 50% shortfall; **Moderate** below 80%, above 20% or above 25%; **Low** below 95%, above 5% or
+above 10%. When the matched backtest trades made no profit there is no share; any shortfall is
+reported as an amount and is at least Low. **Unable to assess** with fewer than 20 backtest positions in the shared dates, or when
+the same file is uploaded twice. The check appears only when a live file is supplied; without one the
+report's limitations say it was not tested.
+
+Toy check: 30 backtest trades each +2; the account takes 29 at half size, buys 0.1 higher, pays 0.05
+each and adds one losing trade of -1.5: expected 30, gap = -1 (missed) - 1.5 (extra) - 2.9 (prices)
+- 1.45 (costs), slippage 10 bps.
+
+Not a test of whether the strategy's edge persists: a few months of trades cannot show that.

@@ -441,6 +441,7 @@ class AnalysisRequest(BaseModel):
     benchmark_dataset_id: str | None = None
     trial_dataset_id: str | None = None
     membership_dataset_id: str | None = None
+    live_dataset_id: str | None = None
     percent: bool | None = None
 
 
@@ -478,6 +479,14 @@ def _queue(owner_h: str, body: AnalysisRequest, synthetic: bool = False, extra: 
                 raise HTTPException(422, "benchmark_dataset_id must refer to an uploaded return series.")
             if not bds.storage_path:
                 raise HTTPException(410, "The benchmark file has been deleted under the retention policy.")
+        if body.live_dataset_id:
+            if body.kind != "trades":
+                raise HTTPException(422, "A live account file applies to trade-history audits only.")
+            lds = _get_dataset(s, body.live_dataset_id, owner_h)
+            if lds.kind != "trades":
+                raise HTTPException(422, "live_dataset_id must refer to an uploaded trade history.")
+            if not lds.storage_path:
+                raise HTTPException(410, "The live account file has been deleted under the retention policy.")
         if body.trial_dataset_id:
             if body.kind == "ohlcv":
                 raise HTTPException(422, "OHLCV audits build their own variant grid; a trial grid applies to trade and return audits.")

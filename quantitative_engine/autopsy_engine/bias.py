@@ -663,6 +663,38 @@ def check_since_change(sc: dict[str, Any] | None) -> Finding:
               "Rules tuned on past data often weaken on data they have not seen.", lim)
 
 
+def check_live(live: dict[str, Any]) -> Finding:
+    title = "Live account against backtest"
+    lim = ("Compares trades over shared dates only. It shows whether the account follows the backtest, not whether the strategy still works. "
+           "Both files are taken as supplied. A file with no cost column has its costs counted under prices. The severity rules are judgement.")
+    if not live.get("available"):
+        return _f("live_check", title, "Execution", D.EXECUTION_REALISM, S.UNABLE, str(live["reason"]),
+                  "The two files could not be compared.", limitations=lim)
+    m, e, short = float(live["matched_share"]), float(live["extra_share"]), live["execution_shortfall_share"]
+    worst = 0.0 if short is None else float(short)
+    if m < 0.6 or e > 0.4 or worst > 0.5:
+        sev = S.HIGH
+    elif m < 0.8 or e > 0.2 or worst > 0.25:
+        sev = S.MODERATE
+    elif m < 0.95 or e > 0.05 or worst > 0.1 or (short is None and live["execution_shortfall"] > 0):
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    plain = f"Of {live['backtest_trades']} trades the backtest made, your account took {live['matched']} and missed {live['missed']}." + (f" It also made {live['extra']} the backtest did not." if live["extra"] else "")
+    if worst > 0.1:
+        plain += f" Worse prices and higher costs took {worst:.0%} of the profit the backtest showed on the shared trades."
+    if short is None and live["execution_shortfall"] > 0:
+        plain += f" Worse prices and higher costs left the account {live['execution_shortfall']:,.2f} behind on the shared trades."
+    if live["clock_offset_hours"] is not None:
+        plain += f" The clocks of the two files may differ by {live['clock_offset_hours']:+d} hours: check the time zones before trusting these counts."
+    return _f("live_check", title, "Execution", D.EXECUTION_REALISM, sev,
+              f"{live['from']} to {live['to']}: matched {m:.1%} of backtest positions within {live['tolerance_minutes']} minutes, {e:.1%} of live positions unmatched; "
+              f"net {live['live_net']:.2f} live against {live['expected_net']:.2f} expected at the account's size.",
+              plain, {"matched": live["matched"], "missed": live["missed"], "extra": live["extra"], "matched_share": m, "extra_share": e,
+                      "execution_shortfall_share": short, **live["gap"]},
+              "A backtest only describes an account that trades what the backtest traded, at similar prices.", lim)
+
+
 def check_param_stability(ps: dict[str, Any] | None) -> Finding:
     if not ps or not ps.get("available"):
         return _f("parameter_sensitivity", "Parameter sensitivity", "Overfitting", D.PARAMETER_STABILITY, S.UNABLE,

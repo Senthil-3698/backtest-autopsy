@@ -15,7 +15,7 @@ from datetime import timedelta
 from typing import Any
 
 from autopsy_engine import ingestion, membership, trials, validation
-from autopsy_engine.autopsy import run_ml_audit, run_returns_audit, run_strategy_audit, run_trade_audit
+from autopsy_engine.autopsy import load_live, run_ml_audit, run_returns_audit, run_strategy_audit, run_trade_audit
 from autopsy_engine.schemas import AnalysisConfig
 from sqlalchemy import delete, or_, select, update
 
@@ -229,6 +229,10 @@ class JobRunner:
                 if req.get("membership_dataset_id") and (mem_ds is None or not mem_ds.storage_path):
                     raise JobInputError("The attached membership file is no longer available (deleted or expired).")
                 mem_key = mem_ds.storage_path if mem_ds else None
+                live_ds = s.get(Dataset, req["live_dataset_id"]) if req.get("live_dataset_id") else None
+                if req.get("live_dataset_id") and (live_ds is None or not live_ds.storage_path):
+                    raise JobInputError("The attached live account file is no longer available (deleted or expired).")
+                live_key = live_ds.storage_path if live_ds else None
             self._stage(analysis_id, "reading file", 0.1)
             raw = self._read(key, "uploaded file")
             cfg = AnalysisConfig.model_validate(req.get("config") or {})
@@ -252,11 +256,18 @@ class JobRunner:
             if mem_key:
                 self._stage(analysis_id, "reading index membership", 0.22)
                 members = membership.parse_membership(self._read(mem_key, "membership file"))
+            live = None
+            if live_key:
+                self._stage(analysis_id, "reading live account", 0.24)
+                try:
+                    live = load_live(self._read(live_key, "live account file"))
+                except (ValueError, ingestion.IngestionError, validation.ValidationError) as exc:
+                    raise JobInputError(f"Live account file: {exc}") from exc
             self._stage(analysis_id, "validating data", 0.25)
             if kind == "trades":
                 clean, rep = validation.validate_trades(ing.frame, mapping)
                 self._stage(analysis_id, "running trade audit", 0.45)
-                out = run_trade_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench, grid=grid, platform=ing.platform_stats)
+                out = run_trade_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench, grid=grid, platform=ing.platform_stats, live=live)
             elif kind == "ohlcv":
                 clean, rep = validation.validate_ohlcv(ing.frame, mapping)
                 self._stage(analysis_id, "simulating strategy and parameter grid", 0.45)
