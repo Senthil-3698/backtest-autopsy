@@ -22,6 +22,7 @@ await card.getByRole("button", { name: "Run autopsy" }).click();
 await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 180_000 });
 await page.getByText("Synthetic data.").first().waitFor();
+if (await page.getByRole("link", { name: "Upload your trades" }).count()) errors.push("upload prompt visible in demo mode");
 
 await browser.close();
 if (errors.length) {
