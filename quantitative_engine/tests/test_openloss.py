@@ -137,7 +137,7 @@ def test_partial_closes_of_one_entry_are_not_additions() -> None:
 
 def test_platform_equity_drawdown_and_deposit_from_an_mt5_report() -> None:
     from autopsy_engine import importers
-    from tests.test_importers import _mt5_html
+    from test_importers import _mt5_html
 
     html = _mt5_html().replace("<body><table>", "<body><table><tr><td>Equity Drawdown Relative:</td><td>14.10% (1 410.00)</td></tr>")
     assert importers.html_report_stats(html) == {"equity_drawdown": pytest.approx(0.141)}
@@ -150,7 +150,7 @@ def test_platform_equity_drawdown_and_deposit_from_an_mt5_report() -> None:
 
 
 def test_tradingview_and_quantconnect_worst_points_are_read() -> None:
-    from tests.test_importers import QC, TV_OLD
+    from test_importers import QC, TV_OLD
 
     assert _trades(TV_OLD)["adverse_excursion"].tolist() == [5.0, 12.0]
     assert _trades(QC)["adverse_excursion"].tolist() == [10.0, 30.0]
