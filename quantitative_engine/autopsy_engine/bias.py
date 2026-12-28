@@ -475,7 +475,9 @@ def check_open_loss(ol: dict[str, Any]) -> Finding:
           "capital_source": ol["capital_source"], "platform_equity_drawdown": reported,
           "worst_open_loss": marked["worst_open_loss"] if marked else None,
           "max_positions_open": marked["max_positions_open"] if marked else None,
-          "worst_single_trade_loss": excursion["worst_single_trade_loss"] if excursion else None}
+          "worst_single_trade_loss": excursion["worst_single_trade_loss"] if excursion else None,
+          "longest_blind_days": marked["longest_blind_days"] if marked else None,
+          "longest_blind_from": marked["longest_blind_from"] if marked else None}
     if worst is None:
         return _f("open_loss", title, cat, D.RISK_QUALITY, S.UNABLE,
                   "No position was open while another fill happened in its symbol, and the file has no usable adverse excursion or platform equity drawdown.",
@@ -504,6 +506,12 @@ def check_open_loss(ol: dict[str, Any]) -> Finding:
     plain = (f"The closed trades show a worst fall of {-closed:.1%}. Counting trades that were still open, the account fell at least {depth:.1%}."
              if gap >= 0.02 else
              f"Counting open trades does not change the picture much: the worst fall seen is {depth:.1%}, against {-closed:.1%} on closed trades.")
+    # A warning only: it does not change the severity, because how far price went is not known.
+    blind = float(marked["longest_blind_days"]) if marked else 0.0
+    if blind >= 1.0:
+        plain += (f" Trades stayed open for {blind:.1f} trading days with no fill to show the price (from {marked['longest_blind_from'][:10]}). "
+                  + ("The platform's own drawdown figure also covers that time." if reported is not None else
+                     "The loss in that time could be much bigger than shown."))
     return _f("open_loss", title, cat, D.RISK_QUALITY, sev,
               f"Closed-trade drawdown {closed:.1%}; including open positions {worst:.1%} ({'; '.join(seen) or 'no deeper view'}). "
               f"Percentages of {ol['capital_used']:,.0f} ({ol['capital_source']}).",

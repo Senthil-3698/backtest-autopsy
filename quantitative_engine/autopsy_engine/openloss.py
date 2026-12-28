@@ -67,6 +67,19 @@ def mixed_prices(trades: pd.DataFrame) -> set[Hashable]:
     return out
 
 
+def _trading_days(start: pd.Timestamp, end: pd.Timestamp, weekends_trade: bool) -> float:
+    """Days from start to end, leaving out Saturdays and Sundays for markets that close on them."""
+    if weekends_trade:
+        return float((end - start) / pd.Timedelta(days=1))
+
+    def position(t: pd.Timestamp) -> float:
+        day = np.datetime64(t.date(), "D")
+        into = float((t - t.normalize()) / pd.Timedelta(days=1)) if np.is_busday(day) else 0.0
+        return float(np.busday_count(np.datetime64("1970-01-01"), day)) + into
+
+    return position(end) - position(start)
+
+
 def mark_at_fills(trades: pd.DataFrame, capital: float) -> dict[str, Any] | None:
     """Value open positions at every later fill price in the same symbol.
 
@@ -102,6 +115,10 @@ def mark_at_fills(trades: pd.DataFrame, capital: float) -> dict[str, Any] | None
     worst_open_time: pd.Timestamp | None = None
     most_open = 0
     observed = 0
+    last_fill: dict[Hashable, pd.Timestamp] = {}
+    blind_days = 0.0
+    blind_from: pd.Timestamp | None = None
+    weekends_trade = bool((pd.concat([trades["entry_time"], trades["exit_time"]]).dt.day_of_week >= 5).mean() > 0.02)
 
     def record(t: pd.Timestamp) -> None:
         nonlocal worst_open, worst_open_time
@@ -130,6 +147,13 @@ def mark_at_fills(trades: pd.DataFrame, capital: float) -> dict[str, Any] | None
         # A position of the symbol was open before this fill and stays open after it: its value at
         # this price is something the closed trades do not show. (A close-and-reverse does not count.)
         observed += sum(1 for s in touched & held_before if count[s] > leaving.get(s, 0))
+        # Time since the last price seen in this symbol while positions stayed open in it.
+        for s in touched:
+            if s in held_before:
+                days = _trading_days(last_fill[s], t, weekends_trade)
+                if days > blind_days:
+                    blind_days, blind_from = days, last_fill[s]
+            last_fill[s] = t
         for i in new:
             if markable(i):
                 s, _, _, p0, _, q, sg, _ = rows[i]
@@ -168,6 +192,8 @@ def mark_at_fills(trades: pd.DataFrame, capital: float) -> dict[str, Any] | None
         "worst_open_loss_time": None if worst_open_time is None else str(worst_open_time),
         "max_positions_open": most_open,
         "observations": observed,
+        "longest_blind_days": blind_days,
+        "longest_blind_from": None if blind_from is None else str(blind_from),
         "unmarked_trades": sum(1 for i in range(len(rows)) if not markable(i)),
     }
 

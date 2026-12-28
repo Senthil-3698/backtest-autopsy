@@ -599,6 +599,12 @@ The severity cut-offs for these three checks are judgement (see the calibration 
 checked on simulated zero-skill grid and martingale strategies, which shows the checks work on those
 patterns, not how often the patterns occur in practice.
 
+**Longest stretch without a price.** While positions are open in a symbol, nothing is known between
+one fill in it and the next. The longest such stretch is reported in trading days (weekends left out
+unless more than 2% of fills fall on them); from 1.0 day the finding says so. It is a warning only and
+changes no severity or score. Toy check: two positions open from Monday 10:00 until the next fill on
+the following Monday 10:00 is 5.0 trading days.
+
 ## 19. Results since the last change (`sincechange.py`)
 
 Optional input: the date the strategy's rules or settings were last changed. Returns dated on or

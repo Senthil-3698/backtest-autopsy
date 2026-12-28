@@ -160,3 +160,23 @@ def test_hidden_risk_caps_the_composite_score() -> None:
     out = run_pipeline(GRID.encode(), None, None, {"initial_capital": 1000})
     assert out["scores"]["composite"] <= 50
     assert "capped at 50" in out["scores"]["outcome_reason"]
+
+
+def test_a_long_stretch_with_no_fill_is_warned_about() -> None:
+    # Grid stops at its second level on Monday 2024-01-01 and nothing happens until the next Monday.
+    csv = (b"entry_time,exit_time,symbol,direction,quantity,entry_price,exit_price,net_pnl\n"
+           b"2024-01-01 09:00,2024-01-08 10:00,X,long,1,100,101,1\n"
+           b"2024-01-01 10:00,2024-01-08 10:00,X,long,1,90,101,11\n")
+    out = run_pipeline(csv, None, None, {"initial_capital": 1000, "n_simulations": 100})
+    marked = out["risk"]["open_loss"]["marked"]
+    assert marked["longest_blind_days"] == pytest.approx(5.0)  # the weekend is left out
+    assert marked["longest_blind_from"].startswith("2024-01-01 10:00")
+    finding = next(f for f in out["findings"] if f["check_id"] == "open_loss")
+    assert "5.0 trading days with no fill" in finding["plain_english"] and "could be much bigger" in finding["plain_english"]
+
+
+def test_no_warning_when_fills_are_close_together() -> None:
+    out = run_pipeline(GRID.encode(), None, None, {"initial_capital": 1000})
+    finding = next(f for f in out["findings"] if f["check_id"] == "open_loss")
+    blind = out["risk"]["open_loss"]["marked"]["longest_blind_days"]
+    assert ("no fill to show the price" in finding["plain_english"]) == (blind >= 1.0)
