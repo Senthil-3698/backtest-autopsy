@@ -21,6 +21,7 @@ export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
     { label: `VaR ${lv}`, raw: t.historical_var, value: pct(t.historical_var), hint: "historical, one period" },
     { label: `Expected shortfall ${lv}`, raw: t.historical_es, value: pct(t.historical_es), hint: "mean loss beyond VaR" },
     { label: "Max drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown), tone: "neg" as const },
+    ...(r.risk?.open_loss ? [{ label: "With open trades", raw: r.risk.open_loss.drawdown_including_open, value: pct(r.risk.open_loss.drawdown_including_open), tone: "neg" as const, hint: "drawdown, at least" }] : []),
     { label: "Longest drawdown", raw: ts.max_drawdown_duration_periods, value: int(ts.max_drawdown_duration_periods), hint: "periods below a previous peak" },
     { label: "Worst period", raw: ts.worst_period, value: pct(ts.worst_period), tone: "neg" as const },
     { label: "Beta", raw: bm?.beta, value: num(bm?.beta), hint: "to the benchmark" },
@@ -65,6 +66,9 @@ export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
           <div className="mt-4"><KV cols={2} rows={[["Max drawdown", pct(ts.max_drawdown)], ["Average drawdown", pct(ts.average_drawdown)], ["Drawdown episodes", int(ts.drawdown_episodes)],
             ["Longest drawdown (periods)", int(ts.max_drawdown_duration_periods)], ["Recovery of deepest (periods)", ts.max_drawdown_recovery_periods == null ? "not recovered" : int(ts.max_drawdown_recovery_periods)], ["In drawdown at the end", ts.currently_in_drawdown == null ? "—" : ts.currently_in_drawdown ? "yes" : "no"]]} /></div>
           <FindingLine f={findingFor(r, "drawdown")} onOpen={onOpen} />
+          <FindingLine f={findingFor(r, "open_loss")} onOpen={onOpen} />
+          <FindingLine f={findingFor(r, "averaging_down")} onOpen={onOpen} />
+          <FindingLine f={findingFor(r, "loss_sizing")} onOpen={onOpen} />
         </Card>
 
         <Card title="Profit concentration" subtitle="What is left of the result when its best periods or trades are removed">

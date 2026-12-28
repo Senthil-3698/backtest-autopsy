@@ -106,6 +106,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-27 | Neon free plan for the public site's database, with idle polling (`BA_JOB_IDLE_POLL_SECONDS`) | Render's free Postgres expires after 30 days; polling every second would exhaust Neon's 100 CU-hours in about 17 days |
 | 2026-12-27 | Own anonymous visit totals instead of an analytics service | The privacy text promises no third-party services; totals answer "is anyone opening the link, and from where" without identifying anyone |
 | 2026-12-27 | A check is upgraded from judgement only when the cited source was read and gives a figure or decision rule that bears on the cut-off | Adding citations that merely sound related would overstate the evidence. Critical drawdown stays at -60% although a source calls -50% intolerable for managed accounts: one Critical finding decides the verdict, and long-only stock indices reach -50% |
+| 2026-12-28 | Open losses are read from fill prices, platform excursion columns and the MT5 report, and shown as a lower bound next to the closed-trade drawdown, not replacing it | Price bars for the traded instrument are not uploaded, so the loss between fills cannot be known; replacing the figure would present an estimate as a recalculation |
 | 2026-12-28 | Report feedback is stored unlinked from the visitor and audit | Traders are wary of being identified with a strategy; the cost is that it cannot be deleted on request, which the form states before sending |
 
 ## 4. Current state

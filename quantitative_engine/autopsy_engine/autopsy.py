@@ -20,7 +20,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, overfitting, risk, robustness, scoring, validation
+from autopsy_engine import ENGINE_VERSION, bias, calibration, costs, openloss, overfitting, risk, robustness, scoring, validation
 from autopsy_engine.fingerprint import config_hash
 from autopsy_engine.metrics import timeseries as ts
 from autopsy_engine.metrics import trades as tm
@@ -194,7 +194,14 @@ def _equity_metrics_builder(trades: pd.DataFrame, capital: float, ppy: float, rf
 
 
 def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig, fingerprint: str | None = None,
-                    bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None, grid: Any | None = None) -> dict[str, Any]:
+                    bars: pd.DataFrame | None = None, benchmark: pd.Series | None = None, grid: Any | None = None,
+                    platform: dict[str, float] | None = None) -> dict[str, Any]:
+    deposit = (platform or {}).get("initial_deposit")
+    from_report = bool(deposit) and cfg.initial_capital == AnalysisConfig.model_fields["initial_capital"].default
+    if from_report:
+        # The report names the account it was tested on; the untouched default capital would understate
+        # every return and drawdown.
+        cfg = cfg.model_copy(update={"initial_capital": float(deposit or 0.0)})
     result: dict[str, Any] = {"meta": _meta("trade_audit", cfg, fingerprint, "recalculated_from_trades"), "data_quality": dq}
     findings: list[Finding] = [bias.check_data_quality(dq)]
     if len(trades) == 0:
@@ -217,14 +224,17 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         years = max(ts.elapsed_years(returns.index), 1e-9)
         tstats["turnover_annual"] = float((trades["entry_notional"].abs().sum() + trades["exit_notional"].abs().sum()) / 2 / capital / years)
     result["performance"] = {
-        "basis": "Equity built from realised net P&L booked on exit dates on the stated initial capital. Open-trade fluctuations are not marked to market, so drawdowns and volatility are understated relative to a daily mark-to-market record.",
+        "basis": "Equity built from realised net P&L booked on exit dates on the "
+                 + ("report's starting deposit" if from_report else "stated initial capital") + ". Open-trade fluctuations are not marked to market, so drawdowns and volatility are understated relative to a daily mark-to-market record.",
         "initial_capital": capital,
         "timeseries": perf_ts,
         "trades": tstats,
     }
     common = _common(returns, cfg, ppy, benchmark, bars["close"] if bars is not None else None)
     conc = risk.pnl_concentration(trades)
-    result["risk"] = {"tails": common["tails"], "trade_concentration": conc, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"]}
+    hidden = openloss.analyse(trades, capital, platform)
+    result["risk"] = {"tails": common["tails"], "trade_concentration": conc, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"],
+                      "open_loss": hidden}
     builder = _equity_metrics_builder(trades, capital, ppy, cfg.risk_free_rate)
     cost = costs.trade_cost_stress(trades, builder)
     result["costs"] = cost
@@ -249,7 +259,11 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         bias.check_bootstrap_sharpe(common["bootstrap_sharpe"]),
         bias.check_dsr(returns.to_numpy(), go["n_trials"], go["var_sr"], dsr, go["source"]),
         bias.check_tail_risk(common["tails"], perf_ts["excess_kurtosis"], perf_ts["skewness"]),
-        bias.check_drawdown(perf_ts["max_drawdown"], perf_ts["max_drawdown_recovery_periods"], perf_ts["currently_in_drawdown"], perf_ts["cagr"]),
+        bias.check_drawdown(perf_ts["max_drawdown"], perf_ts["max_drawdown_recovery_periods"], perf_ts["currently_in_drawdown"], perf_ts["cagr"],
+                            closed_only=True),
+        bias.check_open_loss(hidden),
+        bias.check_averaging_down(openloss.averaging_down(trades)),
+        bias.check_loss_sizing(openloss.loss_sizing(trades)),
         bias.check_trade_concentration(conc),
         bias.check_cost_sensitivity(cost, (tstats["total_commission"] + tstats["total_slippage"]) > 0),
         bias.check_costs_declared(tstats["total_commission"] + tstats["total_slippage"], tstats["n_trades"]),
@@ -847,7 +861,7 @@ def run_pipeline(raw: bytes, kind: str | None, mapping: dict[str, str | None] | 
         ing.warnings.append(f"A membership file was supplied but is not used for {ing.kind} audits.")
     if ing.kind == "trades":
         clean, rep = validation.validate_trades(ing.frame, m)
-        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid)
+        out = run_trade_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, grid=grid, platform=ing.platform_stats)
     elif ing.kind == "ohlcv":
         clean, rep = validation.validate_ohlcv(ing.frame, m)
         out = run_strategy_audit(clean, rep.to_dict(), cfg, fp, benchmark=bench, members=members)

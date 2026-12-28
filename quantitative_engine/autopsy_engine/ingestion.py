@@ -34,6 +34,7 @@ TRADE_FIELDS: dict[str, list[str]] = {
     "commission": ["commission", "commissions", "fees", "fee", "brokerage"],
     "slippage": ["slippage", "slip", "slippagecost"],
     "strategy": ["strategy", "strategyname", "system", "model"],
+    "adverse_excursion": ["adverseexcursion", "maximumadverseexcursion", "maxadverseexcursion", "mae"],
 }
 
 OHLCV_FIELDS: dict[str, list[str]] = {
@@ -104,6 +105,7 @@ class IngestionResult:
     source_format: str | None = None  # e.g. "tradingview" when a platform export was converted
     source_label: str | None = None
     source_rows: int | None = None
+    platform_stats: dict[str, float] = field(default_factory=dict)  # figures the platform's report states itself
 
 
 def _norm(name: str) -> str:
@@ -145,6 +147,7 @@ def read_table(raw: bytes) -> tuple[pd.DataFrame, str, str]:
         deals = importers.html_deals_table(text)
         if deals is None:
             raise IngestionError("This HTML file is not a recognised report. Upload a CSV, or a MetaTrader 5 Strategy Tester report.")
+        deals.attrs["platform_stats"] = importers.html_report_stats(text)
         return deals, "html", enc
     delim = sniff_delimiter(text)
     try:
@@ -222,7 +225,7 @@ def ingest(raw: bytes, kind: DatasetKind | None = None) -> IngestionResult:
             conf = {f: 1.0 if mapping[f] else 0.0 for f in fields}
             scores = {"trades": 1.0, "ohlcv": 0.0, "returns": 0.0, "signals": 0.0}
             notes = [f"Recognised a {imp.label} export: {imp.source_rows} source rows became {len(imp.frame)} trades."] + imp.notes
-            return IngestionResult(imp.frame, delim, enc, "trades", scores, mapping, conf, notes, imp.platform, imp.label, imp.source_rows)
+            return IngestionResult(imp.frame, delim, enc, "trades", scores, mapping, conf, notes, imp.platform, imp.label, imp.source_rows, imp.stats)
     cols = list(df.columns)
     detected, scores = detect_kind(cols)
     use_kind: DatasetKind = kind or detected

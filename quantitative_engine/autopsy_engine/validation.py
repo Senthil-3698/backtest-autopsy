@@ -243,6 +243,16 @@ def validate_trades(df: pd.DataFrame, mapping: dict[str, str | None]) -> tuple[p
         out["exit_notional"] = out["exit_price"] * out["quantity"]
         out["return_pct"] = np.where(notional > 0, out["net_pnl"] / notional, np.nan)
 
+    # Position size and worst point of the trade, used only for the open-loss and sizing checks.
+    # MetaTrader reports lots without a contract size, so lots are a size but not a quantity.
+    if "quantity" in out:
+        out["size"] = out["quantity"]
+    elif "volume_lots" in df.columns:
+        out["size"] = _num(df["volume_lots"].reset_index(drop=True)).abs()
+    mae = mapping.get("adverse_excursion") or ("adverse_excursion" if "adverse_excursion" in df.columns else None)
+    if mae:
+        out["adverse_excursion"] = _num(df[mae].reset_index(drop=True)).abs()
+
     # Duplicates (identical economic content)
     key_cols = [c for c in ("symbol", "entry_time", "exit_time", "entry_price", "exit_price", "quantity", "direction", "net_pnl") if c in out]
     dup = out.duplicated(subset=key_cols, keep="first") & ~bad

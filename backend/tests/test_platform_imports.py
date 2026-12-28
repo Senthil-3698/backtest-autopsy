@@ -73,3 +73,19 @@ def test_weighting_is_rejected_for_per_symbol_strategies_at_the_api(client):  # 
     body = {"dataset_id": ds, "kind": "ohlcv", "name": "x", "config": {"strategy": {"name": "sma_crossover", "weighting": "rank"}}}
     r = client.post("/api/v1/analyses", json=body)
     assert r.status_code == 422 and "ranking strategies only" in r.text
+
+
+def test_mt5_report_figures_reach_the_stored_audit(client):  # noqa: F811
+    """The server runs the pipeline its own way, so the report's own figures are checked end to end."""
+    html = MT5_HTML.replace("<table>", "<table><tr><td>Equity Drawdown Relative:</td><td>14.10% (1 410.00)</td></tr>", 1)
+    r = client.post("/api/v1/datasets", files={"file": ("ReportTester.htm", html.encode("utf-16"), "text/html")})
+    assert r.status_code == 201, r.text
+    a = client.post("/api/v1/analyses", json={"dataset_id": r.json()["dataset"]["id"], "kind": "trades", "name": "MT5", "config": {"n_simulations": 200}})
+    res = wait(client, a.json()["id"])
+    assert res["status"] == "completed", res.get("error")
+    ol = res["result"]["risk"]["open_loss"]
+    assert ol["capital_used"] == 10000.0 and ol["drawdown_including_open"] == -0.141
+    assert res["result"]["performance"]["initial_capital"] == 10000.0
+    finding = next(f for f in res["result"]["findings"] if f["check_id"] == "open_loss")
+    assert finding["severity"] == "high" and res["result"]["scores"]["composite"] <= 50
+    assert client.get(f"/api/v1/analyses/{res['id']}/report.pdf").status_code == 200

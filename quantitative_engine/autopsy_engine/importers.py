@@ -31,7 +31,7 @@ from html.parser import HTMLParser
 import pandas as pd
 
 CANONICAL_ORDER = ["trade_id", "symbol", "direction", "entry_time", "exit_time", "entry_price", "exit_price",
-                   "quantity", "gross_pnl", "net_pnl", "commission"]
+                   "quantity", "gross_pnl", "net_pnl", "commission", "adverse_excursion"]
 
 
 @dataclass
@@ -42,6 +42,7 @@ class PlatformImport:
     mapping: dict[str, str]  # canonical field -> column in ``frame``
     source_rows: int
     notes: list[str] = field(default_factory=list)
+    stats: dict[str, float] = field(default_factory=dict)  # figures the report states about itself
 
 
 def _n(name: str) -> str:
@@ -102,7 +103,9 @@ def _tv_columns(cols: list[str]) -> dict[str, str] | None:
         first(lambda c, n: "%" not in c and n.startswith("profit") and not n.startswith("profitfactor"))
     comm = first(lambda c, n: "%" not in c and n.startswith("commission"))
     sig = first(lambda c, n: n == "signal")
-    for k, v in (("qty", qty), ("pnl", pnl), ("commission", comm), ("signal", sig)):
+    # The trade's worst point, in money. TradingView has called it "Drawdown" and "Adverse excursion".
+    mae = first(lambda c, n: "%" not in c and (n.startswith("adverseexcursion") or (n.startswith("drawdown") and not n.startswith("drawdownpercent"))))
+    for k, v in (("qty", qty), ("pnl", pnl), ("commission", comm), ("signal", sig), ("mae", mae)):
         if v:
             out[k] = v
     return out
@@ -161,6 +164,9 @@ def _tradingview(df: pd.DataFrame) -> PlatformImport | None:
         if "commission" in cols:
             c = _num(ex[cols["commission"]])
             r["commission"] = _fmt(abs(c) if c is not None else None)
+        if "mae" in cols:
+            worst = _num(ex[cols["mae"]])
+            r["adverse_excursion"] = _fmt(abs(worst) if worst is not None else None)
         if "signal" in cols:
             r["entry_signal"] = str(en[cols["signal"]]).strip()
             r["exit_signal"] = str(ex[cols["signal"]]).strip()
@@ -208,6 +214,9 @@ def _quantconnect(df: pd.DataFrame) -> PlatformImport | None:
             "gross_pnl": _fmt(_num(row[by["pl"]])),
             "commission": _fmt(abs(fees) if fees is not None else None),
         }
+        if "mae" in by:
+            worst = _num(row[by["mae"]])
+            r["adverse_excursion"] = _fmt(abs(worst) if worst is not None else None)
         sym = by.get("symbols") or by.get("symbol")
         if sym:
             r["symbol"] = str(row[sym]).strip()
@@ -258,6 +267,7 @@ def _metatrader5(df: pd.DataFrame) -> PlatformImport | None:
     rows: list[dict[str, str]] = []
     non_trade = unmatched = 0
     unmatched_vol = 0.0
+    stats: dict[str, float] = dict(df.attrs.get("platform_stats", {}))
 
     def close(symbol: str, side: str, vol: float, price: float, when: str, profit: float, cost: float, swap: float, deal: str) -> float:
         """Close ``vol`` lots of ``side`` FIFO; returns volume that found no open lot."""
@@ -293,6 +303,8 @@ def _metatrader5(df: pd.DataFrame) -> PlatformImport | None:
         typ = str(row[by["type"]]).strip().lower()
         d = dirs.iloc[i].replace(" ", "")
         if typ not in {"buy", "sell"} or d not in {"in", "out", "in/out", "inout", "outby"}:
+            if typ == "balance" and not rows and not open_lots and "initial_deposit" not in stats and val(row, "profit") > 0:
+                stats["initial_deposit"] = val(row, "profit")
             non_trade += 1
             continue
         symbol = str(row[by["symbol"]]).strip()
@@ -339,9 +351,12 @@ def _metatrader5(df: pd.DataFrame) -> PlatformImport | None:
     notes.append("Volumes are in lots and the report has no contract size, so trade notional is unknown: cost stress in basis points "
                  "cannot run. Costs already in the report are included.")
     notes.append("MetaTrader times are server time, used as given.")
+    if "initial_deposit" in stats:
+        notes.append(f"The report starts with a deposit of {stats['initial_deposit']:,.2f}. It is used as the starting capital "
+                     "unless a different amount is entered.")
     frame = _frame(rows, ["volume_lots"])
     mapping = _identity(frame)
-    return PlatformImport("metatrader5", "MetaTrader 5 Strategy Tester (Deals)", frame, mapping, len(df), notes)
+    return PlatformImport("metatrader5", "MetaTrader 5 Strategy Tester (Deals)", frame, mapping, len(df), notes, stats)
 
 
 # --------------------------------------------------------------------------------------------- HTML reports
@@ -398,6 +413,25 @@ def html_deals_table(text: str) -> pd.DataFrame | None:
                 body.append((r2 + [""] * len(header))[: len(header)])
             return pd.DataFrame(body, columns=header, dtype=str)
     return None
+
+
+def html_report_stats(text: str) -> dict[str, float]:
+    """The equity drawdown a MetaTrader 5 report states about itself, as a positive fraction.
+
+    "Equity Drawdown Relative" reads ``14.10% (1 410.00)`` and "Equity Drawdown Maximal" reads
+    ``1 410.00 (14.10%)``. Equity includes open positions, which the deals list does not show.
+    """
+    p = _Rows()
+    p.feed(text)
+    found: list[float] = []
+    for row in p.rows:
+        cells = [c for c in row if c]
+        for label, value in zip(cells, cells[1:]):
+            if _n(label.rstrip(":")) in {"equitydrawdownrelative", "equitydrawdownmaximal"}:
+                m = re.search(r"(\d+(?:\.\d+)?)\s*%", value)
+                if m and float(m.group(1)) <= 100:
+                    found.append(float(m.group(1)) / 100)
+    return {"equity_drawdown": max(found)} if found else {}
 
 
 def recognise(df: pd.DataFrame) -> PlatformImport | None:

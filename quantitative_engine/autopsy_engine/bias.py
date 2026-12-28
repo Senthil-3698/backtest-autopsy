@@ -197,11 +197,11 @@ def check_tail_risk(tails: dict[str, Any], kurt: float | None, skew: float | Non
               "Tail estimates from short samples are imprecise; the worst losses may simply not be in the sample yet.")
 
 
-def check_drawdown(mdd: float, recovery: int | None, in_dd: bool, cagr: float | None) -> Finding:
+def check_drawdown(mdd: float, recovery: int | None, in_dd: bool, cagr: float | None, closed_only: bool = False) -> Finding:
     sev = S.CRITICAL if mdd <= -0.6 else S.HIGH if mdd <= -0.4 else S.MODERATE if mdd <= -0.2 else S.LOW if mdd <= -0.15 else S.NONE_DETECTED
     return _f("drawdown", "Drawdown severity", "Risk", D.RISK_QUALITY, sev,
               f"Maximum drawdown {mdd:.1%}; deepest episode {'recovered after ' + str(recovery) + ' periods' if recovery is not None else 'not recovered by the end of the data'}; currently in drawdown: {in_dd}; Calmar = {round(cagr / abs(mdd), 2) if cagr is not None and mdd < 0 else None}.",
-              f"At its worst the strategy lost {abs(mdd):.0%} from a previous high." + (" It had not recovered by the end of the data." if recovery is None and mdd < 0 else ""),
+              f"At its worst the strategy lost {abs(mdd):.0%} from a previous high" + (", counting closed trades only." if closed_only else ".") + (" It had not recovered by the end of the data." if recovery is None and mdd < 0 else ""),
               {"max_drawdown": mdd, "recovery_periods": recovery, "currently_in_drawdown": in_dd},
               "Deep drawdowns force de-risking in practice and are rarely survivable with leverage.",
               "Historical maximum drawdown is a lower bound on what the strategy can lose; see the Monte Carlo distribution.")
@@ -461,6 +461,113 @@ def check_overlap(max_concurrent: int, n_symbols: int) -> Finding:
               "Several trades were open at the same time. Returns are computed on the stated capital, so the capital must have been enough to fund all of them." if max_concurrent > 1 else "Trades did not overlap in time.",
               {"max_concurrent_positions": max_concurrent},
               "Overlapping positions without enough capital imply hidden leverage.", "Margin and position sizing rules are not modelled.")
+
+
+# ------------------------------------------------------------------ hidden losses
+
+def check_open_loss(ol: dict[str, Any]) -> Finding:
+    title, cat = "Losses hidden in open trades", "Risk"
+    closed, worst = ol["closed_max_drawdown"], ol["drawdown_including_open"]
+    marked, excursion, reported = ol["marked"], ol["excursion"], ol["platform_equity_drawdown"]
+    limits = ("Open positions are valued only at prices where a fill happened, so the loss between fills can be deeper. "
+              "Commission and financing on open positions are not included. A platform's own figure is reported, not verified.")
+    ev = {"closed_max_drawdown": closed, "drawdown_including_open": worst, "capital_used": ol["capital_used"],
+          "capital_source": ol["capital_source"], "platform_equity_drawdown": reported,
+          "worst_open_loss": marked["worst_open_loss"] if marked else None,
+          "max_positions_open": marked["max_positions_open"] if marked else None,
+          "worst_single_trade_loss": excursion["worst_single_trade_loss"] if excursion else None}
+    if worst is None:
+        return _f("open_loss", title, cat, D.RISK_QUALITY, S.UNABLE,
+                  "No position was open while another fill happened in its symbol, and the file has no usable adverse excursion or platform equity drawdown.",
+                  "This file only shows how each trade ended, so we cannot see how far it went against you while it was open.",
+                  ev, "A trade that ends in profit may have been deep in loss on the way.",
+                  "For MetaTrader 5, upload the HTML report: it states the equity drawdown. TradingView and QuantConnect trade exports usually include each trade's worst point.")
+    gap = closed - worst
+    depth = -worst
+    if depth >= 0.5 and gap >= 0.2:
+        sev = S.CRITICAL
+    elif depth >= 0.1 and gap >= 0.05 and depth >= 1.5 * -closed:
+        sev = S.HIGH
+    elif gap >= 0.05:
+        sev = S.MODERATE
+    elif gap >= 0.02:
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    seen = []
+    if marked:
+        seen.append(f"open positions valued at {marked['observations']} fill moments: {marked['max_drawdown']:.1%}")
+    if excursion and excursion["max_drawdown"] is not None:
+        seen.append(f"trade-by-trade adverse excursion ({excursion['trades_used']} non-overlapping trades): {excursion['max_drawdown']:.1%}")
+    if reported is not None:
+        seen.append(f"equity drawdown stated by the platform: {-reported:.1%}")
+    plain = (f"The closed trades show a worst fall of {-closed:.1%}. Counting trades that were still open, the account fell at least {depth:.1%}."
+             if gap >= 0.02 else
+             f"Counting open trades does not change the picture much: the worst fall seen is {depth:.1%}, against {-closed:.1%} on closed trades.")
+    return _f("open_loss", title, cat, D.RISK_QUALITY, sev,
+              f"Closed-trade drawdown {closed:.1%}; including open positions {worst:.1%} ({'; '.join(seen) or 'no deeper view'}). "
+              f"Percentages of {ol['capital_used']:,.0f} ({ol['capital_source']}).",
+              plain, ev, "A smooth line of closed profits can sit on top of a large open loss that one bad move turns into a real one.", limits)
+
+
+def check_averaging_down(av: dict[str, Any] | None) -> Finding:
+    title, cat = "Adding to losing trades", "Risk"
+    if av is None:
+        return _f("averaging_down", title, cat, D.RISK_QUALITY, S.UNABLE, "Entry prices are not available.",
+                  "Without entry prices we cannot tell whether trades were added while others were losing.")
+    n, share, ratio = av["added_while_losing"], av["share_of_positions"], av["median_add_size_vs_first"]
+    growing = ratio is not None and ratio >= 1.2
+    if n >= 5 and share >= 0.10:
+        sev = S.CRITICAL if growing else S.HIGH
+    elif n >= 2 and share >= 0.05:
+        sev = S.MODERATE
+    elif n:
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    plain = (f"{n} times a new trade was opened in the same direction while the open ones were losing, up to {av['deepest_stack']} at once"
+             + (", each usually larger than the first." if growing else ".")
+             + " This is often called averaging down or grid trading. It wins often and can lose very heavily."
+             if n else "No trade was added while an open trade in the same symbol and direction was losing.")
+    return _f("averaging_down", title, cat, D.RISK_QUALITY, sev,
+              f"{n} of {av['positions']} positions ({share:.1%}) were opened while same-symbol, same-direction positions were losing at the new entry price; "
+              f"deepest stack {av['deepest_stack']}; median size against the first position {ratio if ratio is None else round(ratio, 2)}.",
+              plain, dict(av),
+              "Losses are postponed instead of taken, so results look steadier than the risk really is.",
+              "Judged from entry prices only. A planned scale-in with a fixed total risk and a stop looks the same as an unplanned one.")
+
+
+def check_loss_sizing(ls: dict[str, Any] | None) -> Finding:
+    title, cat = "Raising size after losses", "Risk"
+    if ls is None:
+        return _f("loss_sizing", title, cat, D.RISK_QUALITY, S.UNABLE, "Position sizes are not available.",
+                  "Without position sizes we cannot tell whether bets grew after losses.")
+    ratio, biggest = ls["size_ratio"], ls["largest_multiple"]
+    enough = ls["entries_after_loss"] >= 5 and ls["entries_after_win"] >= 5
+    if not ls["sizes_vary"]:
+        sev = S.NONE_DETECTED
+    elif not enough or ratio is None:
+        return _f("loss_sizing", title, cat, D.RISK_QUALITY, S.UNABLE,
+                  f"Only {ls['entries_after_loss']} entries followed a loss and {ls['entries_after_win']} a win (5 of each are needed).",
+                  "There are too few wins and losses to compare position sizes.", dict(ls))
+    elif ratio >= 1.5:
+        sev = S.CRITICAL if biggest >= 4 else S.HIGH
+    elif ratio >= 1.25:
+        sev = S.MODERATE
+    else:
+        sev = S.NONE_DETECTED
+    if sev in (S.CRITICAL, S.HIGH, S.MODERATE):
+        plain = (f"After a loss the next trade was typically {ratio:.1f} times as large as after a win, and at its largest {biggest:.0f} times. "
+                 "Raising the bet to win back losses is often called martingale. It can lose the whole account in one losing run.")
+    else:
+        plain = "Position size did not grow after losses."
+    return _f("loss_sizing", title, cat, D.RISK_QUALITY, sev,
+              f"Median size after a loss is {ratio if ratio is None else round(ratio, 2)} times the median after a win; largest {biggest if biggest is None else round(biggest, 2)} times; "
+              f"{ls['step_up_share'] if ls['step_up_share'] is None else format(ls['step_up_share'], '.0%')} of entries after a loss were at least 20% larger than the losing position. "
+              f"Entries after a loss: {ls['entries_after_loss']}; after a win: {ls['entries_after_win']}." + ("" if ls["sizes_vary"] else " Every position had the same size."),
+              plain, dict(ls),
+              "Size that grows with losses makes the worst case far larger than the average trade suggests.",
+              "Sizes are compared within each symbol. Sizing that depends on volatility or other signals can also change size; check the rule if this is flagged.")
 
 
 # ------------------------------------------------------------------ OOS / parameter stability
