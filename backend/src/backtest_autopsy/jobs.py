@@ -19,7 +19,7 @@ from autopsy_engine.autopsy import run_ml_audit, run_returns_audit, run_strategy
 from autopsy_engine.schemas import AnalysisConfig
 from sqlalchemy import delete, or_, select, update
 
-from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, RateHit, ResultBlob, utcnow
+from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, Feedback, RateHit, ResultBlob, utcnow
 from backtest_autopsy.storage import Storage, StorageError, delete_raw, read_raw
 
 log = logging.getLogger("backtest_autopsy.jobs")
@@ -321,6 +321,9 @@ class JobRunner:
             s.commit()
 
 
+FEEDBACK_DAYS = 365
+
+
 def purge_expired(db: Database, result_days: int, storage: Storage) -> dict[str, int]:
     """Delete raw files past their expiry and analyses past result retention."""
     now = utcnow()
@@ -347,6 +350,7 @@ def purge_expired(db: Database, result_days: int, storage: Storage) -> dict[str,
         s.execute(delete(AuditLog).where(AuditLog.at < now - timedelta(days=max(result_days, 90))))
         # Shared sample results that no analysis refers to any more.
         s.execute(delete(ResultBlob).where(ResultBlob.id.not_in(select(Analysis.result_blob_id).where(Analysis.result_blob_id.is_not(None)))))
+        s.execute(delete(Feedback).where(Feedback.day < (now - timedelta(days=FEEDBACK_DAYS)).date().isoformat()))
         s.execute(delete(RateHit).where(RateHit.window < int(time.time() // 60) - 2))
         s.commit()
     return {"files_purged": files, "analyses_purged": analyses, "datasets_purged": datasets}
@@ -358,5 +362,5 @@ def summarize(a: Analysis) -> dict[str, Any]:
         "outcome_label": a.outcome_label, "composite_score": a.composite_score, "coverage": a.coverage, "n_concerns": a.n_concerns,
         "data_quality_score": a.data_quality_score, "created_at": a.created_at.isoformat() if a.created_at else None,
         "finished_at": a.finished_at.isoformat() if a.finished_at else None, "error": a.error, "dataset_id": a.dataset_id,
-        "synthetic": bool((a.request_json or {}).get("synthetic")),
+        "synthetic": bool((a.request_json or {}).get("synthetic")), "feedback_sent": bool(a.feedback_sent),
     }

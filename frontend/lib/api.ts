@@ -217,6 +217,7 @@ export interface AnalysisSummary {
   error: string | null;
   dataset_id: string;
   synthetic: boolean;
+  feedback_sent: boolean;
 }
 
 export interface AnalysisDetail extends AnalysisSummary {
@@ -446,6 +447,7 @@ export const api = {
   analyses: () => call<AnalysisSummary[]>("/api/v1/analyses"),
   analysis: (id: string) => call<AnalysisDetail>(`/api/v1/analyses/${id}`),
   deleteAnalysis: (id: string) => call<void>(`/api/v1/analyses/${id}`, { method: "DELETE" }),
+  sendFeedback: (id: string, useful: boolean, message: string) => call<void>(`/api/v1/analyses/${id}/feedback`, json({ useful, message })),
   share: (id: string) => call<{ token: string; url: string; expires_at: string; note: string }>(`/api/v1/analyses/${id}/share`, { method: "POST" }),
   revokeShare: (id: string) => call<void>(`/api/v1/analyses/${id}/share`, { method: "DELETE" }),
   shared: (token: string) => call<{ id: string; name: string; workflow: string; result: AuditResult }>(`/api/v1/shared/${token}`),

@@ -14,7 +14,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, create_engine, event
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, create_engine, event, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 SCHEMA_VERSION = 1  # informational; Alembic's alembic_version table is authoritative
@@ -123,6 +123,8 @@ class Analysis(Base):
     worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Only that feedback was given, so it is asked for once. What was said is not linked to the audit.
+    feedback_sent: Mapped[bool] = mapped_column(default=False, server_default=false())
     dataset: Mapped[Dataset] = relationship(back_populates="analyses", foreign_keys=[dataset_id])
     shares: Mapped[list["ShareLink"]] = relationship(back_populates="analysis", cascade="all, delete-orphan")
     result_blob: Mapped[ResultBlob | None] = relationship()
@@ -176,6 +178,18 @@ class VisitCount(Base):
     page: Mapped[str] = mapped_column(String(16), primary_key=True)
     source: Mapped[str] = mapped_column(String(16), primary_key=True)
     count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Feedback(Base):
+    """What a visitor said about a report. Holds no owner, audit id or time of day."""
+
+    __tablename__ = "feedback"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    day: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD, UTC
+    useful: Mapped[bool] = mapped_column()
+    message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    workflow: Mapped[str] = mapped_column(String(32))
+    sample: Mapped[bool] = mapped_column()
 
 
 class AuditLog(Base):

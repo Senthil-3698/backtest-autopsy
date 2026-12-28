@@ -4,6 +4,7 @@ import { Copy, Download, Link2, Unlink } from "lucide-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuditView, TABS, type TabId } from "@/components/audit/AuditView";
+import { FeedbackBox } from "@/components/audit/FeedbackBox";
 import { RunTracker } from "@/components/audit/RunTracker";
 import { PageHeader } from "@/components/PageHeader";
 import { AuditName, Button, Dialog, ErrorBox, LoadingBlock } from "@/components/ui";
@@ -125,7 +126,7 @@ function AuditPage() {
           <div className="mt-5 flex flex-wrap gap-2"><Button href={`/autopsy/new?kind=${a.workflow}`}>Try another file</Button><Button variant="ghost" href="/audits">All audits</Button></div>
         </>
       )}
-      {done && a.result && <AuditView r={a.result} tab={tab} onTab={onTab} />}
+      {done && a.result && <><AuditView r={a.result} tab={tab} onTab={onTab} /><FeedbackBox key={a.id} id={a.id} alreadySent={a.feedback_sent} /></>}
     </>
   );
 }

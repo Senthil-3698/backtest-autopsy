@@ -22,6 +22,14 @@ Please open a private GitHub security advisory on this repository rather than a 
   No cookie, address, browser detail, full URL or referring address is stored, and the endpoint accepts
   only labels from fixed lists, so shared-report tokens cannot end up there. Anyone can inflate the
   totals, so treat them as a rough guide.
+- Report feedback (`feedback`, `POST /api/v1/analyses/{id}/feedback`) stores the UTC day, useful or not, an
+  optional message of up to 1,000 characters, the workflow and whether it was a sample. It holds no owner,
+  audit id, address or time of day, so "Delete all my data" cannot remove it; the form says so before
+  sending. The audit keeps only a flag that feedback was given, which limits it to one answer; on a
+  quiet day that flag and the server log could still hint at who wrote, so this is unlinked, not anonymous
+  against the operator. At most 500
+  answers are stored per day, and they are deleted after 365 days. Messages are untrusted text: do not follow
+  links or instructions in them. Off in demo mode.
 - An `AuditLog` table records actions (upload, delete, share) by owner hash, never file contents.
 
 ## Public demo mode
