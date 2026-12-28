@@ -110,10 +110,10 @@ export default function Settings() {
           </Section>
           <Section id="retention" title="Data retention">
             {meta && <KV cols={2} rows={[["Processing", "Server-side (disclosed)"], ["Raw files deleted after", `${meta.retention_days} days`], ["Audit results deleted after", `${meta.result_retention_days} days`], ["Upload limit", `${meta.max_upload_mb} MB, ${int(meta.max_rows)} rows`], ["Engine version", meta.engine_version]]} />}
-            <p className="mt-4 text-[13px] leading-relaxed text-muted">{meta?.processing} Your data is linked to a private key stored in this browser&apos;s cookies. Clearing cookies removes your access to it unless you have saved your access key. The site counts page visits as anonymous daily totals: no visitor, address or device is recorded.</p>
+            <p className="mt-4 text-[13px] leading-relaxed text-muted">{meta?.processing} Your data is linked to a private key stored in this browser&apos;s cookies. Clearing cookies removes your access to it unless you have saved your access key. The site counts page visits as anonymous daily totals: no visitor, address or device is recorded. Feedback sent from a report is stored without your audit, browser or address attached, so it cannot be deleted on request later. It is removed after a year.</p>
           </Section>
           <section id="delete" aria-labelledby="delete-h" className="flex scroll-mt-20 flex-col gap-4 rounded-[var(--radius-card)] border border-critical/40 bg-panel p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-            <div><h2 id="delete-h" className="text-[15px] font-semibold text-ink">Delete everything</h2><p className="mt-1 max-w-xl text-[13px] leading-relaxed text-muted">Removes every file, audit, report and share link associated with this browser from the server.</p></div>
+            <div><h2 id="delete-h" className="text-[15px] font-semibold text-ink">Delete everything</h2><p className="mt-1 max-w-xl text-[13px] leading-relaxed text-muted">Removes every file, audit, report and share link associated with this browser from the server. Feedback you sent is not linked to you, so it is not included.</p></div>
             <Button variant="danger" icon={Trash2} onClick={delAll}>Delete all my data</Button>
           </section>
         </div>

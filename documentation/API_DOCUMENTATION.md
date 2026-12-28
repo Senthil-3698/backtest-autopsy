@@ -38,6 +38,7 @@ file purged by retention.
 | GET | `/api/v1/analyses/{id}` | Status, progress stage, and `result` once completed |
 | DELETE | `/api/v1/analyses/{id}` | 204 |
 | GET | `/api/v1/analyses/{id}/report.pdf` | 16-section PDF |
+| POST | `/api/v1/analyses/{id}/feedback` | `{useful, message?}` (up to 1,000 characters); 204, once per completed audit, stored without the owner or audit |
 | POST | `/api/v1/analyses/{id}/share` | 201 `{url, token, expires_at}`; token shown once |
 | DELETE | `/api/v1/analyses/{id}/share` | Revokes all links for the analysis |
 | GET | `/api/v1/shared/{token}` | Redacted result (no file name, mapping or raw issue text) |

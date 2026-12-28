@@ -96,6 +96,8 @@ Things to know:
   run this in Neon's SQL Editor (days are UTC; `internal` is people moving around after arriving):
   `SELECT day, source, sum(count) AS visits FROM visit_counts WHERE source <> 'internal' GROUP BY day, source ORDER BY day DESC, visits DESC;`
   Tag shared links to name their source, for example `https://backtestautopsy.com/?ref=whatsapp`.
+- Report feedback has no page of its own. To read it, run this in Neon's SQL Editor:
+  `SELECT day, useful, message, workflow, sample FROM feedback ORDER BY id DESC LIMIT 100;`
 - Read `SECURITY.md` before accepting uploads on any hosted instance.
 - Visitors keep access to their audits through a private access key (Settings, "Access on another
   device"); there are no accounts or emails.

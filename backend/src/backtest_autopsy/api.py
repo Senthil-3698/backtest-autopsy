@@ -35,7 +35,7 @@ from autopsy_engine.synthetic import SAMPLES, sample_csv, sample_membership_csv
 
 from backtest_autopsy import __version__
 from backtest_autopsy.config import Settings, get_settings
-from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, ResultBlob, ShareLink, new_id, utcnow
+from backtest_autopsy.db import Analysis, AuditLog, Database, Dataset, Feedback, ResultBlob, ShareLink, new_id, utcnow
 from backtest_autopsy.jobs import JobRunner, purge_expired, summarize
 from backtest_autopsy.reports.pdf import render_pdf
 from backtest_autopsy.compare import compare as build_comparison
@@ -571,6 +571,36 @@ def _pdf_response(a: Analysis) -> Response:
     pdf = _cached_pdf(a, redacted=False)
     fname = f"backtest-autopsy-{a.id[:8]}.pdf"
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+MAX_FEEDBACK_PER_DAY = 500  # a full day of spam stays under about 1 MB of the free database
+
+
+class FeedbackRequest(BaseModel):
+    useful: bool
+    message: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/v1/analyses/{a_id}/feedback", status_code=204)
+def send_feedback(a_id: str, body: FeedbackRequest, owner_h: str = Depends(owner)) -> Response:
+    """Store one answer per audit, without recording whose it is or which audit it was about."""
+    if state.settings.demo_mode:
+        raise HTTPException(403, "Feedback is switched off on this public demo, so no visitor data is stored here.")
+    message = body.message.replace("\x00", "").strip() or None  # PostgreSQL refuses NUL characters
+    today = utcnow().date().isoformat()
+    with state.db.Session() as s:
+        a = _get_analysis(s, a_id, owner_h)
+        if a.status != "completed":
+            raise HTTPException(409, "Feedback can be sent once the audit has completed.")
+        if (s.scalar(select(func.count()).select_from(Feedback).where(Feedback.day == today)) or 0) >= MAX_FEEDBACK_PER_DAY:
+            raise HTTPException(503, "Feedback is full for today. Please try again tomorrow.")
+        # Conditional update, so two quick clicks cannot both be stored.
+        hit = s.execute(update(Analysis).where(Analysis.id == a_id, Analysis.feedback_sent.is_(False)).values(feedback_sent=True))
+        if not getattr(hit, "rowcount", 0):
+            raise HTTPException(409, "Feedback for this audit has already been sent.")
+        s.add(Feedback(day=today, useful=body.useful, message=message, workflow=a.workflow, sample=bool((a.request_json or {}).get("synthetic"))))
+        s.commit()
+    return Response(status_code=204)
 
 
 @app.get("/api/v1/compare")
