@@ -256,7 +256,7 @@ class JobRunner:
             if kind == "trades":
                 clean, rep = validation.validate_trades(ing.frame, mapping)
                 self._stage(analysis_id, "running trade audit", 0.45)
-                out = run_trade_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench, grid=grid)
+                out = run_trade_audit(clean, rep.to_dict(), cfg, sha, benchmark=bench, grid=grid, platform=ing.platform_stats)
             elif kind == "ohlcv":
                 clean, rep = validation.validate_ohlcv(ing.frame, mapping)
                 self._stage(analysis_id, "simulating strategy and parameter grid", 0.45)

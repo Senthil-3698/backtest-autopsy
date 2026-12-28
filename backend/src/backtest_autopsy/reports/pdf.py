@@ -437,6 +437,10 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     perf = (result.get("performance") or {}).get("timeseries") or {}
     trades = (result.get("performance") or {}).get("trades") or {}
     findings = sorted(result.get("findings", []), key=lambda f: SEV_ORDER.index(f["severity"]) if f["severity"] in SEV_ORDER else 9)
+    # Trade audits only: the drawdown when positions that were still open are counted (a lower bound).
+    open_loss = (result.get("risk") or {}).get("open_loss")
+    open_rows = [] if not open_loss else [("Max drawdown incl. open trades",
+                 "unable to assess" if open_loss.get("drawdown_including_open") is None else f"{pct(open_loss['drawdown_including_open'])} or worse")]
 
     st.append(Paragraph("Strategy Integrity Report", ParagraphStyle("t", parent=H1, fontSize=20)))
     st.append(Paragraph(f"<b>{_esc(title)}</b> · {_esc(meta.get('workflow', '')).replace('_', ' ')} · generated {_esc(meta.get('generated_at', ''))[:19]} UTC", SMALL))
@@ -515,7 +519,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         st.append(_kv([("Total return", pct(perf.get("total_return"))), ("CAGR", pct(perf.get("cagr"))), ("Annualised volatility", pct(perf.get("annualized_volatility"))),
                        ("Sharpe ratio", num(perf.get("sharpe"))), ("Sortino ratio", num(perf.get("sortino"))), ("Calmar ratio", num(perf.get("calmar"))),
                        ("Max drawdown", pct(perf.get("max_drawdown"))), ("Average drawdown", pct(perf.get("average_drawdown"))), ("Skewness", num(perf.get("skewness"))),
-                       ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))]))
+                       ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))] + open_rows))
         if trades.get("n_trades"):
             st.append(Paragraph("Trade-level statistics (closed trades; not time-series metrics)", H2))
             st.append(_kv([("Trades", num(trades.get("n_trades"))), ("Win rate", pct(trades.get("win_rate"), 1)), ("Profit factor", num(trades.get("profit_factor"))),
@@ -564,7 +568,10 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         # 8. Drawdown
         st.append(Paragraph("8. Drawdown analysis", H1))
         st.append(_kv([("Max drawdown", pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
-                       ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")]))
+                       ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")] + open_rows))
+        for f in findings:
+            if f["check_id"] == "open_loss":
+                st.append(Paragraph(f"{_esc(f['plain_english'])} {_esc(f['limitations'])}", SMALL))
         img = _line_chart([("Drawdown", ch.get("drawdown", []), "#dc3c3d")], "Drawdown from running peak", "Drawdown (%)", percent=True, fill=True)
         if img:
             st.append(img)

@@ -115,7 +115,7 @@ export interface AuditResult {
     sleeves: { symbol: string; first_bar: string; last_bar: string; bars: number; ends_early: boolean; starts_late: boolean; n_trades: number; net_pnl: number; contribution: number; total_return: Num; sharpe: Num; max_drawdown: Num; exposure: number; open_at_end: boolean; delisting_return?: number | null; delisting_pnl?: number }[];
   };
   ranking?: RankingResult;
-  risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string };
+  risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string; open_loss?: { drawdown_including_open: Num; closed_max_drawdown: Num } };
   costs?: { available: boolean; reason?: string; mode?: string; scenarios?: Record<string, Num | string>[]; break_even_extra_bps_per_side?: Num; assumption?: string; square_root_impact_bps_median?: number; square_root_impact_bps_p95?: number; impact_note?: string };
   robustness?: {
     subperiods?: Record<string, Num | string>[];

@@ -35,7 +35,7 @@ export function ReportPreview({ a, r }: { a: AnalysisDetail; r: AuditResult }) {
   const top = sortFindings(r.findings).filter((f) => ["critical", "high", "moderate"].includes(f.severity)).slice(0, 5);
   const { shown } = splitMetrics([
     { label: "Total return", raw: ts.total_return, value: pct(ts.total_return) }, { label: "CAGR", raw: ts.cagr, value: pct(ts.cagr) }, { label: "Sharpe ratio", raw: ts.sharpe, value: num(ts.sharpe) },
-    { label: "Maximum drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown) }, { label: "Closed trades", raw: r.performance?.trades?.n_trades, value: int(r.performance?.trades?.n_trades) },
+    { label: "Maximum drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown) }, { label: "With open trades (at least)", raw: r.risk?.open_loss?.drawdown_including_open, value: pct(r.risk?.open_loss?.drawdown_including_open) }, { label: "Closed trades", raw: r.performance?.trades?.n_trades, value: int(r.performance?.trades?.n_trades) },
     { label: "Rank IC", raw: r.ml?.skill.rank_ic, value: num(r.ml?.skill.rank_ic, 3) }, { label: "p-value", raw: r.ml?.skill.p_value, value: num(r.ml?.skill.p_value, 3) },
   ]);
   return (

@@ -94,7 +94,8 @@ export function Headline({ r, full = false }: { r: AuditResult; full?: boolean }
     { label: "Sharpe", raw: ts.sharpe, value: num(ts.sharpe), hint: full ? "annualised" : undefined },
     { label: "Sortino", raw: ts.sortino, value: num(ts.sortino) },
     ...(full ? [{ label: "Calmar", raw: ts.calmar, value: num(ts.calmar) }] : []),
-    { label: "Max drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown), tone: "neg" as const },
+    { label: "Max drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown), tone: "neg" as const, hint: r.risk?.open_loss ? "closed trades" : undefined },
+    ...(r.risk?.open_loss ? [{ label: "With open trades", raw: r.risk.open_loss.drawdown_including_open, value: pct(r.risk.open_loss.drawdown_including_open), tone: "neg" as const, hint: "drawdown, at least" }] : []),
     ...(full ? [{ label: "Profit factor", raw: tr?.profit_factor, value: num(tr?.profit_factor), hint: "closed trades" }, { label: "Win rate", raw: tr?.win_rate, value: pct(tr?.win_rate, 1), hint: "closed trades" }] : []),
     { label: "Trades", raw: tr?.n_trades, value: int(tr?.n_trades) },
   ]);

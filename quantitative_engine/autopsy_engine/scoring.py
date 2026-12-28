@@ -6,6 +6,9 @@ Severity -> points: Critical 0, High 25, Moderate 55, Low 80, No issue detected 
 Dimension score = mean points of its assessed checks, rounded to the nearest 5.
 Dimension coverage = assessed checks / all checks in that dimension.
 Composite = coverage-weighted mean of dimension scores, rounded to the nearest 5.
+It is then capped at 50 when a check for hidden risk (losses in open trades, adding to losers,
+raising size after losses) is High, and at 30 when one is Critical: passing checks on a record that
+understates its own risk must not average that away. The caps are judgement.
 
 Outcome label (applied in order):
 1. any Critical finding                                   -> High Integrity Concerns
@@ -27,6 +30,8 @@ from autopsy_engine.schemas import DIMENSION_LABELS, Dimension, Finding, Outcome
 
 POINTS = {Severity.CRITICAL: 0, Severity.HIGH: 25, Severity.MODERATE: 55, Severity.LOW: 80, Severity.NONE_DETECTED: 100}
 OOS_CHECKS = {"walk_forward", "pbo", "ml_oos_decay"}
+HIDDEN_RISK_CHECKS = {"open_loss", "averaging_down", "loss_sizing"}
+HIDDEN_RISK_CAPS = {Severity.CRITICAL: 30, Severity.HIGH: 50}
 
 
 def _r5(x: float) -> int:
@@ -53,6 +58,10 @@ def score(findings: list[Finding]) -> dict[str, Any]:
     coverage = assessed_n / total if total else 0.0
     w = [(x["score"], x["coverage"]) for x in dims if x["score"] is not None]
     composite = _r5(sum(s * c for s, c in w) / sum(c for _, c in w)) if w else None
+    cap = min((HIDDEN_RISK_CAPS[f.severity] for f in findings if f.check_id in HIDDEN_RISK_CHECKS and f.severity in HIDDEN_RISK_CAPS), default=None)
+    capped = composite is not None and cap is not None and composite > cap
+    if capped:
+        composite = cap
     n_crit = sum(f.severity == Severity.CRITICAL for f in findings)
     n_high = sum(f.severity == Severity.HIGH for f in findings)
     oos = [f for f in findings if f.check_id in OOS_CHECKS and f.severity != Severity.UNABLE]
@@ -70,6 +79,8 @@ def score(findings: list[Finding]) -> dict[str, Any]:
         why = "Reasonable evidence overall" + ("" if oos_ok else ", but no passed out-of-sample test (walk-forward or PBO) is available") + (f"; {n_high} high concern" if n_high else "") + "."
     else:
         label, why = OutcomeLabel.WEAK, "Several moderate or high concerns lower the evidence quality."
+    if capped:
+        why += f" The score is capped at {cap} because the closed trades understate the risk."
     return {
         "dimensions": dims,
         "composite": composite,

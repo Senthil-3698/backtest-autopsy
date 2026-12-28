@@ -169,7 +169,7 @@ Tolerances for claimed-metric checks are absolute + relative per metric (`_TOL` 
 
 Points: Critical 0, High 25, Moderate 55, Low 80, No issue detected 100. "Unable to assess" earns
 no points and lowers coverage. Dimension score = mean points of assessed checks (rounded to 5);
-composite = coverage-weighted mean of dimension scores (rounded to 5). Outcome rules, in order:
+composite = coverage-weighted mean of dimension scores (rounded to 5), then capped at 50 when a hidden-risk check (§18) is High and at 30 when one is Critical (judgement). Outcome rules, in order:
 
 1. any Critical finding → High Integrity Concerns
 2. two or more High findings → High Integrity Concerns
@@ -180,7 +180,7 @@ composite = coverage-weighted mean of dimension scores (rounded to 5). Outcome r
 
 The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
 on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since
-calibration 1.1, 20 of the 36 cite published evidence (§16).
+calibration 1.2, 20 of the 39 cite published evidence (§16).
 
 ## 11. Uploaded variant grids (trade and return audits)
 
@@ -507,7 +507,7 @@ stock index can fall by half. The survivorship text now quotes about 1 point a y
 (Carhart et al. 2002) and about 4 for end-of-period S&P 500 members (Daniel et al. 2008).
 
 **Limits.** These cases show where thresholds sit relative to documented outcomes; they do not
-prove the thresholds optimal. 16 of 36 rules remain judgement.
+prove the thresholds optimal. 19 of 39 rules remain judgement.
 
 ## References
 
@@ -558,3 +558,43 @@ not. Formats were taken from the platforms' documentation (QuantConnect export d
 and from independent open-source parsers of TradingView and MetaTrader exports; the test fixtures are
 hand-built in those layouts, not real customer files.
 
+
+## 18. Open losses and loss-driven sizing (trade audits)
+
+Closed trades do not show how far open positions were under water. Three views are combined
+(`openloss.py`); the deepest is reported as the drawdown *including open trades*, and is a lower bound.
+
+**Marked at fill prices.** For symbol *s*, let `m_s` be the median over closed trades of
+`gross P&L / (direction x (exit - entry) x size)`, the money value of one price point per unit of size.
+At each fill time *t* with price *p*, the floating P&L of the open positions is
+`sum(direction x size x m_s x (p - entry))`, with each symbol at its last fill price, and equity is
+`capital + realised net P&L + floating`. Drawdown is taken from the running peak of this series.
+A file is only used this way if some position stayed open across another fill in its symbol, and a
+symbol whose consecutive fill prices jump by more than 25% in over 2% of cases is skipped (rows of
+several instruments without a symbol column). Commission and financing on open positions are ignored.
+
+**Adverse excursion.** For a trade that overlapped no other, the account's low point is
+`(balance at entry - adverse excursion) / peak closed balance - 1`. Overlapping trades are not summed,
+because their worst points need not coincide.
+
+**Platform figure.** The MetaTrader 5 HTML report's "Equity Drawdown" is shown as the platform states it
+(not verified). When the report states its starting deposit, open-loss percentages use that deposit.
+
+*Toy check.* 1,000 of capital, 10 units each: buy 100, buy 90, buy 80, sell all at 95. Closed P&L is
++150 with no closed drawdown. At the price of 80 the first two positions are -200 and -100: a 30% open loss.
+
+**Averaging down.** A position is *added while losing* if, at its entry, earlier positions of the same
+symbol and direction were open and the new entry price was worse than their size-weighted average
+(partial closes of one entry count as one position).
+
+**Loss sizing.** For each new position take the latest closed result of its symbol. Sizes are divided by
+the symbol's median size after a win; the check reports the median and maximum after a loss.
+It needs at least 5 entries after losses and 5 after wins.
+
+A High result on any of the three caps the composite score at 50, a Critical one at 30 (§ scoring).
+For trade audits, a MetaTrader 5 report's starting deposit is used as the starting capital when the
+default was left unchanged.
+
+The severity cut-offs for these three checks are judgement (see the calibration registry). They were
+checked on simulated zero-skill grid and martingale strategies, which shows the checks work on those
+patterns, not how often the patterns occur in practice.

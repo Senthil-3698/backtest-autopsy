@@ -11,7 +11,7 @@ export const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.kind, k.label])
 
 export const FIELD_LABEL: Record<string, string> = {
   trade_id: "Trade ID", symbol: "Symbol", entry_time: "Entry time", exit_time: "Exit time", entry_price: "Entry price", exit_price: "Exit price", quantity: "Quantity",
-  direction: "Direction / side", gross_pnl: "Gross P&L", net_pnl: "Net P&L", commission: "Commission", slippage: "Slippage", strategy: "Strategy name",
+  direction: "Direction / side", gross_pnl: "Gross P&L", net_pnl: "Net P&L", commission: "Commission", slippage: "Slippage", strategy: "Strategy name", adverse_excursion: "Worst point of each trade (MAE)",
   timestamp: "Date / time", open: "Open", high: "High", low: "Low", close: "Close", adj_close: "Adjusted close", delisting_return: "Delisting return (last bar)", volume: "Volume", return: "Return", benchmark: "Benchmark return",
   label: "Label (realised target)", prediction: "Model prediction", label_end: "Label end date", split: "Train / test marker",
 };
