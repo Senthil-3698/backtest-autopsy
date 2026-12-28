@@ -6,6 +6,7 @@ _Last updated: 2026-12-26 · Interface redesign_
 
 ## Completed
 
+- Sample reports now offer the visitor's own upload (button, export steps for MT5, TradingView and QuantConnect, privacy note; hidden on demo servers). Also fixed: "Try another file" on a failed audit passed the server's workflow name, which the upload page ignored. Reason: on 2026-12-28 samples had 14 audits from 10 browsers, own files 3 from 1.
 - Open-loss finding warns when positions stayed open a trading day or more with no fill to mark them against (engine 0.14.1; warning only, no score change). Raised by a public comment.
 - Live Check (engine 0.14.0, calibration 1.4; `livecheck.py`, TECHNICAL_METHODOLOGY §20): attach a live or demo account's trades to a trade audit; matched, missed and extra trades and an exact split of the profit gap, on screen and in the PDF. Cut-offs are judgement and untested on real accounts.
 - Results before and after the date a strategy was last changed (engine 0.13.0, calibration 1.3; `sincechange.py`, TECHNICAL_METHODOLOGY §19): optional date on the upload form, screen card, PDF section. The date is user-supplied and does not count as an out-of-sample pass.

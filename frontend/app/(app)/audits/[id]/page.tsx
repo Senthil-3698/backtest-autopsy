@@ -6,11 +6,15 @@ import { Suspense, useEffect, useState } from "react";
 import { AuditView, TABS, type TabId } from "@/components/audit/AuditView";
 import { FeedbackBox } from "@/components/audit/FeedbackBox";
 import { RunTracker } from "@/components/audit/RunTracker";
+import { SamplePrompt } from "@/components/audit/SamplePrompt";
 import { PageHeader } from "@/components/PageHeader";
 import { AuditName, Button, Dialog, ErrorBox, LoadingBlock } from "@/components/ui";
 import { api, ApiError, type AnalysisDetail } from "@/lib/api";
 import { WORKFLOW_LABEL, dateTime } from "@/lib/format";
 import { useAudits } from "@/lib/useAudits";
+
+// The server's workflow name, mapped to the upload page's evidence type.
+const WORKFLOW_KIND: Record<string, string> = { trade_audit: "trades", strategy_audit: "ohlcv", returns_audit: "returns", ml_signal_audit: "signals" };
 
 function AuditPage() {
   const { id } = useParams<{ id: string }>();
@@ -123,10 +127,10 @@ function AuditPage() {
       {a.status === "failed" && (
         <>
           <ErrorBox>The analysis failed: {a.error}</ErrorBox>
-          <div className="mt-5 flex flex-wrap gap-2"><Button href={`/autopsy/new?kind=${a.workflow}`}>Try another file</Button><Button variant="ghost" href="/audits">All audits</Button></div>
+          <div className="mt-5 flex flex-wrap gap-2"><Button href={`/autopsy/new?kind=${WORKFLOW_KIND[a.workflow] ?? "trades"}`}>Try another file</Button><Button variant="ghost" href="/audits">All audits</Button></div>
         </>
       )}
-      {done && a.result && <><AuditView r={a.result} tab={tab} onTab={onTab} /><FeedbackBox key={a.id} id={a.id} alreadySent={a.feedback_sent} /></>}
+      {done && a.result && <>{a.synthetic && <SamplePrompt />}<AuditView r={a.result} tab={tab} onTab={onTab} /><FeedbackBox key={a.id} id={a.id} alreadySent={a.feedback_sent} /></>}
     </>
   );
 }

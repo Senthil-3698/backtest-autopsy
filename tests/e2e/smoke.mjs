@@ -67,6 +67,14 @@ await page.waitForURL(/\/audits\//);
 await page.getByRole("heading", { name: "Integrity assessment" }).waitFor({ timeout: 90_000 });
 await page.getByText("Synthetic data.").first().waitFor();
 await shot("02-summary");
+step("sample report offers the visitor's own upload");
+const sampleUrl = page.url();
+await page.getByRole("heading", { name: "This is a sample. Now check your own trades." }).waitFor();
+await page.getByRole("link", { name: "Upload your trades" }).click();
+await page.waitForURL(/\/autopsy\/new\?kind=trades/);
+await page.locator('input[type="file"]').first().waitFor({ state: "attached" });
+await page.goto(sampleUrl);
+await page.getByRole("heading", { name: "Integrity assessment" }).waitFor();
 for (const t of ["Strategy Analytics", "Risk Laboratory", "Robustness Laboratory", "Bias Diagnostics", "Data & Reproducibility"]) {
   step(`tab ${t}`);
   await page.getByRole("tab", { name: t }).click();
