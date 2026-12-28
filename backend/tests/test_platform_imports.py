@@ -89,3 +89,15 @@ def test_mt5_report_figures_reach_the_stored_audit(client):  # noqa: F811
     finding = next(f for f in res["result"]["findings"] if f["check_id"] == "open_loss")
     assert finding["severity"] == "high" and res["result"]["scores"]["composite"] <= 50
     assert client.get(f"/api/v1/analyses/{res['id']}/report.pdf").status_code == 200
+
+
+def test_last_changed_date_is_compared_and_printed(client):  # noqa: F811
+    r = client.post("/api/v1/datasets", files={"file": ("tv.csv", _tv_csv(80), "text/csv")}, data={"kind": "trades"})
+    body = {"dataset_id": r.json()["dataset"]["id"], "kind": "trades", "name": "TV", "config": {"n_simulations": 200, "last_changed": "2024-01-21"}}
+    res = wait(client, client.post("/api/v1/analyses", json=body).json()["id"])
+    assert res["status"] == "completed", res.get("error")
+    sc = res["result"]["robustness"]["since_change"]
+    assert sc["available"] and sc["last_changed"] == "2024-01-21" and sc["trades_before"] + sc["trades_after"] == 80
+    assert client.get(f"/api/v1/analyses/{res['id']}/report.pdf").status_code == 200
+    body["config"]["last_changed"] = "not a date"
+    assert client.post("/api/v1/analyses", json=body).status_code == 422

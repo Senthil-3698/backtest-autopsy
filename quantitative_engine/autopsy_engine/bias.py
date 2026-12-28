@@ -626,6 +626,43 @@ def check_split_sample(ss: dict[str, Any]) -> Finding:
               "", "This is a stability check only and can never reach 'No issue detected': it cannot confirm out-of-sample validity.")
 
 
+def check_since_change(sc: dict[str, Any] | None) -> Finding:
+    title = "Results since the last change"
+    lim = ("The date is taken on your word and cannot be verified. It only means something if nothing was tuned on later data. "
+           "The severity rules are judgement.")
+    if sc is None or not sc.get("available"):
+        return _f("since_change", title, "Out-of-sample", D.OOS_ROBUSTNESS, S.UNABLE,
+                  "The date the strategy was last changed was not given." if sc is None else str(sc["reason"]),
+                  "Tell us when you last changed the strategy and we compare what happened before and after." if sc is None else
+                  "There is not enough on both sides of that date to compare.", limitations=lim)
+    a, b, z = sc["before"], sc["after"], float(sc["z_drop"])
+    sa, sb, beyond = float(a["sharpe"]), float(b["sharpe"]), z >= 1.645
+    if sa <= 0:
+        sev = S.LOW if sb <= 0 else S.NONE_DETECTED
+    elif sb <= 0:
+        sev = S.HIGH if beyond else S.MODERATE
+    elif sb < 0.5 * sa:
+        sev = S.MODERATE
+    elif sb < 0.75 * sa:
+        sev = S.LOW
+    else:
+        sev = S.NONE_DETECTED
+    if sa <= 0:
+        plain = "The strategy did not make money up to your last change" + (" or after it." if sb <= 0 else ", and did better after it.")
+    elif sev == S.NONE_DETECTED:
+        plain = "Results after your last change held up against the results up to it."
+    else:
+        plain = ("After your last change the strategy stopped making money." if sb <= 0 else "After your last change the strategy did clearly worse.")
+        plain += (" A drop this size is unlikely to be chance alone." if beyond else
+                  " There is not enough data to rule out chance.")
+    return _f("since_change", title, "Out-of-sample", D.OOS_ROBUSTNESS, sev,
+              f"Sharpe {sa:.2f} over {a['periods']} periods up to {sc['last_changed']}, {sb:.2f} over {b['periods']} periods after it "
+              f"(one-sided z for the drop = {z:.2f}; total return {a['total_return']:.1%} then {b['total_return']:.1%}).",
+              plain, {"last_changed": sc["last_changed"], "sharpe_before": sa, "sharpe_after": sb, "periods_before": a["periods"],
+                      "periods_after": b["periods"], "z_drop": z},
+              "Rules tuned on past data often weaken on data they have not seen.", lim)
+
+
 def check_param_stability(ps: dict[str, Any] | None) -> Finding:
     if not ps or not ps.get("available"):
         return _f("parameter_sensitivity", "Parameter sensitivity", "Overfitting", D.PARAMETER_STABILITY, S.UNABLE,

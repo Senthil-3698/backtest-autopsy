@@ -26,7 +26,7 @@ from scipy import stats
 
 from autopsy_engine.schemas import Severity
 
-CALIBRATION_VERSION = "1.2"
+CALIBRATION_VERSION = "1.3"
 
 Basis = Literal["published", "informed", "judgement"]
 
@@ -179,6 +179,8 @@ THRESHOLDS: dict[str, ThresholdBasis] = {t.check_id: t for t in (
                    (), "Occasional scaling in is ordinary practice; repeated adding to losers concentrates risk in the one move that does not come back. The counts are judgement."),
     ThresholdBasis("loss_sizing", "Size of new positions after a loss compared with after a win. Critical if the typical size is at least 1.5 times as large and has reached 4 times; High if 1.5 times; Moderate if 1.25 times. Needs 5 entries after losses and 5 after wins.", _J,
                    (), "Raising size to win back losses (martingale) can lose the whole account in one losing run. The ratios are judgement."),
+    ThresholdBasis("since_change", "Sharpe after the date the strategy was last changed against Sharpe up to it. High if a positive Sharpe became zero or negative and the drop passes a one-sided 5% test (z of 1.645 or more); Moderate if it became zero or negative without passing, or fell by more than half; Low if it fell by more than a quarter. Needs 20 return periods, and 30 trades for trade files, on each side.", _J,
+                   (), "Weaker results after publication or freezing are widely reported; the cut-offs used here are judgement."),
     ThresholdBasis("position_overlap", "Low when positions overlap in time (capital adequacy cannot be confirmed).", _J),
     # execution
     ThresholdBasis("cost_sensitivity", "Break-even extra cost per side: Critical at 1 bp or less, High below 5, Moderate below 15, Low below 30 bps.", _I,

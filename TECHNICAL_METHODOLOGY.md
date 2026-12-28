@@ -180,7 +180,7 @@ composite = coverage-weighted mean of dimension scores (rounded to 5), then capp
 
 The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
 on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since
-calibration 1.2, 20 of the 39 cite published evidence (§16).
+calibration 1.3, 20 of the 40 cite published evidence (§16).
 
 ## 11. Uploaded variant grids (trade and return audits)
 
@@ -507,7 +507,7 @@ stock index can fall by half. The survivorship text now quotes about 1 point a y
 (Carhart et al. 2002) and about 4 for end-of-period S&P 500 members (Daniel et al. 2008).
 
 **Limits.** These cases show where thresholds sit relative to documented outcomes; they do not
-prove the thresholds optimal. 19 of 39 rules remain judgement.
+prove the thresholds optimal. 20 of 40 rules remain judgement.
 
 ## References
 
@@ -598,3 +598,27 @@ default was left unchanged.
 The severity cut-offs for these three checks are judgement (see the calibration registry). They were
 checked on simulated zero-skill grid and martingale strategies, which shows the checks work on those
 patterns, not how often the patterns occur in practice.
+
+## 19. Results since the last change (`sincechange.py`)
+
+Optional input: the date the strategy's rules or settings were last changed. Returns dated on or
+before it are "before", later ones "after". Trade audits split by the day each trade was **opened**
+and build a realised-equity return series for each side from the stated initial capital, so a trade
+opened before the change never counts as after it. Not offered for ML-signal audits.
+
+For each side: annualised Sharpe, total return, maximum drawdown. The test for a drop uses
+per-period Sharpe ratios and their asymptotic variance (Mertens 2002),
+`var(SR) = (1 - g3*SR + (g4 - 1)/4 * SR^2) / (n - 1)` (g3 skew, g4 raw kurtosis):
+`z = (SR_before - SR_after) / sqrt(var_before + var_after)`, treating the two sides as independent.
+
+Severity (judgement): with a positive Sharpe before, **High** if it is zero or negative after and
+z >= 1.645; **Moderate** if zero or negative after with smaller z, or below half; **Low** below three
+quarters; otherwise no issue detected. Without a positive Sharpe before: Low if not positive after
+either. **Unable to assess** without a date, or with fewer than 20 return periods (and, for trade
+files, 30 trades) on either side.
+
+Toy check: before = (0.02, 0) x 10, after = (0.01, -0.01) x 10 at one period per year: Sharpe
+0.9747 then 0, z = 3.05, High.
+
+Limits: the date cannot be verified; if anything was tuned on later data the comparison means
+little. It is therefore not counted as the out-of-sample test needed for "Strong Evidence".

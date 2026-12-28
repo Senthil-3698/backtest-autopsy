@@ -596,6 +596,16 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         ssp = rob.get("split_sample") or {}
         if ssp.get("available"):
             st.append(Paragraph(f"Chronological split: Sharpe {num(ssp['first_period']['sharpe'])} ({ssp['first_period']['start']} to {ssp['first_period']['end']}) vs {num(ssp['second_period']['sharpe'])} ({ssp['second_period']['start']} to {ssp['second_period']['end']}). {_esc(ssp['note'])}", BODY))
+        since = rob.get("since_change")
+        st.append(Paragraph("Before and after the last change", H2))
+        if since and since.get("available"):
+            a, b = since["before"], since["after"]
+            st.append(Paragraph(f"Last changed {_esc(str(since['last_changed']))} (as supplied; not verified).", BODY))
+            st.append(_table([["", "Up to the change", "After it"], ["Period", f"{a['start']} to {a['end']}", f"{b['start']} to {b['end']}"],
+                              ["Sharpe (annualised)", num(a["sharpe"]), num(b["sharpe"])], ["Total return", pct(a["total_return"]), pct(b["total_return"])],
+                              ["Max drawdown", pct(a["max_drawdown"]), pct(b["max_drawdown"])]], [40 * mm, 60 * mm, 60 * mm]))
+        else:
+            st.append(Paragraph("Unable to assess: " + _esc(str((since or {}).get("reason", "the date the strategy was last changed was not given."))), BODY))
         sub = rob.get("subperiods") or []
         if sub:
             st.append(Paragraph("Calendar-year subperiods", H2))

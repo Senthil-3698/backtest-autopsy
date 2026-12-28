@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import date
 from enum import Enum
 from typing import Any, Literal
 
@@ -158,6 +159,7 @@ class AnalysisConfig(BaseModel):
     seed: int = 20261221
     n_trials_tested: int | None = Field(None, ge=1, description="Strategy variants tried before this one (for DSR)")
     trial_sharpe_variance: float | None = Field(None, ge=0, description="Variance of per-period Sharpe across trials (for DSR)")
+    last_changed: date | None = Field(None, description="Date the strategy's rules or settings were last changed; results after it are compared with results up to it")
     universe_includes_delisted: bool | None = None
     prices_adjusted: bool | None = None
     claimed: ClaimedMetrics = Field(default_factory=ClaimedMetrics)

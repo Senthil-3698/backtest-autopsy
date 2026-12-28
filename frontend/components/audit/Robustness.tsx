@@ -36,11 +36,12 @@ export function Robustness({ r, onOpen }: { r: R; onOpen: (id: string) => void }
   const rc = rb.rolling_consistency ?? {};
   const pp = rb.price_perturbation as Record<string, number> | undefined;
   const ss = rb.split_sample as Obj | undefined;
+  const sc = rb.since_change;
   const reg = rb.regimes;
   const regimes = [...(reg?.volatility_regimes ?? []), ...(reg?.trend_regimes ?? [])];
   const isS = (pbo?.is_sharpe_of_selected as number[] | undefined) ?? [];
   const oosS = (pbo?.oos_sharpe_of_selected as number[] | undefined) ?? [];
-  const seen = r.findings.filter((f) => ["pbo", "deflated_sharpe", "walk_forward", "parameter_sensitivity", "bootstrap_sharpe", "cost_sensitivity", "regime_dependence", "stability_split"].includes(f.check_id) && f.limitations);
+  const seen = r.findings.filter((f) => ["pbo", "deflated_sharpe", "walk_forward", "parameter_sensitivity", "bootstrap_sharpe", "cost_sensitivity", "regime_dependence", "stability_split", "since_change"].includes(f.check_id) && f.limitations);
   return (
     <LabLayout id="robustness" r={r} onOpen={onOpen}>
       <div className="space-y-5">
@@ -123,6 +124,19 @@ export function Robustness({ r, onOpen }: { r: R; onOpen: (id: string) => void }
             </div>
           </Card>
         )}
+
+        <Card title="Before and after your last change" subtitle={sc ? `Changed on ${sc.last_changed}, as you told us` : "Results the rules could not have been fitted to"}>
+          {sc?.available && sc.before && sc.after ? (
+            <Table label="Before and after the last change" head={["", "Up to the change", "After it"]} align={["l", "r", "r"]} rows={[
+              ["Period", `${sc.before.start} to ${sc.before.end}`, `${sc.after.start} to ${sc.after.end}`],
+              ["Sharpe (annualised)", num(sc.before.sharpe), num(sc.after.sharpe)],
+              ["Total return", pct(sc.before.total_return), pct(sc.after.total_return)],
+              ["Max drawdown", pct(sc.before.max_drawdown), pct(sc.after.max_drawdown)],
+              ...(sc.trades_before != null ? [["Trades opened", int(sc.trades_before), int(sc.trades_after)]] : []),
+            ]} />
+          ) : <NotAssessed reason={sc?.reason ?? "No date was given. Start a new audit and say when you last changed the strategy."} />}
+          <FindingLine f={findingFor(r, "since_change")} onOpen={onOpen} />
+        </Card>
 
         <div className="grid items-start gap-5 lg:grid-cols-2">
           {ss && ss.available === true && (
