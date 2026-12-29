@@ -1,11 +1,12 @@
 # DEVELOPMENT_STATUS.md
 
-_Last updated: 2026-12-26 · Interface redesign_
+_Last updated: 2026-12-29 · Reproducible hidden-loss simulation_
 
-**Stage:** working end-to-end locally. Not deployed. Not production-hardened (see Known gaps).
+**Stage:** live at https://backtestautopsy.com. Not production-hardened (see Known gaps).
 
 ## Completed
 
+- `scripts/hidden_loss_simulation.py` reproduces the hidden-loss finding (60 runs each of a fixed-size control, grid and martingale robot; rerun 2026-12-29 on engine 0.14.1 and on the engine before §18). Grid survivors: median score 85 before, 50 after. Martingale survivors were already rated High Integrity Concerns before (score 75, now 30). The control is rated High Integrity Concerns in 55 of 60 runs, for drawdown and sample size. README no longer says the site is not deployed.
 - Sample reports now offer the visitor's own upload (button, export steps for MT5, TradingView and QuantConnect, privacy note; hidden on demo servers). Also fixed: "Try another file" on a failed audit passed the server's workflow name, which the upload page ignored. Reason: on 2026-12-28 samples had 14 audits from 10 browsers, own files 3 from 1.
 - Open-loss finding warns when positions stayed open a trading day or more with no fill to mark them against (engine 0.14.1; warning only, no score change). Raised by a public comment.
 - Live Check (engine 0.14.0, calibration 1.4; `livecheck.py`, TECHNICAL_METHODOLOGY §20): attach a live or demo account's trades to a trade audit; matched, missed and extra trades and an exact split of the profit gap, on screen and in the PDF. Cut-offs are judgement and untested on real accounts.
