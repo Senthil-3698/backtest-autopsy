@@ -11,7 +11,7 @@ and as a 16-section PDF.
 It is **not** a trading platform. It never executes trades, gives signals or personalised advice,
 and its outcome labels describe the quality of the supplied evidence, not future returns.
 
-> Status: working end-to-end locally and in Docker on PostgreSQL. Not yet deployed. See
+> **Live at [backtestautopsy.com](https://backtestautopsy.com)**, free and with no sign-up. See
 > [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for verified test results and known gaps.
 
 ## What it does
@@ -46,6 +46,19 @@ a short-volatility return stream with inflated claims, and a regime-dependent st
 
 Trade exports from **TradingView** (List of trades), **QuantConnect** (Download Trades) and
 **MetaTrader 5** (Strategy Tester report) are recognised and converted automatically.
+
+## A finding you can reproduce
+
+`scripts/hidden_loss_simulation.py` runs three robots with no trading skill on simulated random-walk
+prices (60 runs each). Grid robots that keep adding to losing trades showed a median closed-trade
+drawdown of only 0.7% among the 57 that survived; the report now rates 56 of them High Integrity
+Concerns. The fixed-size control robots are also mostly rated High Integrity Concerns (55 of 60),
+for other reasons such as deep drawdown and small samples, so read the named checks, not only the
+rating.
+
+```bash
+PYTHONPATH=quantitative_engine python scripts/hidden_loss_simulation.py
+```
 
 ## Stack
 
