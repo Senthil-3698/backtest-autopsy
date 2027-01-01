@@ -174,9 +174,14 @@ composite = coverage-weighted mean of dimension scores (rounded to 5), then capp
 1. any Critical finding → High Integrity Concerns
 2. two or more High findings → High Integrity Concerns
 3. coverage < 50% → Insufficient Evidence
-4. composite ≥ 80, no High, and walk-forward or PBO scoring ≥ 75 → Strong Evidence
+4. composite ≥ 80, no High, walk-forward or PBO scoring ≥ 75, and the open-loss check not "Unable to assess" → Strong Evidence
 5. composite ≥ 65 → Conditional Evidence
 6. otherwise → Weak Evidence
+
+Since engine 0.15.0 (calibration 1.5), a trade audit whose open-loss check is "Unable to assess" carries a
+notice beside the score and in the PDF saying that losses on open trades were not checked. The composite is
+unchanged: missing evidence is not evidence of a fault. Audits without an open-loss check (return series,
+price bars, ML signals) are not affected.
 
 The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
 on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since

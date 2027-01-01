@@ -69,6 +69,8 @@ export interface Scores {
   coverage: number;
   outcome_label: string;
   outcome_reason: string;
+  /** Set when a risk the score does not cover could not be checked; absent on older stored results. */
+  notice?: string | null;
   counts: Record<SeverityKey, number>;
   methodology: string;
 }

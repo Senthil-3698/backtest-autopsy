@@ -110,6 +110,7 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-28 | The before-and-after check uses a user-supplied date, is always listed (Unable to assess without a date) and never counts as an out-of-sample pass | The date cannot be verified, so it may lower an assessment but must not earn "Strong Evidence" |
 | 2026-12-28 | Live Check is an optional second file on a trade audit; its finding appears only when a file is given | It judges the account against the backtest, not the backtest itself, so its absence must not lower every report's coverage |
 | 2026-12-28 | Report feedback is stored unlinked from the visitor and audit | Traders are wary of being identified with a strategy; the cost is that it cannot be deleted on request, which the form states before sending |
+| 2027-01-01 | Unchecked open losses add a notice and block "Strong Evidence" but do not cap the score (owner's choice on a reader's suggestion to cap) | Missing evidence is not evidence of a fault; the label and notice stop false comfort without penalising a clean strategy for data the file lacks |
 
 ## 4. Current state
 

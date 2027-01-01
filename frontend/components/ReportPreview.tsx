@@ -49,6 +49,7 @@ export function ReportPreview({ a, r }: { a: AnalysisDetail; r: AuditResult }) {
       <Section n={1} title="Executive summary">
         <div className="mb-3 flex flex-wrap items-center gap-3"><OutcomeBadge label={sc.outcome_label} large /><span>Score <span className="fig text-ink">{sc.composite ?? "—"}</span> of 100, coverage <span className="fig text-ink">{pct(sc.coverage, 0)}</span></span></div>
         <p className="text-ink">{sc.outcome_reason}</p>
+        {sc.notice && <p className="mt-2 text-ink"><span className="font-medium text-moderate">Not checked. </span>{sc.notice}</p>}
         {top.length > 0 && <ul className="mt-4 space-y-3">{top.map((f) => <li key={f.check_id} className="grid gap-x-3 gap-y-1 sm:grid-cols-[104px_minmax(0,1fr)]"><span><SeverityBadge s={f.severity} /></span><span><span className="font-medium text-ink">{f.title}.</span> {f.plain_english}</span></li>)}</ul>}
       </Section>
       <Section n={3} title="Dataset information">
