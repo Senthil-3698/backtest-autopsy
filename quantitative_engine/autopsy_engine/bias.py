@@ -15,6 +15,7 @@ import pandas as pd
 
 from autopsy_engine.schemas import ClaimedMetrics, Dimension, Finding, Severity
 from autopsy_engine.calibration import HLZ_P_HURDLE, HLZ_T_HURDLE
+from autopsy_engine.overfitting import min_track_record_context
 
 D, S = Dimension, Severity
 
@@ -23,10 +24,20 @@ SURVIVORSHIP_SIZE = ("Published estimates of the bias: about 1 percentage point 
                      "the start, which also contains look-ahead (Daniel et al. 2008).")
 
 
+def _pct(x: float, d: int = 1) -> str:
+    """Percentage with ``d`` decimals, or two significant digits when that would print a non-zero value as zero."""
+    s = f"{x:.{d}%}"
+    if x == 0:
+        return f"{0:.{d}%}"
+    if float(s.rstrip("%")) != 0:
+        return s
+    return f"{x:.{min(d + 6, 1 - int(np.floor(np.log10(abs(x) * 100))))}%}"
+
+
 def _f(check_id: str, title: str, category: str, dim: Dimension, sev: Severity, technical: str, plain: str,
-       evidence: dict[str, Any] | None = None, significance: str = "", limitations: str = "") -> Finding:
+       evidence: dict[str, Any] | None = None, significance: str = "", limitations: str = "", scope: str = "") -> Finding:
     return Finding(check_id=check_id, title=title, category=category, dimension=dim, severity=sev, technical=technical,
-                   plain_english=plain, evidence=evidence or {}, significance=significance, limitations=limitations)
+                   plain_english=plain, evidence=evidence or {}, significance=significance, limitations=limitations, scope=scope)
 
 
 # ------------------------------------------------------------------ data integrity
@@ -115,6 +126,8 @@ def check_reproducible_engine() -> Finding:
 
 def check_sample_size(n_obs: int, n_trades: int | None, psr: float | None, min_trl: float | None) -> Finding:
     ev: dict[str, Any] = {"observations": n_obs, "trades": n_trades, "psr_vs_zero": psr, "min_track_record_obs_95": min_trl}
+    trl = min_track_record_context(min_trl, n_obs)
+    ev["min_track_record_informative"] = trl["informative"]
     order = [S.NONE_DETECTED, S.LOW, S.MODERATE, S.HIGH, S.CRITICAL]
     levels = [S.NONE_DETECTED]
     if n_obs < 30:
@@ -138,7 +151,8 @@ def check_sample_size(n_obs: int, n_trades: int | None, psr: float | None, min_t
             levels.append(S.LOW)
     sev = max(levels, key=order.index)
     return _f("sample_size", "Sample size and Sharpe significance", "Statistical reliability", D.STATISTICAL_RELIABILITY, sev,
-              f"n = {n_obs} return observations, {n_trades if n_trades is not None else 'n/a'} closed trades. Probabilistic Sharpe Ratio PSR(SR*=0) = {psr if psr is None else round(psr, 3)}; minimum track record length at 95% = {min_trl if min_trl is None else round(min_trl)} observations.",
+              f"n = {n_obs} return observations, {n_trades if n_trades is not None else 'n/a'} closed trades. Probabilistic Sharpe Ratio PSR(SR*=0) = {psr if psr is None else round(psr, 3)}; minimum track record length at 95% = {'not available' if min_trl is None else format(round(min_trl), ',') + ' observations'}."
+              + (f" {trl['note']}" if trl["note"] else ""),
               "This asks whether there is enough history to tell skill from luck. PSR is the estimated probability that the true Sharpe ratio is above zero, after accounting for skew and fat tails.",
               ev, "Short records make even large Sharpe ratios statistically fragile.",
               "PSR assumes the return process is stationary; serial correlation reduces the effective sample further.")
@@ -190,7 +204,7 @@ def check_tail_risk(tails: dict[str, Any], kurt: float | None, skew: float | Non
     ratio = hes / hv if hv > 0 else None
     sev = tail_severity(skew, kurt, ratio, bool(tails.get("reject_normal_5pct")))
     return _f("tail_risk", "Tail risk and return distribution", "Risk", D.RISK_QUALITY, sev,
-              f"Historical VaR{tails['level']:.0%} = {hv:.2%}, ES = {hes:.2%} per period (ES/VaR = {ratio if ratio is None else round(ratio, 2)}); skew = {skew if skew is None else round(skew, 2)}, excess kurtosis = {kurt if kurt is None else round(kurt, 2)}; Jarque–Bera p = {tails.get('p_value')}.",
+              f"Historical VaR{tails['level']:.0%} = {_pct(hv, 2)}, ES = {_pct(hes, 2)} per period (both are loss sizes: positive means a loss) (ES/VaR = {ratio if ratio is None else round(ratio, 2)}); skew = {skew if skew is None else round(skew, 2)}, excess kurtosis = {kurt if kurt is None else round(kurt, 2)}; Jarque–Bera p = {tails.get('p_value')}.",
               "This looks at how bad the bad days are. Negative skew and fat tails mean occasional losses much larger than volatility suggests, which Sharpe ratios do not capture.",
               {"historical_var": hv, "historical_es": hes, "es_var_ratio": ratio, "skewness": skew, "excess_kurtosis": kurt, "jb_p_value": tails.get("p_value")},
               "Strategies that sell tail risk often show smooth equity curves until a large loss.",
@@ -200,8 +214,8 @@ def check_tail_risk(tails: dict[str, Any], kurt: float | None, skew: float | Non
 def check_drawdown(mdd: float, recovery: int | None, in_dd: bool, cagr: float | None, closed_only: bool = False) -> Finding:
     sev = S.CRITICAL if mdd <= -0.6 else S.HIGH if mdd <= -0.4 else S.MODERATE if mdd <= -0.2 else S.LOW if mdd <= -0.15 else S.NONE_DETECTED
     return _f("drawdown", "Drawdown severity", "Risk", D.RISK_QUALITY, sev,
-              f"Maximum drawdown {mdd:.1%}; deepest episode {'recovered after ' + str(recovery) + ' periods' if recovery is not None else 'not recovered by the end of the data'}; currently in drawdown: {in_dd}; Calmar = {round(cagr / abs(mdd), 2) if cagr is not None and mdd < 0 else None}.",
-              f"At its worst the strategy lost {abs(mdd):.0%} from a previous high" + (", counting closed trades only." if closed_only else ".") + (" It had not recovered by the end of the data." if recovery is None and mdd < 0 else ""),
+              f"Maximum {'realised ' if closed_only else ''}drawdown {_pct(mdd)} (change from the running peak of {'the closed-trade balance' if closed_only else 'equity'}, so always zero or negative); deepest episode {'recovered after ' + str(recovery) + ' periods' if recovery is not None else 'not recovered by the end of the data'}; currently in drawdown: {in_dd}; Calmar = {round(cagr / abs(mdd), 2) if cagr is not None and mdd < 0 else None}.",
+              f"At its worst the strategy lost {_pct(abs(mdd), 0)} from a previous high" + (", counting closed trades only." if closed_only else ".") + (" It had not recovered by the end of the data." if recovery is None and mdd < 0 else ""),
               {"max_drawdown": mdd, "recovery_periods": recovery, "currently_in_drawdown": in_dd},
               "Deep drawdowns force de-risking in practice and are rarely survivable with leverage.",
               "Historical maximum drawdown is a lower bound on what the strategy can lose; see the Monte Carlo distribution.")
@@ -221,10 +235,14 @@ def check_trade_concentration(conc: dict[str, Any]) -> Finding:
     share = conc.get("top_symbol_share_of_net")
     if share is not None and conc.get("n_symbols", 1) > 3 and share > 0.7 and sev == S.NONE_DETECTED:
         sev = S.LOW
+    k, n = conc.get("top5pct_trades_count"), conc.get("n_trades")
+    # 5% of a small record is less than one trade, and at least one is always removed: say what was done.
+    removed = f" ({k} of {n} removed, {k / n:.1%})" if k and n else ""
+    small = f" The file has {n} trade{'' if n == 1 else 's'}, so the best 5% rounds up to {k}, or {k / n:.0%} of them. This test is coarse on so few trades." if k and n and k / n > 0.1 else ""
     return _f("trade_concentration", "Profit concentration in few trades", "Risk", D.RISK_QUALITY, sev,
-              f"Net P&L {total if total is None else round(total, 2)}; without the best 5% of trades: {without if without is None else round(without, 2)}. Symbols: {conc.get('n_symbols')}, Herfindahl = {conc.get('symbol_herfindahl')}.",
-              "If removing a handful of the best trades wipes out the profit, the result depends on rare events that may not repeat.",
-              {"net_pnl": total, "net_without_top5pct": without, "top_symbol_share": share, "n_symbols": conc.get("n_symbols")},
+              f"Net P&L {total if total is None else round(total, 2)}; without the best 5% of trades{removed}: {without if without is None else round(without, 2)}. Symbols: {conc.get('n_symbols')}, Herfindahl = {conc.get('symbol_herfindahl')}.",
+              "If removing a handful of the best trades wipes out the profit, the result depends on rare events that may not repeat." + small,
+              {"trades_removed": k, "trades_total": n, "net_pnl": total, "net_without_top5pct": without, "top_symbol_share": share, "n_symbols": conc.get("n_symbols")},
               "Outlier-dependent strategies have much wider ranges of future outcomes.", "")
 
 
@@ -469,9 +487,12 @@ def check_open_loss(ol: dict[str, Any]) -> Finding:
     title, cat = "Losses hidden in open trades", "Risk"
     closed, worst = ol["closed_max_drawdown"], ol["drawdown_including_open"]
     marked, excursion, reported = ol["marked"], ol["excursion"], ol["platform_equity_drawdown"]
+    seen_by = ol["observed_by"]
     limits = ("Open positions are valued only at prices where a fill happened, so the loss between fills can be deeper. "
+              "Drawdowns are measured from the running peak of each equity line; the worst open loss is a share of the closed-trade balance at that moment, "
+              "and a single trade's worst point is a share of the balance when it was opened. "
               "Commission and financing on open positions are not included. A platform's own figure is reported, not verified.")
-    ev = {"closed_max_drawdown": closed, "drawdown_including_open": worst, "capital_used": ol["capital_used"],
+    ev = {"estimate_type": seen_by["label"] or None, "closed_max_drawdown": closed, "drawdown_including_open": worst, "capital_used": ol["capital_used"],
           "capital_source": ol["capital_source"], "platform_equity_drawdown": reported,
           "worst_open_loss": marked["worst_open_loss"] if marked else None,
           "max_positions_open": marked["max_positions_open"] if marked else None,
@@ -498,14 +519,18 @@ def check_open_loss(ol: dict[str, Any]) -> Finding:
         sev = S.NONE_DETECTED
     seen = []
     if marked:
-        seen.append(f"open positions valued at {marked['observations']} fill moments: {marked['max_drawdown']:.1%}")
+        seen.append(f"open positions valued at {marked['observations']} fill moments: {_pct(marked['max_drawdown'])}")
     if excursion and excursion["max_drawdown"] is not None:
-        seen.append(f"trade-by-trade adverse excursion ({excursion['trades_used']} non-overlapping trades): {excursion['max_drawdown']:.1%}")
+        seen.append(f"trade-by-trade adverse excursion ({excursion['trades_used']} non-overlapping trades): {_pct(excursion['max_drawdown'])}")
     if reported is not None:
-        seen.append(f"equity drawdown stated by the platform: {-reported:.1%}")
-    plain = (f"The closed trades show a worst fall of {-closed:.1%}. Counting trades that were still open, the account fell at least {depth:.1%}."
+        seen.append(f"equity drawdown stated by the platform: {_pct(-reported)}")
+    plain = (f"The closed trades show a worst fall of {_pct(-closed)}. Counting trades that were still open, the account fell at least {_pct(depth)}."
              if gap >= 0.02 else
-             f"Counting open trades does not change the picture much: the worst fall seen is {depth:.1%}, against {-closed:.1%} on closed trades.")
+             f"{'No large hidden loss was found in what this file shows' if seen_by['scope'] else 'Counting open trades does not change the picture much'}: "
+             f"the worst fall seen is {_pct(depth)}, against {_pct(abs(closed))} on closed trades.")
+    if seen_by["scope"]:
+        plain += (f" This was checked {seen_by['scope']}. Losses at any other moment cannot be seen, so this does not show that there were none."
+                  if sev == S.NONE_DETECTED else f" This was checked {seen_by['scope']}, so the real figure can be worse.")
     # A warning only: it does not change the severity, because how far price went is not known.
     blind = float(marked["longest_blind_days"]) if marked else 0.0
     if blind >= 1.0:
@@ -513,9 +538,9 @@ def check_open_loss(ol: dict[str, Any]) -> Finding:
                   + ("The platform's own drawdown figure also covers that time." if reported is not None else
                      "The loss in that time could be much bigger than shown."))
     return _f("open_loss", title, cat, D.RISK_QUALITY, sev,
-              f"Closed-trade drawdown {closed:.1%}; including open positions {worst:.1%} ({'; '.join(seen) or 'no deeper view'}). "
+              f"Realised drawdown (closed trades) {_pct(closed)}; {seen_by['label']} including open positions: {_pct(worst)} or worse ({'; '.join(seen) or 'no deeper view'}). "
               f"Percentages of {ol['capital_used']:,.0f} ({ol['capital_source']}).",
-              plain, ev, "A smooth line of closed profits can sit on top of a large open loss that one bad move turns into a real one.", limits)
+              plain, ev, "A smooth line of closed profits can sit on top of a large open loss that one bad move turns into a real one.", limits, scope=seen_by["scope"])
 
 
 def check_averaging_down(av: dict[str, Any] | None) -> Finding:
@@ -551,13 +576,14 @@ def check_loss_sizing(ls: dict[str, Any] | None) -> Finding:
         return _f("loss_sizing", title, cat, D.RISK_QUALITY, S.UNABLE, "Position sizes are not available.",
                   "Without position sizes we cannot tell whether bets grew after losses.")
     ratio, biggest = ls["size_ratio"], ls["largest_multiple"]
-    enough = ls["entries_after_loss"] >= 5 and ls["entries_after_win"] >= 5
-    if not ls["sizes_vary"]:
-        sev = S.NONE_DETECTED
-    elif not enough or ratio is None:
+    enough = ls["entries_after_loss"] >= 5 and (ls["entries_after_win"] >= 5 or not ls["sizes_vary"])
+    if not enough or ratio is None:
         return _f("loss_sizing", title, cat, D.RISK_QUALITY, S.UNABLE,
-                  f"Only {ls['entries_after_loss']} entries followed a loss and {ls['entries_after_win']} a win (5 of each are needed).",
-                  "There are too few wins and losses to compare position sizes.", dict(ls))
+                  f"Entries that could be compared: {ls['entries_after_loss']} after a loss, {ls['entries_after_win']} after a win (5 of each are needed, "
+                  "or 5 after a loss when every position has the same size).",
+                  "There are too few trades after losses and wins to compare position sizes.", dict(ls))
+    elif not ls["sizes_vary"]:
+        sev = S.NONE_DETECTED
     elif ratio >= 1.5:
         sev = S.CRITICAL if biggest >= 4 else S.HIGH
     elif ratio >= 1.25:
@@ -565,13 +591,17 @@ def check_loss_sizing(ls: dict[str, Any] | None) -> Finding:
     else:
         sev = S.NONE_DETECTED
     if sev in (S.CRITICAL, S.HIGH, S.MODERATE):
-        plain = (f"After a loss the next trade was typically {ratio:.1f} times as large as after a win, and at its largest {biggest:.0f} times. "
+        plain = (f"After a loss the next trade was typically {ratio:.1f} times as large as after a win, and at its largest {biggest:.0f} times that usual after-win size. "
                  "Raising the bet to win back losses is often called martingale. It can lose the whole account in one losing run.")
     else:
-        plain = "Position size did not grow after losses."
+        larger = ls["steps_up"]
+        plain = ("Every position had the same size, so size was not raised after losses." if not ls["sizes_vary"] else
+                 f"No systematic increase after losses was detected: the typical size after a loss was {ratio:.2f} times the typical size after a win."
+                 + (f" {larger} of {ls['entries_after_loss']} entries after a loss were still at least 20% larger than the trade that had just lost." if larger else ""))
     return _f("loss_sizing", title, cat, D.RISK_QUALITY, sev,
-              f"Median size after a loss is {ratio if ratio is None else round(ratio, 2)} times the median after a win; largest {biggest if biggest is None else round(biggest, 2)} times; "
-              f"{ls['step_up_share'] if ls['step_up_share'] is None else format(ls['step_up_share'], '.0%')} of entries after a loss were at least 20% larger than the losing position. "
+              f"Median size after a loss is {ratio if ratio is None else round(ratio, 2)} times the median after a win. Largest size after a loss: {round(biggest, 2)} times the median after a win; "
+              f"largest single step: {round(ls['largest_step'], 2)} times the losing position just before it. "
+              f"{ls['steps_up']} of {ls['entries_after_loss']} entries after a loss ({ls['step_up_share']:.0%}) were at least 20% larger than that losing position. "
               f"Entries after a loss: {ls['entries_after_loss']}; after a win: {ls['entries_after_win']}." + ("" if ls["sizes_vary"] else " Every position had the same size."),
               plain, dict(ls),
               "Size that grows with losses makes the worst case far larger than the average trade suggests.",
@@ -622,16 +652,21 @@ def check_walk_forward(wf: dict[str, Any] | None) -> Finding:
               "Out-of-sample decay shows how much of the backtest was fitted to noise.", "Folds share the same overall market history; this is not a substitute for live results.")
 
 
-def check_split_sample(ss: dict[str, Any]) -> Finding:
+def check_split_sample(ss: dict[str, Any], cp: dict[str, Any] | None = None) -> Finding:
     if not ss.get("available"):
         return _f("stability_split", "Early vs late period stability", "Out-of-sample", D.OOS_ROBUSTNESS, S.UNABLE, ss.get("reason", ""), "Not enough history.")
     a, b = ss["first_period"]["sharpe"], ss["second_period"]["sharpe"]
     sev = S.MODERATE if (a is not None and a > 0 and (b is None or b <= 0)) else S.LOW
+    rows = ss["sensitivity"]
+    weak = sum(1 for r in rows if r["sharpe_late"] is None or r["sharpe_late"] <= 0)
     return _f("stability_split", "Early vs late period stability", "Out-of-sample", D.OOS_ROBUSTNESS, sev,
-              f"Sharpe first 70% = {a if a is None else round(a, 2)}, last 30% = {b if b is None else round(b, 2)}.",
+              f"Sharpe first {ss['fraction']:.0%} = {a if a is None else round(a, 2)}, last {1 - ss['fraction']:.0%} = {b if b is None else round(b, 2)}. "
+              f"With the history cut at {', '.join(format(r['fraction'], '.0%') for r in rows)}, the later part had a Sharpe of zero or less in {weak} of {len(rows)} cases."
+              + (f" Most likely date of a change in the average return: after {cp['last_before']} (CUSUM p {'< 0.001' if cp['p_value'] < 0.001 else '= ' + format(cp['p_value'], '.3f')}, {cp['lag']}-lag long-run variance)." if cp and cp.get("available") else ""),
               "Performance in the earlier and later parts of history. A true out-of-sample test is not possible here because we don't know when the strategy was designed.",
-              {"first_sharpe": a, "second_sharpe": b},
-              "", "This is a stability check only and can never reach 'No issue detected': it cannot confirm out-of-sample validity.")
+              {"first_sharpe": a, "second_sharpe": b, "split_fraction": ss["fraction"], "splits_tested": len(rows), "splits_with_late_sharpe_not_positive": weak,
+               "change_point_after": cp["last_before"] if cp and cp.get("available") else None, "change_point_p_value": cp["p_value"] if cp and cp.get("available") else None},
+              "", "This is a stability check only and can never reach 'No issue detected': it cannot confirm out-of-sample validity. Only the chosen split sets the severity. Small samples and serial dependence weaken all of these comparisons.")
 
 
 def check_since_change(sc: dict[str, Any] | None) -> Finding:

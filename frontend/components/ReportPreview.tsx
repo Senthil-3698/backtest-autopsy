@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { AnalysisDetail, AuditResult } from "@/lib/api";
 import { WORKFLOW_LABEL, date, dateTime, int, num, pct } from "@/lib/format";
-import { splitMetrics, sortFindings, words } from "./audit/shared";
+import { EvidenceGate, splitMetrics, sortFindings, words } from "./audit/shared";
 import { Mark } from "./glyphs";
 import { OutcomeBadge, SeverityBadge } from "./ui";
 
@@ -33,9 +33,10 @@ export function ReportPreview({ a, r }: { a: AnalysisDetail; r: AuditResult }) {
   const q = r.data_quality;
   const ts = r.performance?.timeseries ?? {};
   const top = sortFindings(r.findings).filter((f) => ["critical", "high", "moderate"].includes(f.severity)).slice(0, 5);
+  const shaky = r.performance?.annualisation?.stable === false ? " (unstable)" : "";
   const { shown } = splitMetrics([
-    { label: "Total return", raw: ts.total_return, value: pct(ts.total_return) }, { label: "CAGR", raw: ts.cagr, value: pct(ts.cagr) }, { label: "Sharpe ratio", raw: ts.sharpe, value: num(ts.sharpe) },
-    { label: "Maximum drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown) }, { label: "With open trades (at least)", raw: r.risk?.open_loss?.drawdown_including_open, value: pct(r.risk?.open_loss?.drawdown_including_open) }, { label: "Closed trades", raw: r.performance?.trades?.n_trades, value: int(r.performance?.trades?.n_trades) },
+    { label: "Total return", raw: ts.total_return, value: pct(ts.total_return) }, { label: `CAGR${shaky}`, raw: ts.cagr, value: pct(ts.cagr) }, { label: `Sharpe ratio${shaky}`, raw: ts.sharpe, value: num(ts.sharpe) },
+    { label: r.risk?.open_loss ? "Realised drawdown (closed trades)" : "Maximum drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown) }, { label: "Drawdown with open trades (or worse)", raw: r.risk?.open_loss?.drawdown_including_open, value: pct(r.risk?.open_loss?.drawdown_including_open) }, { label: "Closed trades", raw: r.performance?.trades?.n_trades, value: int(r.performance?.trades?.n_trades) },
     { label: "Rank IC", raw: r.ml?.skill.rank_ic, value: num(r.ml?.skill.rank_ic, 3) }, { label: "p-value", raw: r.ml?.skill.p_value, value: num(r.ml?.skill.p_value, 3) },
   ]);
   return (
@@ -47,6 +48,7 @@ export function ReportPreview({ a, r }: { a: AnalysisDetail; r: AuditResult }) {
         <p className="mt-2">{WORKFLOW_LABEL[a.workflow] ?? a.workflow}, completed {dateTime(a.finished_at)}{r.meta.synthetic && <span className="mt-1 block font-medium text-moderate">Synthetic demonstration data, not real performance.</span>}</p>
       </header>
       <Section n={1} title="Executive summary">
+        <EvidenceGate r={r} />
         <div className="mb-3 flex flex-wrap items-center gap-3"><OutcomeBadge label={sc.outcome_label} large /><span>Score <span className="fig text-ink">{sc.composite ?? "—"}</span> of 100, coverage <span className="fig text-ink">{pct(sc.coverage, 0)}</span></span></div>
         <p className="text-ink">{sc.outcome_reason}</p>
         {sc.notice && <p className="mt-2 text-ink"><span className="font-medium text-moderate">Not checked. </span>{sc.notice}</p>}
@@ -55,7 +57,7 @@ export function ReportPreview({ a, r }: { a: AnalysisDetail; r: AuditResult }) {
       <Section n={3} title="Dataset information">
         <Rows items={[["File", r.meta.dataset_name ?? "—"], ["Rows received", int(q.rows_received)], ["Rows used", int(q.rows_usable)], ["Rows excluded", int(q.rows_excluded)], ["Data-quality score", num(q.score, 1)]]} />
       </Section>
-      {shown.length > 0 && <Section n={5} title={r.ml ? "Predictive skill" : "Performance verification"}><Rows items={shown.map((m) => [m.label, m.value])} /></Section>}
+      {shown.length > 0 && <Section n={5} title={r.ml ? "Predictive skill" : "Performance verification"}><Rows items={shown.map((m) => [m.label, m.value])} />{r.performance?.annualisation?.note && <p className="mt-2">{r.performance.annualisation.note}</p>}</Section>}
       {r.limitations.length > 0 && <Section n={13} title="Limitations and unverifiable claims"><ul className="list-disc space-y-1.5 pl-5">{r.limitations.map((l) => <li key={l}>{l}</li>)}</ul></Section>}
       <Section n={16} title="Reproducibility information">
         <Rows items={[["Engine version", r.meta.engine_version], ["Generated", date(r.meta.generated_at)], ["Verification level", words(r.meta.verification_level)], ["Random seed", String(r.meta.seed)], ["Dataset SHA-256", r.meta.dataset_fingerprint_sha256 ?? "—"], ["Configuration hash", r.meta.config_hash_sha256]]} />

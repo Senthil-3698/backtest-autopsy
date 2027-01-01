@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { AuditResult, TrialGridResult } from "@/lib/api";
 import { int, money, num, pct } from "@/lib/format";
-import { CostCurve, Heatmap, Histogram, SelectionScatter, WalkForwardChart } from "../charts";
+import { CostCurve, Heatmap, Histogram, SelectionScatter, SeriesChart, WalkForwardChart } from "../charts";
 import { BarRows, FoldTimeline, IntervalPlot, ProbabilityMeter } from "../plots";
 import { Card, KV, MetricBand, NotAssessed, Note, Segmented, Stat, Table } from "../ui";
 import { FindingLine, LabLayout, finite, findingFor, words, type R } from "./shared";
@@ -38,6 +38,11 @@ export function Robustness({ r, onOpen }: { r: R; onOpen: (id: string) => void }
   const ss = rb.split_sample as Obj | undefined;
   const sc = rb.since_change;
   const reg = rb.regimes;
+  const trl = ov?.min_track_record_context;
+  const cp = rb.change_point;
+  const rt = rb.rolling_trades;
+  const frac = finite(ss?.fraction) ?? 0.7;
+  const splits = (ss?.sensitivity as Record<string, number | string | boolean | null>[] | undefined) ?? [];
   const regimes = [...(reg?.volatility_regimes ?? []), ...(reg?.trend_regimes ?? [])];
   const isS = (pbo?.is_sharpe_of_selected as number[] | undefined) ?? [];
   const oosS = (pbo?.oos_sharpe_of_selected as number[] | undefined) ?? [];
@@ -96,7 +101,8 @@ export function Robustness({ r, onOpen }: { r: R; onOpen: (id: string) => void }
           {bs.available && finite(bs.lower) != null && finite(bs.upper) != null ? (
             <>
               <IntervalPlot label="95% interval" format={(v) => num(v)} outer={[bs.lower as number, bs.upper as number]} refs={[{ v: 0, label: "Zero skill" }]} marks={[{ v: (finite(bs.point) ?? finite(r.performance?.timeseries?.sharpe) ?? 0), label: "Measured Sharpe" }]} />
-              <div className="mt-4 border-t border-line pt-3"><KV cols={2} rows={[["Share of resamples with Sharpe ≤ 0", pct(bs.prob_below_zero, 1)], ["Mean block length", num(bs.mean_block_length, 1)], ["Min. track record (obs, 95%)", int(ov?.min_track_record_length)], ["Rolling windows with positive Sharpe", pct(rc.fraction_windows_positive_sharpe, 0)]]} /></div>
+              <div className="mt-4 border-t border-line pt-3"><KV cols={2} rows={[["Share of resamples with Sharpe ≤ 0", pct(bs.prob_below_zero, 1)], ["Mean block length", num(bs.mean_block_length, 1)], [`Min. track record (obs, 95%)${trl?.informative === false ? ", not informative" : trl?.informative ? ", conditional" : ""}`, int(ov?.min_track_record_length)], ["Rolling windows with positive Sharpe", pct(rc.fraction_windows_positive_sharpe, 0)]]} /></div>
+              {trl?.note && <div className="mt-3"><Note>Minimum track record: {trl.note}</Note></div>}
             </>
           ) : <NotAssessed reason={String(bs.reason ?? "The series is too short to resample.")} />}
           <FindingLine f={findingFor(r, "bootstrap_sharpe")} onOpen={onOpen} />
@@ -138,12 +144,30 @@ export function Robustness({ r, onOpen }: { r: R; onOpen: (id: string) => void }
           <FindingLine f={findingFor(r, "since_change")} onOpen={onOpen} />
         </Card>
 
+        {r.charts.rolling_expectancy && r.charts.rolling_expectancy.length > 1 && (
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Card><SeriesChart title="Rolling expectancy" data={r.charts.rolling_expectancy} ylabel="Net P&L per trade" caption={`Mean net P&L of the last ${int(rt?.window)} closed trades.`} /></Card>
+            {r.charts.rolling_profit_factor && r.charts.rolling_profit_factor.length > 1 && <Card><SeriesChart title="Rolling profit factor" data={r.charts.rolling_profit_factor} ylabel="Profit factor" zero={false} caption={`Gross profit over gross loss of the last ${int(rt?.window)} closed trades; 1 is break-even. Undefined without a losing trade.`} /></Card>}
+          </div>
+        )}
+
         <div className="grid items-start gap-5 lg:grid-cols-2">
           {ss && ss.available === true && (
             <Card title="Early vs late period">
-              <BarRows format={(v) => num(v)} rows={[{ label: "First 70%, Sharpe", value: finite((ss.first_period as Obj).sharpe) }, { label: "Last 30%, Sharpe", value: finite((ss.second_period as Obj).sharpe) }]} />
+              <BarRows format={(v) => num(v)} rows={[{ label: `First ${pct(frac, 0)}, Sharpe`, value: finite((ss.first_period as Obj).sharpe) }, { label: `Last ${pct(1 - frac, 0)}, Sharpe`, value: finite((ss.second_period as Obj).sharpe) }]} />
               <div className="mt-3"><KV cols={1} rows={[["Ratio, late over early", num(ss.sharpe_ratio_second_over_first)]]} /></div>
-              <div className="mt-3"><Note>{String(ss.note)}</Note></div>
+              {splits.length > 0 && (
+                <div className="mt-4"><Table label="Other split points" head={["Earlier part", "Split date", "Sharpe early", "Sharpe late"]} align={["l", "l", "r", "r"]}
+                  rows={splits.map((s) => [`${pct(s.fraction, 0)}${s.selected ? " (selected)" : ""}`, String(s.split_date), num(s.sharpe_early), num(s.sharpe_late)])} /></div>
+              )}
+              <div className="mt-3 space-y-2"><Note>{String(ss.note)}</Note>{splits.length > 0 && <Note>{String(ss.sensitivity_note)}</Note>}</div>
+            </Card>
+          )}
+          {(cp?.available || rt) && (
+            <Card title="When did the average result change?">
+              {cp?.available && <><KV cols={1} rows={[["Most likely change after", String(cp.last_before)], ["p-value (CUSUM)", (cp.p_value ?? 1) < 0.001 ? "< 0.001" : num(cp.p_value, 3)]]} /><div className="mt-3"><Note>{cp.note}</Note></div></>}
+              {rt?.available ? <div className="mt-4"><KV cols={1} rows={[[`Lowest ${int(rt.window)}-trade expectancy`, money(rt.expectancy_min)], ["Latest expectancy", money(rt.expectancy_last)], ["Windows with positive expectancy", pct(rt.share_positive_expectancy, 0)], ["Latest profit factor", num(rt.profit_factor_last)]]} /><div className="mt-3"><Note>{rt.note}</Note></div></div>
+                : rt ? <div className="mt-4"><NotAssessed title="Rolling trade results not calculated" reason={`${rt.reason}.`} /></div> : null}
             </Card>
           )}
           {rb.execution_delay && (
@@ -223,6 +247,7 @@ function CostSurvival({ r, onOpen }: { r: AuditResult; onOpen: (id: string) => v
           <div className="mt-4 space-y-1">
             {c.square_root_impact_bps_median != null && <Note>Indicative square-root market impact for these order sizes: median {num(c.square_root_impact_bps_median)} bps, 95th percentile {num(c.square_root_impact_bps_p95)} bps. {c.impact_note}</Note>}
             <Note>{c.assumption}</Note>
+            {r.performance?.annualisation?.stable === false && <Note>CAGR and Sharpe are unstable here. {r.performance.annualisation.note}</Note>}
           </div>
         </>
       ) : <NotAssessed title="Not performed" reason={c?.reason} />}

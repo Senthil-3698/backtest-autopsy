@@ -2,11 +2,11 @@
 
 import { TriangleAlert } from "lucide-react";
 import type { AuditResult } from "@/lib/api";
-import { SEVERITY_META, SEVERITY_ORDER, int, num, pct } from "@/lib/format";
+import { SEVERITY_META, SEVERITY_ORDER, int, money, num, pct } from "@/lib/format";
 import { PerformanceChart } from "../charts";
 import { ScoreRing } from "../motion";
 import { Card, MetricBand, Note, OutcomeBadge, Table } from "../ui";
-import { MissingMetrics, SeverityIcon, finite, isNeg, sortFindings, splitMetrics, words, type R } from "./shared";
+import { EvidenceGate, MissingMetrics, SeverityIcon, drawdownMetric, finite, isNeg, openDrawdownMetric, sortFindings, splitMetrics, words, type R } from "./shared";
 import { worstInflation } from "./SignalLab";
 
 const SEV_BAR: Record<string, string> = { critical: "bg-critical", high: "bg-high", moderate: "bg-moderate", low: "bg-low", none_detected: "bg-ok", unable_to_assess: "ba-hatch" };
@@ -19,8 +19,9 @@ export function Summary({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
     <div className="space-y-5">
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <Card title="Integrity assessment">
+          <EvidenceGate r={r} />
           <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-            <ScoreRing score={sc.composite} outcome={sc.outcome_label} size={116} stroke={8} />
+            <ScoreRing score={sc.composite} outcome={sc.outcome_label} size={sc.evidence?.headline ? 84 : 116} stroke={sc.evidence?.headline ? 5 : 8} muted={!!sc.evidence?.headline} />
             <div className="min-w-0 flex-1 basis-48">
               <OutcomeBadge label={sc.outcome_label} large />
               <p className="mt-3 text-[14px] leading-relaxed text-ink">{sc.outcome_reason}</p>
@@ -38,7 +39,7 @@ export function Summary({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
               ))}
             </ul>
           </div>
-          <p className="mt-5 border-t border-line pt-4 text-[12.5px] leading-relaxed text-muted">The composite score runs from 0 to 100 and is rounded to 5. Labels describe the quality of the supplied backtest evidence. They are not a forecast of future returns.</p>
+          <p className="mt-5 border-t border-line pt-4 text-[12.5px] leading-relaxed text-muted">{sc.evidence?.headline && "With insufficient evidence the score only summarises the checks that could run; it does not qualify the backtest. "}The composite score runs from 0 to 100 and is rounded to 5. Labels describe the quality of the supplied backtest evidence. They are not a forecast of future returns.</p>
         </Card>
         <Card title="Dimension scores" subtitle="Mean of assessed checks. Checks that could not run lower coverage, not the score.">
           <ul className="flex h-full flex-col justify-between">
@@ -89,16 +90,16 @@ export function Summary({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
 function LiveCheck({ r }: { r: R }) {
   const lc = r.live_check!;
   const f = r.findings.find((x) => x.check_id === "live_check");
-  const money = (v?: number) => (v == null ? "—" : v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const cash = (v?: number) => (v == null ? "—" : v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   return (
     <Card title="Live Check" subtitle={lc.available ? `Your account against the backtest, ${lc.from} to ${lc.to}` : "Your account against the backtest"}>
       {f && <p className="mb-4 flex items-start gap-2 text-[13.5px] leading-relaxed text-ink"><SeverityIcon s={f.severity} />{f.plain_english}</p>}
       {lc.available && lc.gap ? (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Table label="Profit gap" head={["Profit at your account's size", "Amount"]} align={["l", "r"]} rows={[
-            ["Backtest", money(lc.expected_net)], ["Trades you missed", money(lc.gap.missed_trades)], ["Trades the backtest did not make", money(lc.gap.extra_trades)],
-            ["Different prices", money(lc.gap.price_differences)], ["Different sizes", money(lc.gap.size_differences)], ["Different costs", money(lc.gap.cost_differences)],
-            ["Your account", money(lc.live_net)],
+            ["Backtest", cash(lc.expected_net)], ["Trades you missed", cash(lc.gap.missed_trades)], ["Trades the backtest did not make", cash(lc.gap.extra_trades)],
+            ["Different prices", cash(lc.gap.price_differences)], ["Different sizes", cash(lc.gap.size_differences)], ["Different costs", cash(lc.gap.cost_differences)],
+            ["Your account", cash(lc.live_net)],
           ]} />
           <Table label="Trade matching" head={["Trades", ""]} align={["l", "r"]} rows={[
             ["In the backtest", int(lc.backtest_trades)], ["Taken by your account", int(lc.matched)], ["Missed", int(lc.missed)], ["Not in the backtest", int(lc.extra)],
@@ -114,15 +115,18 @@ function LiveCheck({ r }: { r: R }) {
 export function Headline({ r, full = false }: { r: AuditResult; full?: boolean }) {
   const ts = r.performance?.timeseries ?? {};
   const tr = r.performance?.trades;
+  const ann = r.performance?.annualisation;
+  const shaky = ann != null && !ann.stable;
+  const annual = shaky ? "unstable" : full ? "annualised" : undefined;
   const { shown, missing } = splitMetrics([
-    { label: "Total return", raw: ts.total_return, value: pct(ts.total_return), tone: isNeg(ts.total_return) },
-    { label: "CAGR", raw: ts.cagr, value: pct(ts.cagr), tone: isNeg(ts.cagr) },
-    { label: "Volatility", raw: ts.annualized_volatility, value: pct(ts.annualized_volatility), hint: full ? "annualised" : undefined },
-    { label: "Sharpe", raw: ts.sharpe, value: num(ts.sharpe), hint: full ? "annualised" : undefined },
-    { label: "Sortino", raw: ts.sortino, value: num(ts.sortino) },
-    ...(full ? [{ label: "Calmar", raw: ts.calmar, value: num(ts.calmar) }] : []),
-    { label: "Max drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown), tone: "neg" as const, hint: r.risk?.open_loss ? "closed trades" : undefined },
-    ...(r.risk?.open_loss ? [{ label: "With open trades", raw: r.risk.open_loss.drawdown_including_open, value: pct(r.risk.open_loss.drawdown_including_open), tone: "neg" as const, hint: "drawdown, at least" }] : []),
+    { label: "Total return", raw: ts.total_return, value: pct(ts.total_return), tone: isNeg(ts.total_return), hint: tr?.net_profit != null ? `net P&L ${money(tr.net_profit)}` : undefined },
+    { label: "CAGR", raw: ts.cagr, value: pct(ts.cagr), tone: shaky ? "muted" as const : isNeg(ts.cagr), hint: annual },
+    { label: "Volatility", raw: ts.annualized_volatility, value: pct(ts.annualized_volatility), tone: shaky ? "muted" as const : undefined, hint: annual },
+    { label: "Sharpe", raw: ts.sharpe, value: num(ts.sharpe), tone: shaky ? "muted" as const : undefined, hint: annual },
+    { label: "Sortino", raw: ts.sortino, value: num(ts.sortino), tone: shaky ? "muted" as const : undefined, hint: shaky ? "unstable" : undefined },
+    ...(full ? [{ label: "Calmar", raw: ts.calmar, value: num(ts.calmar), tone: shaky ? "muted" as const : undefined, hint: shaky ? "unstable" : undefined }] : []),
+    drawdownMetric(r),
+    ...openDrawdownMetric(r),
     ...(full ? [{ label: "Profit factor", raw: tr?.profit_factor, value: num(tr?.profit_factor), hint: "closed trades" }, { label: "Win rate", raw: tr?.win_rate, value: pct(tr?.win_rate, 1), hint: "closed trades" }] : []),
     { label: "Trades", raw: tr?.n_trades, value: int(tr?.n_trades) },
   ]);
@@ -131,6 +135,7 @@ export function Headline({ r, full = false }: { r: AuditResult; full?: boolean }
       <h2 className="mb-2.5 text-[14px] font-semibold text-ink">Headline metrics (recalculated)</h2>
       <MetricBand items={shown} min={full ? 118 : 128} />
       <MissingMetrics names={missing} />
+      {ann?.note && <p role="note" className="mt-2 flex gap-2 text-[13px] leading-snug text-ink"><TriangleAlert className="mt-px size-4 shrink-0 text-moderate" strokeWidth={1.75} aria-hidden /><span>{ann.note}</span></p>}
       {r.performance?.basis && <div className="mt-2"><Note>{r.performance.basis}</Note></div>}
     </section>
   );

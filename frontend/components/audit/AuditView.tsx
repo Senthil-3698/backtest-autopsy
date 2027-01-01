@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { AuditResult } from "@/lib/api";
 import { LabGlyph, type LabId } from "../glyphs";
-import { SyntheticBanner } from "../ui";
+import { DeclaredSyntheticBanner, SyntheticBanner } from "../ui";
 import { Analytics } from "./Analytics";
 import { Bias } from "./Bias";
 import { DataTab } from "./DataTab";
@@ -49,7 +49,7 @@ export function AuditView({ r, tab: requested, onTab }: { r: AuditResult; tab: T
   };
   return (
     <div className="space-y-5">
-      {r.meta.synthetic && <SyntheticBanner />}
+      {r.meta.synthetic ? <SyntheticBanner /> : r.meta.config.declared_synthetic === true && <DeclaredSyntheticBanner />}
       <div className="scroll-x -mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Audit sections">
         {tabs.map((t, i) => {
           const on = tab === t.id;

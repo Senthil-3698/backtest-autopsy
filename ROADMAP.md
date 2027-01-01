@@ -45,4 +45,5 @@ _Last updated: 2026-12-21. A direction, not a promise. Items move only when impl
 
 ## Deferred ideas
 
+- **Equity or mark series beside a trade history** (independent evaluation, 2027-01-01): an optional file of time-stamped account equity would measure the drawdown with open trades directly instead of bounding it from fills.
 - **Open-loss depth from daily prices** (public comment, 2026-12-28): optional daily high/low file next to a trade history, to estimate the adverse move while positions stayed open with no fill. Value only full days strictly between fills, so the figure stays a lower bound; needs a price feed matching the broker. Check the feed first: every fill should fall inside that day's high-low, allowing for spread and the broker's day boundary; if not, report no depth. Deferred until more visitors upload their own files.

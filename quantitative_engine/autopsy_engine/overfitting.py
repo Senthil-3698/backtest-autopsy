@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from typing import Iterator
+from typing import Any, Iterator
 
 import numpy as np
 from scipy import stats
@@ -81,6 +81,21 @@ def min_track_record_length(returns: np.ndarray, sr_benchmark: float = 0.0, conf
     if var_term <= 0:
         return None
     return float(1.0 + var_term * (stats.norm.ppf(confidence) / (sr - sr_benchmark)) ** 2)
+
+
+MINTRL_INFORMATIVE_MULTIPLE = 10.0
+
+
+def min_track_record_context(min_trl: float | None, n_obs: int) -> dict[str, Any]:
+    """How to read a MinTRL. It assumes the observed Sharpe is the true one, so near a zero Sharpe it
+    explodes: a figure many times the record says "no measurable edge", not how long to wait."""
+    if min_trl is None:
+        return {"informative": None, "note": None}
+    if min_trl > MINTRL_INFORMATIVE_MULTIPLE * n_obs:
+        return {"informative": False, "note": (f"Conditional estimate, not practically informative: it is more than {MINTRL_INFORMATIVE_MULTIPLE:.0f} times the {n_obs:,} observations "
+                                               "available, because the measured Sharpe ratio is close to zero. Read it as no measurable edge, not as a waiting time.")}
+    return {"informative": True, "note": "Conditional estimate: it assumes the measured Sharpe ratio, skew and kurtosis are the true ones."}
+
 
 
 def _sharpe_cols(m: np.ndarray) -> np.ndarray:

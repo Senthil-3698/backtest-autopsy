@@ -26,7 +26,7 @@ const OUTCOME_TONE: Record<string, string> = {
   "Insufficient Evidence": "var(--na)",
 };
 
-export function ScoreRing({ score, outcome, size = 132, stroke = 9, label = "Composite score", compact = false }: { score: number | null; outcome?: string; size?: number; stroke?: number; label?: string; compact?: boolean }) {
+export function ScoreRing({ score, outcome, size = 132, stroke = 9, label = "Composite score", compact = false, muted = false }: { score: number | null; outcome?: string; size?: number; stroke?: number; label?: string; compact?: boolean; /** Evidence is insufficient: the number must not read as a grade. */ muted?: boolean }) {
   const reduced = useReducedMotion();
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -40,7 +40,7 @@ export function ScoreRing({ score, outcome, size = 132, stroke = 9, label = "Com
     const id = requestAnimationFrame(() => setK(score / 100));
     return () => cancelAnimationFrame(id);
   }, [score, reduced]);
-  const tone = score == null ? "var(--na)" : (outcome && OUTCOME_TONE[outcome]) || "var(--accent)";
+  const tone = score == null || muted ? "var(--na)" : (outcome && OUTCOME_TONE[outcome]) || "var(--accent)";
   return (
     <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }} role="img" aria-label={score == null ? `${label}: not available` : `${label}: ${score} out of 100`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden>
@@ -49,7 +49,7 @@ export function ScoreRing({ score, outcome, size = 132, stroke = 9, label = "Com
           strokeDasharray={c} strokeDashoffset={c * (1 - k)} style={{ transition: "stroke-dashoffset 1.1s cubic-bezier(0.2, 0.7, 0.2, 1)" }} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center" aria-hidden>
-        {score == null ? <span className="text-[22px] text-subtle">—</span> : <span className={`num font-semibold leading-none tracking-[-0.03em] text-ink ${compact ? "text-[20px]" : "text-[32px]"}`}>{Math.round(score)}</span>}
+        {score == null ? <span className="text-[22px] text-subtle">—</span> : <span className={`num font-semibold leading-none tracking-[-0.03em] ${muted ? "text-subtle" : "text-ink"} ${compact ? "text-[20px]" : "text-[32px]"}`}>{Math.round(score)}</span>}
         {!compact && <span className="mt-1 text-[11px] text-muted">of 100</span>}
       </div>
     </div>

@@ -1,10 +1,10 @@
 "use client";
 
-import { ChevronRight, PanelRightClose, PanelRightOpen, Scale } from "lucide-react";
+import { CircleAlert, ChevronRight, PanelRightClose, PanelRightOpen, Scale } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AuditResult, Finding, SeverityKey, ThresholdBasis } from "@/lib/api";
-import { BASIS_LABEL, SEVERITY_ORDER, WORKFLOW_LABEL, date } from "@/lib/format";
+import { BASIS_LABEL, SEVERITY_ORDER, WORKFLOW_LABEL, date, pct } from "@/lib/format";
 import { LAB_CHECKS } from "@/lib/investigate";
 import { LabGlyph, type LabId } from "../glyphs";
 import { ScoreRing } from "../motion";
@@ -34,6 +34,30 @@ export function splitMetrics(items: (Metric & { raw: unknown })[]) {
   };
 }
 
+/** Drawdown of closed trades and of trades still open are different measurements, so they are never named alike. */
+export const drawdownMetric = (r: R) => {
+  const v = r.performance?.timeseries.max_drawdown;
+  return { label: r.risk?.open_loss ? "Realised drawdown" : "Max drawdown", raw: v, value: pct(v), tone: "neg" as const, hint: r.risk?.open_loss ? "closed trades only" : undefined };
+};
+export const openDrawdownMetric = (r: R): (Metric & { raw: unknown })[] => {
+  const ol = r.risk?.open_loss;
+  if (!ol) return [];
+  return [{ label: "Drawdown with open trades", raw: ol.drawdown_including_open, value: pct(ol.drawdown_including_open), tone: "neg", hint: `or worse: ${ol.observed_by?.label || "lower-bound estimate"}` }];
+};
+
+/** Stated before the score when the evidence cannot support a conclusion, whatever the checks that ran said. */
+export function EvidenceGate({ r, compact = false }: { r: R; compact?: boolean }) {
+  const ev = r.scores.evidence;
+  if (!ev?.headline) return null;
+  if (compact) return <p className="px-4 py-3 text-[12.5px] leading-snug text-ink"><span className="font-semibold text-critical">{ev.headline}. </span>{ev.reasons.join(" ")}</p>;
+  return (
+    <div role="note" className="mb-5 rounded-md border border-critical/50 bg-critical/10 px-4 py-3.5">
+      <p className="flex items-start gap-2 text-[16px] font-semibold leading-snug text-ink"><CircleAlert className="mt-0.5 size-4.5 shrink-0 text-critical" strokeWidth={2} aria-hidden />{ev.headline}</p>
+      <ul className="mt-2 space-y-1 text-[13px] leading-snug text-ink">{ev.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+    </div>
+  );
+}
+
 export function MissingMetrics({ names, why }: { names: string[]; why?: string }) {
   if (!names.length) return null;
   return <p className="mt-2 text-[12.5px] text-muted">Not calculable from this dataset: {names.join(", ")}.{why ? ` ${why}` : ""}</p>;
@@ -44,7 +68,7 @@ export function FindingLine({ f, onOpen }: { f?: Finding; onOpen: (id: string) =
   if (!f) return null;
   return (
     <button type="button" onClick={() => onOpen(f.check_id)} className="group mt-5 flex w-full flex-col gap-2 rounded-md border border-line bg-bg2 px-3.5 py-3 text-left transition-colors hover:border-line-strong sm:flex-row sm:items-start sm:gap-4">
-      <SeverityBadge s={f.severity} />
+      <SeverityBadge s={f.severity} scope={f.scope} />
       <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-muted"><span className="font-medium text-ink">{f.title}.</span> {f.plain_english}</span>
       <span className="inline-flex shrink-0 items-center gap-0.5 text-[12.5px] text-muted group-hover:text-ink">Evidence<ChevronRight className="size-3.5" strokeWidth={1.75} aria-hidden /></span>
     </button>
@@ -138,9 +162,10 @@ function ContextRail({ id, r, onOpen }: { id: LabId; r: R; onOpen: (id: string) 
   return (
     <aside aria-label="Audit context" className="mt-5 divide-y divide-line rounded-[var(--radius-card)] border border-line bg-panel xl:sticky xl:top-[4.5rem] xl:mt-0 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
       <div className="flex items-center gap-4 p-4">
-        <ScoreRing score={r.scores.composite} outcome={r.scores.outcome_label} size={68} stroke={5} compact />
+        <ScoreRing score={r.scores.composite} outcome={r.scores.outcome_label} size={68} stroke={5} compact muted={!!r.scores.evidence?.headline} />
         <div className="min-w-0"><OutcomeBadge label={r.scores.outcome_label} /><p className="mt-1.5 text-[12px] leading-snug text-muted">Verdict of the whole audit, <span className="num">{Math.round(r.scores.coverage * 100)}%</span> coverage</p></div>
       </div>
+      <EvidenceGate r={r} compact />
       {r.scores.notice && <p className="px-4 py-3 text-[12.5px] leading-snug text-ink"><span className="font-medium text-moderate">Not checked. </span>{r.scores.notice}</p>}
       {fs.length > 0 && (
         <div className="p-2">

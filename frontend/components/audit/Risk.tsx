@@ -5,7 +5,7 @@ import { CostCurve, DrawdownChart, Histogram, SeriesChart } from "../charts";
 import { BarRows, IntervalPlot, type BarRow } from "../plots";
 import { Card, KV, MetricBand, NotAssessed, Note } from "../ui";
 import { DelistingStressBlock } from "./portfolio";
-import { FindingLine, LabLayout, MissingMetrics, finite, findingFor, splitMetrics, type R } from "./shared";
+import { FindingLine, LabLayout, MissingMetrics, drawdownMetric, finite, findingFor, openDrawdownMetric, splitMetrics, type R } from "./shared";
 
 export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
   const t = r.risk?.tails ?? {};
@@ -18,10 +18,10 @@ export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
   const level = finite(t.level) ?? 0.95;
   const lv = pct(level, level * 100 % 1 ? 1 : 0);
   const { shown, missing } = splitMetrics([
-    { label: `VaR ${lv}`, raw: t.historical_var, value: pct(t.historical_var), hint: "historical, one period" },
-    { label: `Expected shortfall ${lv}`, raw: t.historical_es, value: pct(t.historical_es), hint: "mean loss beyond VaR" },
-    { label: "Max drawdown", raw: ts.max_drawdown, value: pct(ts.max_drawdown), tone: "neg" as const },
-    ...(r.risk?.open_loss ? [{ label: "With open trades", raw: r.risk.open_loss.drawdown_including_open, value: pct(r.risk.open_loss.drawdown_including_open), tone: "neg" as const, hint: "drawdown, at least" }] : []),
+    { label: `VaR ${lv}`, raw: t.historical_var, value: pct(t.historical_var), hint: "loss size, one period" },
+    { label: `Expected shortfall ${lv}`, raw: t.historical_es, value: pct(t.historical_es), hint: "loss size, mean beyond VaR" },
+    drawdownMetric(r),
+    ...openDrawdownMetric(r),
     { label: "Longest drawdown", raw: ts.max_drawdown_duration_periods, value: int(ts.max_drawdown_duration_periods), hint: "periods below a previous peak" },
     { label: "Worst period", raw: ts.worst_period, value: pct(ts.worst_period), tone: "neg" as const },
     { label: "Beta", raw: bm?.beta, value: num(bm?.beta), hint: "to the benchmark" },
@@ -37,12 +37,13 @@ export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
     { label: "Historical VaR 99%", value: finite(t.historical_var_99), color: VAR },
     { label: "Historical ES 99%", value: finite(t.historical_es_99), color: ES },
   ];
+  const removed = tc && finite(tc.top5pct_trades_count) != null ? `${int(tc.top5pct_trades_count)} of ${int(tc.n_trades)} removed (${pct((tc.top5pct_trades_count as number) / (tc.n_trades as number), 1)})` : undefined;
   const ds = r.portfolio?.delisting_stress ?? r.ranking?.delisting_stress;
   const bySymbol = Object.entries((tc?.pnl_by_symbol as Record<string, number>) ?? {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   return (
     <LabLayout id="risk" r={r} onOpen={onOpen}>
       <div className="space-y-5">
-        <div><MetricBand items={shown} min={140} /><MissingMetrics names={missing} /></div>
+        <div><MetricBand items={shown} min={140} /><MissingMetrics names={missing} /><div className="mt-2"><Note>VaR and expected shortfall are loss sizes, so a positive figure is a loss. Drawdowns are changes from a running peak, so they are zero or negative.</Note></div></div>
 
         <div className="grid gap-5 2xl:grid-cols-2">
           {r.charts.return_histogram && (
@@ -63,7 +64,7 @@ export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
 
         <Card>
           {r.charts.drawdown && <DrawdownChart data={r.charts.drawdown} deepest={finite(ts.max_drawdown)} />}
-          <div className="mt-4"><KV cols={2} rows={[["Max drawdown", pct(ts.max_drawdown)], ["Average drawdown", pct(ts.average_drawdown)], ["Drawdown episodes", int(ts.drawdown_episodes)],
+          <div className="mt-4"><KV cols={2} rows={[[drawdownMetric(r).label, pct(ts.max_drawdown)], ["Average drawdown", pct(ts.average_drawdown)], ["Drawdown episodes", int(ts.drawdown_episodes)],
             ["Longest drawdown (periods)", int(ts.max_drawdown_duration_periods)], ["Recovery of deepest (periods)", ts.max_drawdown_recovery_periods == null ? "not recovered" : int(ts.max_drawdown_recovery_periods)], ["In drawdown at the end", ts.currently_in_drawdown == null ? "—" : ts.currently_in_drawdown ? "yes" : "no"]]} /></div>
           <FindingLine f={findingFor(r, "drawdown")} onOpen={onOpen} />
           <FindingLine f={findingFor(r, "open_loss")} onOpen={onOpen} />
@@ -80,7 +81,7 @@ export function Risk({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
             {tc && finite(tc.net_without_top5pct_trades) != null ? (
               <div>
                 <h3 className="mb-1 text-[13px] font-medium text-ink">Net P&amp;L of closed trades</h3>
-                <BarRows format={money} rows={[{ label: "All trades", value: (tc.net_without_top5pct_trades as number) + (finite(tc.top5pct_trades_pnl) ?? 0), color: "var(--chart-1)", strong: true }, { label: "Without the best 5% of trades", value: finite(tc.net_without_top5pct_trades) }]} />
+                <BarRows format={money} rows={[{ label: "All trades", value: (tc.net_without_top5pct_trades as number) + (finite(tc.top5pct_trades_pnl) ?? 0), color: "var(--chart-1)", strong: true }, { label: "Without the best 5% of trades", value: finite(tc.net_without_top5pct_trades), note: removed }]} />
                 {bySymbol.length > 1 && <div className="mt-4"><h3 className="mb-1 text-[13px] font-medium text-ink">Contribution by symbol</h3><BarRows format={money} rows={bySymbol.slice(0, 8).map(([k, v]) => ({ label: k, value: v }))} />{bySymbol.length > 8 && <Note>Largest 8 of {bySymbol.length} symbols by absolute P&L.</Note>}</div>}
               </div>
             ) : <NotAssessed reason="Trade concentration needs closed trades, which this workflow does not have." />}

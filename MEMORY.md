@@ -1,6 +1,6 @@
 # MEMORY.md — Backtest Autopsy Project Memory
 
-_Last updated: 2026-12-21_
+_Last updated: 2027-01-01_
 
 This file carries durable context between work sessions. Keep entries short and dated.
 Detailed status lives in `DEVELOPMENT_STATUS.md`; the plan lives in `ROADMAP.md`.
@@ -111,6 +111,9 @@ Donchian breakout, momentum, mean reversion. Pluggable strategy interface.
 | 2026-12-28 | Live Check is an optional second file on a trade audit; its finding appears only when a file is given | It judges the account against the backtest, not the backtest itself, so its absence must not lower every report's coverage |
 | 2026-12-28 | Report feedback is stored unlinked from the visitor and audit | Traders are wary of being identified with a strategy; the cost is that it cannot be deleted on request, which the form states before sending |
 | 2027-01-01 | Unchecked open losses add a notice and block "Strong Evidence" but do not cap the score (owner's choice on a reader's suggestion to cap) | Missing evidence is not evidence of a fault; the label and notice stop false comfort without penalising a clean strategy for data the file lacks |
+| 2027-01-01 | Evidence sufficiency is a separate statement; fewer than 30 observations also caps the score at 50, low coverage does not | A list or comparison shows only the number, so a statement alone would leave 85/100 standing on five trades. Coverage stays out of the score, as decided for unchecked open losses |
+| 2027-01-01 | Unstable annualised figures are marked, not hidden | They are needed to check claimed metrics, and hiding them would look like a failure to compute. One-year rule from the GIPS handbook; counts are judgement |
+| 2027-01-01 | Change point, other splits and rolling trade figures are shown but not graded | They overlap and search the whole history, so grading them would multiply false alarms |
 
 ## 4. Current state
 

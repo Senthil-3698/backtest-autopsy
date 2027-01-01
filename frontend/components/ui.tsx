@@ -86,13 +86,13 @@ export function KV({ rows, cols = 2 }: { rows: [string, ReactNode][]; cols?: 1 |
 
 /* ------------------------------------------------------------------ badges */
 
-export function SeverityBadge({ s, short = true }: { s: SeverityKey; short?: boolean }) {
+export function SeverityBadge({ s, short = true, scope }: { s: SeverityKey; short?: boolean; scope?: string }) {
   const m = SEVERITY_META[s];
   const Icon = SEVERITY_ICON[s];
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-1 text-[12px] font-medium leading-none ${m.cls}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded px-2 py-1 text-[12px] font-medium ${scope && s === "none_detected" ? "leading-snug" : "whitespace-nowrap leading-none"} ${m.cls}`}>
       <Icon className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
-      {short ? m.short : m.label}
+      {scope && s === "none_detected" ? `${m.short} ${scope}` : short ? m.short : m.label}
     </span>
   );
 }
@@ -237,6 +237,11 @@ export function NotAssessed({ reason, title = "Not assessed" }: { reason?: React
       <p className="text-[13px] leading-relaxed text-muted"><span className="font-medium text-ink">{title}.</span> {reason}</p>
     </div>
   );
+}
+
+/** The visitor's own statement about an upload; the audit cannot verify it. */
+export function DeclaredSyntheticBanner() {
+  return <Callout icon={FlaskConical} tone="demo" title="Declared synthetic.">You stated that this data is invented. It is not real market data or real investment performance.</Callout>;
 }
 
 export function SyntheticBanner() {

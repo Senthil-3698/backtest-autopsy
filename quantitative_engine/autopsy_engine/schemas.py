@@ -76,6 +76,14 @@ class Finding(BaseModel):
     evidence: dict[str, Any] = Field(default_factory=dict)
     significance: str = ""
     limitations: str = ""
+    # Narrows "No issue detected" when the check saw only part of what it asks about; shown with the label.
+    scope: str = ""
+
+    @property
+    def label(self) -> str:
+        if self.scope and self.severity == Severity.NONE_DETECTED:
+            return f"No issue detected {self.scope}"
+        return self.severity.label
 
     @field_validator("evidence")
     @classmethod
@@ -165,6 +173,8 @@ class AnalysisConfig(BaseModel):
     prices_adjusted: bool | None = None
     claimed: ClaimedMetrics = Field(default_factory=ClaimedMetrics)
     strategy: StrategyConfig | None = None
+    split_fraction: float = Field(0.7, ge=0.5, le=0.9, description="Share of history in the earlier part of the early/late stability check")
+    declared_synthetic: bool | None = Field(None, description="User's own statement that the uploaded data are synthetic (true) or not (false); shown in the report, never verified")
     walk_forward_folds: int = Field(5, ge=2, le=20)
     label_horizon: int = Field(1, ge=1, le=2520, description="ML signals: rows each label spans when no label-end column is mapped")
     cv_folds: int = Field(5, ge=3, le=20, description="ML signals: folds for the cross-validation leakage probe")

@@ -87,6 +87,8 @@ union of holding intervals / total span (`exposure_fraction`).
   mean Sharpe of adjacent grid points / chosen Sharpe (`parameter_stability`). Uploaded grids
   with `name=value` variant names reuse it (`trials.grid_parameter_analysis`); heatmap cells are
   medians over parameters beyond the first two (`heatmap_cells`).
+- **Change point**: $\max_k |S_k| / (\hat\omega\sqrt n)$, Bartlett long-run variance, Kolmogorov p-value (`change_point`).
+- **Rolling trades**: mean net P&L and profit factor over the last 30 closed trades (`rolling_trades`).
 - **Regimes**: volatility terciles of the lagged 63-bar rolling volatility, and trend vs
   non-trend from the lagged 200-bar SMA (`regime_table`).
 

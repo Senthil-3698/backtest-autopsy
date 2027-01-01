@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from autopsy_engine.metrics import timeseries as ts
 
@@ -192,21 +193,80 @@ def subperiod_table(returns: pd.Series, periods_per_year: float, risk_free_rate:
     return rows
 
 
+SPLIT_SENSITIVITY = (0.5, 0.6, 0.7, 0.8)
+
+
 def split_sample(returns: pd.Series, periods_per_year: float, risk_free_rate: float = 0.0, is_fraction: float = 0.7) -> dict[str, object]:
     n = len(returns)
     if n < 60:
         return {"available": False, "reason": "fewer than 60 observations"}
-    cut = int(n * is_fraction)
-    a, b = returns.iloc[:cut].to_numpy(), returns.iloc[cut:].to_numpy()
+
+    def halves(fraction: float) -> tuple[int, np.ndarray, np.ndarray]:
+        cut = int(n * fraction + 1e-9)
+        return cut, returns.iloc[:cut].to_numpy(), returns.iloc[cut:].to_numpy()
+
+    cut, a, b = halves(is_fraction)
     sa = ts.sharpe_ratio(a, periods_per_year, risk_free_rate)
     sb = ts.sharpe_ratio(b, periods_per_year, risk_free_rate)
+    rows = []
+    for fraction in sorted({*SPLIT_SENSITIVITY, round(is_fraction, 4)}):
+        c, x, y = halves(fraction)
+        rows.append({"fraction": fraction, "split_date": str(returns.index[c].date()), "observations_early": int(x.size), "observations_late": int(y.size),
+                     "sharpe_early": ts.sharpe_ratio(x, periods_per_year, risk_free_rate), "sharpe_late": ts.sharpe_ratio(y, periods_per_year, risk_free_rate),
+                     "selected": fraction == round(is_fraction, 4)})
     return {
         "available": True,
+        "fraction": is_fraction,
         "note": "Chronological split of a single series. This is a stability check, not a true out-of-sample test unless the strategy was frozen before the later period.",
         "first_period": {"start": str(returns.index[0].date()), "end": str(returns.index[cut - 1].date()), "sharpe": sa, "total_return": ts.total_return(a), "max_drawdown": ts.max_drawdown(a)},
         "second_period": {"start": str(returns.index[cut].date()), "end": str(returns.index[-1].date()), "sharpe": sb, "total_return": ts.total_return(b), "max_drawdown": ts.max_drawdown(b)},
         "sharpe_ratio_second_over_first": (sb / sa) if sa and sb is not None and sa > 0 else None,
+        "sensitivity": rows,
+        "sensitivity_note": "The same history cut at other points. Only the selected split sets the severity; the splits overlap, so they are not independent confirmations.",
     }
+
+
+def change_point(values: pd.Series) -> dict[str, Any]:
+    """One-break test on the mean of an ordered series (OLS-based CUSUM).
+
+    Statistic: max_k |S_k| / (omega * sqrt(n)), S_k the cumulative sum of deviations from the mean and
+    omega^2 the Bartlett long-run variance with lag floor(4 (n/100)^(2/9)), which allows for short-range
+    serial dependence. Its limit is the supremum of a Brownian bridge (Kolmogorov distribution).
+    """
+    x = values.to_numpy(dtype=float)
+    n = x.size
+    if n < 60:
+        return {"available": False, "reason": "fewer than 60 observations"}
+    e = x - x.mean()
+    lag = int(4 * (n / 100) ** (2 / 9))
+    lrv = float(e @ e) / n + 2 * sum((1 - k / (lag + 1)) * float(e[k:] @ e[:-k]) / n for k in range(1, lag + 1))
+    if float(np.std(x)) <= 1e-15 or lrv <= 0:
+        return {"available": False, "reason": "the series does not vary enough to test"}
+    path = np.abs(np.cumsum(e))[:-1]
+    k = int(path.argmax())
+    stat = float(path[k] / math.sqrt(lrv * n))
+    return {"available": True, "observations": n, "lag": lag, "statistic": stat, "p_value": float(stats.kstwobign.sf(stat)),
+            "last_before": str(pd.Timestamp(values.index[k]).date()), "mean_before": float(x[: k + 1].mean()), "mean_after": float(x[k + 1:].mean()),
+            "note": "Finds the single most likely date at which the average changed. Strong serial dependence, several breaks or changing volatility make the p-value unreliable. It looks at the whole history, so it is not an out-of-sample test."}
+
+
+def rolling_trades(trades: pd.DataFrame, window: int = 30) -> dict[str, Any]:
+    """Expectancy and profit factor over a moving window of closed trades, in exit order."""
+    n = len(trades)
+    if n < 2 * window:
+        return {"available": False, "reason": f"fewer than {2 * window} closed trades (two full windows of {window})"}
+    pnl = pd.Series(trades["net_pnl"].to_numpy(dtype=float), index=pd.DatetimeIndex(trades["exit_time"])).sort_index(kind="stable")
+    mean = pnl.rolling(window).mean().iloc[window - 1:]
+    gain = pnl.clip(lower=0).rolling(window).sum().iloc[window - 1:]
+    loss = (-pnl.clip(upper=0)).rolling(window).sum().iloc[window - 1:]
+    losers = (pnl < 0).rolling(window).sum().iloc[window - 1:]
+    pf = (gain / loss.where(losers > 0.5)).dropna()  # undefined where a window has no losing trade
+    return {"available": True, "window": window, "n_windows": int(mean.size), "share_positive_expectancy": float((mean > 0).mean()),
+            "expectancy_min": float(mean.min()), "expectancy_max": float(mean.max()), "expectancy_last": float(mean.iloc[-1]),
+            "profit_factor_min": float(pf.min()) if pf.size else None, "profit_factor_max": float(pf.max()) if pf.size else None,
+            "profit_factor_last": float(pf.iloc[-1]) if pf.size and pf.index[-1] == mean.index[-1] else None,
+            "windows_without_losses": int(mean.size - pf.size), "expectancy": mean, "profit_factor": pf,
+            "note": f"Neighbouring windows share {window - 1} of their {window} trades, so consecutive points are not independent."}
 
 
 def regime_table(returns: pd.Series, market_close: pd.Series | None, market_returns: pd.Series | None, periods_per_year: float, window: int = 63) -> dict[str, object]:
