@@ -113,6 +113,7 @@ export const DOCS: DocGroup[] = [
           <ol className="max-w-[72ch] divide-y divide-line border-y border-line text-[14.5px] text-muted">
             {([["Any critical finding", "High Integrity Concerns"], ["Two or more high findings", "High Integrity Concerns"], ["Coverage below 50%", "Insufficient Evidence"], ["Composite of 80 or more, no high findings and a passed out-of-sample test", "Strong Evidence"], ["Composite of 65 or more", "Conditional Evidence"], ["Otherwise", "Weak Evidence"]] as const).map(([rule, label], i) => <li key={rule} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5"><span className="fig w-4 text-subtle">{i + 1}</span><span className="min-w-0 flex-1 basis-48">{rule}</span><OutcomeBadge label={label} /></li>)}
           </ol>
+          <P>The composite is capped at 50 or 30 when a hidden-risk check is high or critical, and at 50 when there are fewer than 30 return observations. Separately from the score, a report says “Insufficient evidence to qualify this backtest” when there are fewer than 30 return observations or coverage is below 50%. Annualised figures are marked unstable when the record is shorter than a year, has fewer than 30 return observations or, for trade histories, fewer than 30 closed trades.</P>
           <P>Labels describe the quality of the supplied evidence. They are not a probability of future profit.</P>
         </>
       ) },

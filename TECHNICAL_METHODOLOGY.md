@@ -169,7 +169,7 @@ Tolerances for claimed-metric checks are absolute + relative per metric (`_TOL` 
 
 Points: Critical 0, High 25, Moderate 55, Low 80, No issue detected 100. "Unable to assess" earns
 no points and lowers coverage. Dimension score = mean points of assessed checks (rounded to 5);
-composite = coverage-weighted mean of dimension scores (rounded to 5), then capped at 50 when a hidden-risk check (§18) is High and at 30 when one is Critical (judgement). Outcome rules, in order:
+composite = coverage-weighted mean of dimension scores (rounded to 5), then capped at 50 when a hidden-risk check (§18) is High and at 30 when one is Critical, and at 50 when the sample-size check is Critical (judgement; the lowest cap applies). Outcome rules, in order:
 
 1. any Critical finding → High Integrity Concerns
 2. two or more High findings → High Integrity Concerns
@@ -186,6 +186,44 @@ price bars, ML signals) are not affected.
 The thresholds are judgement calls, documented so they can be challenged. They were first calibrated
 on the synthetic samples (nine as of engine 0.9, whose expected labels are fixed in tests); since
 calibration 1.4, 20 of the 41 cite published evidence (§16).
+
+### 10.4 What the evidence can support (engine 0.16.0, calibration 1.6)
+
+- **Evidence sufficiency** is stated apart from the score and the label. A report says "Insufficient
+  evidence to qualify this backtest" when the sample-size check is Critical (fewer than 30 return
+  observations) or coverage is below 50%. The statement comes before the score on screen and in the PDF.
+  Only the sample-size case caps the score (at 50); low coverage never does, because missing evidence
+  is not evidence of a fault.
+- **Annualised figures** (CAGR, volatility, Sharpe, Sortino, Calmar) are marked unstable, and still shown,
+  when the record is shorter than one year, has fewer than 30 return observations or, for trade
+  histories, fewer than 30 closed trades. The one-year rule follows the GIPS Standards Handbook for
+  Firms (discussion of provision 1.A.3: "Returns for periods of less than one year must not be
+  annualized"); the two counts are judgement.
+- **Scope of a clean open-loss result.** When the check saw only fill moments, or only some trades'
+  worst points, the label names that scope, for example "No issue detected at observed fills only".
+  The severity, and so the score, is unchanged.
+- **Minimum track record length** assumes the measured Sharpe, skew and kurtosis are the true ones.
+  Above 10 times the record (judgement) it is marked not informative: near a zero Sharpe the formula
+  diverges, which means no measurable edge, not a waiting time.
+- **Best 5% of trades** removes ceil(0.05 n) trades, so at least one. The report gives the count and
+  the share removed, and says the test is coarse when that share is above 10%.
+- **Signs.** VaR and ES are loss sizes (positive = loss). Drawdowns are changes from a running peak
+  (zero or negative). Non-zero percentages that would print as zero keep two significant digits.
+- **Synthetic data.** "Built-in synthetic sample" is set by the server for the site's own samples.
+  `declared_synthetic` is the user's statement about an upload; it is printed and never verified.
+
+### 10.5 Stability over time
+
+- **Split point.** `split_fraction` (0.5 to 0.9, default 0.7) sets the early/late split that is graded.
+  The Sharpe ratios for splits at 50, 60, 70 and 80% are shown beside it and do not change the severity.
+- **Change point** (`robustness.change_point`, at least 60 observations): OLS-based CUSUM on the mean,
+  `max_k |S_k| / (omega sqrt(n))`, with `omega^2` the Bartlett long-run variance at lag
+  `floor(4 (n/100)^(2/9))` and the p-value from the Kolmogorov distribution. Toy check: thirty +1 then
+  thirty -1 gives omega^2 = 3.75, statistic 2, p = 0.00067. Descriptive; not graded.
+- **Rolling trades** (`robustness.rolling_trades`, at least 60 closed trades): mean net P&L and profit
+  factor over the last 30 closed trades. Profit factor is undefined in a window without a loss. Not graded.
+
+None of these is an out-of-sample test: they all look at the whole history.
 
 ## 11. Uploaded variant grids (trade and return audits)
 
@@ -582,6 +620,10 @@ several instruments without a symbol column). Commission and financing on open p
 `(balance at entry - adverse excursion) / peak closed balance - 1`. Overlapping trades are not summed,
 because their worst points need not coincide.
 
+**Denominators.** Both drawdowns are measured from the running peak of their own equity line. The worst
+open loss is a share of the closed-trade balance at that moment, and a single trade's worst point a share
+of the balance when it was opened.
+
 **Platform figure.** The MetaTrader 5 HTML report's "Equity Drawdown" is shown as the platform states it
 (not verified). When the report states its starting deposit, open-loss percentages use that deposit.
 
@@ -593,8 +635,10 @@ symbol and direction were open and the new entry price was worse than their size
 (partial closes of one entry count as one position).
 
 **Loss sizing.** For each new position take the latest closed result of its symbol. Sizes are divided by
-the symbol's median size after a win; the check reports the median and maximum after a loss.
-It needs at least 5 entries after losses and 5 after wins.
+the symbol's median size after a win; the check reports the median and maximum after a loss, both over
+that one denominator. The largest single step is reported separately and divides each size by the
+losing position just before it. The check needs at least 5 entries after losses and 5 after wins (only
+the former when every position has the same size); otherwise it is "Unable to assess".
 
 A High result on any of the three caps the composite score at 50, a Critical one at 30 (§ scoring).
 For trade audits, a MetaTrader 5 report's starting deposit is used as the starting capital when the

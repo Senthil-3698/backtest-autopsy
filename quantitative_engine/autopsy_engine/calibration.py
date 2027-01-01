@@ -26,7 +26,7 @@ from scipy import stats
 
 from autopsy_engine.schemas import Severity
 
-CALIBRATION_VERSION = "1.5"
+CALIBRATION_VERSION = "1.6"
 
 Basis = Literal["published", "informed", "judgement"]
 
@@ -177,7 +177,7 @@ THRESHOLDS: dict[str, ThresholdBasis] = {t.check_id: t for t in (
                    (), "Losses that a closed-trade list hides are graded on how much they change the picture; the cut-offs are judgement, checked on simulated averaging strategies."),
     ThresholdBasis("averaging_down", "Positions added while the open ones were losing. Critical if at least 5 and 10% of positions, with added sizes at least 1.2 times the first; High if at least 5 and 10%; Moderate if at least 2 and 5%; Low if any.", _J,
                    (), "Occasional scaling in is ordinary practice; repeated adding to losers concentrates risk in the one move that does not come back. The counts are judgement."),
-    ThresholdBasis("loss_sizing", "Size of new positions after a loss compared with after a win. Critical if the typical size is at least 1.5 times as large and has reached 4 times; High if 1.5 times; Moderate if 1.25 times. Needs 5 entries after losses and 5 after wins.", _J,
+    ThresholdBasis("loss_sizing", "Size of new positions after a loss compared with after a win. Critical if the typical size is at least 1.5 times as large and has reached 4 times; High if 1.5 times; Moderate if 1.25 times. Needs 5 entries after losses and 5 after wins (when every size is the same, 5 after losses).", _J,
                    (), "Raising size to win back losses (martingale) can lose the whole account in one losing run. The ratios are judgement."),
     ThresholdBasis("since_change", "Sharpe after the date the strategy was last changed against Sharpe up to it. High if a positive Sharpe became zero or negative and the drop passes a one-sided 5% test (z of 1.645 or more); Moderate if it became zero or negative without passing, or fell by more than half; Low if it fell by more than a quarter. Needs 20 return periods, and 30 trades for trade files, on each side.", _J,
                    (), "Weaker results after publication or freezing are widely reported; the cut-offs used here are judgement."),

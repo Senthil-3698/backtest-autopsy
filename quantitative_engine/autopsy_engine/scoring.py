@@ -8,7 +8,13 @@ Dimension coverage = assessed checks / all checks in that dimension.
 Composite = coverage-weighted mean of dimension scores, rounded to the nearest 5.
 It is then capped at 50 when a check for hidden risk (losses in open trades, adding to losers,
 raising size after losses) is High, and at 30 when one is Critical: passing checks on a record that
-understates its own risk must not average that away. The caps are judgement.
+understates its own risk must not average that away. It is also capped at 50 when the sample-size
+check is Critical (fewer than 30 return observations): passing checks on a handful of observations
+say little. The caps are judgement.
+
+Evidence sufficiency is stated separately from the score and the label. It is "insufficient" when the
+sample-size check is Critical or coverage is below 50%; the report then puts that statement before the
+score. Low coverage alone never changes the score.
 
 When the open-loss check is "Unable to assess" (the file gives nothing to measure losses on open trades),
 the report carries a notice beside the score and rule 4 cannot apply. The score itself is unchanged,
@@ -37,12 +43,27 @@ POINTS = {Severity.CRITICAL: 0, Severity.HIGH: 25, Severity.MODERATE: 55, Severi
 OOS_CHECKS = {"walk_forward", "pbo", "ml_oos_decay"}
 HIDDEN_RISK_CHECKS = {"open_loss", "averaging_down", "loss_sizing"}
 HIDDEN_RISK_CAPS = {Severity.CRITICAL: 30, Severity.HIGH: 50}
+SMALL_SAMPLE_CAP = 50
+MIN_COVERAGE = 0.5
 OPEN_LOSS_NOTICE = ("Losses on open trades were not checked: this file does not show how far trades went against you "
                     "before they closed. The score does not cover that risk.")
 
 
 def _r5(x: float) -> int:
     return int(5 * round(x / 5))
+
+
+def evidence_status(findings: list[Finding], coverage: float) -> dict[str, Any]:
+    """Whether the supplied evidence can support any conclusion, apart from how the checks came out."""
+    reasons: list[str] = []
+    for f in findings:
+        if f.check_id == "sample_size" and f.severity == Severity.CRITICAL:
+            n, trades = f.evidence.get("observations"), f.evidence.get("trades")
+            reasons.append(f"The record is too short for reliable statistics: {n} return observations"
+                           + (f" from {trades} closed trade{'' if trades == 1 else 's'}" if trades is not None else "") + " (at least 30 observations are needed).")
+    if coverage < MIN_COVERAGE:
+        reasons.append(f"Only {coverage:.0%} of the applicable checks could run on the supplied data.")
+    return {"sufficient": not reasons, "headline": "Insufficient evidence to qualify this backtest" if reasons else None, "reasons": reasons}
 
 
 def score(findings: list[Finding]) -> dict[str, Any]:
@@ -65,7 +86,9 @@ def score(findings: list[Finding]) -> dict[str, Any]:
     coverage = assessed_n / total if total else 0.0
     w = [(x["score"], x["coverage"]) for x in dims if x["score"] is not None]
     composite = _r5(sum(s * c for s, c in w) / sum(c for _, c in w)) if w else None
-    cap = min((HIDDEN_RISK_CAPS[f.severity] for f in findings if f.check_id in HIDDEN_RISK_CHECKS and f.severity in HIDDEN_RISK_CAPS), default=None)
+    caps = [(HIDDEN_RISK_CAPS[f.severity], "the closed trades understate the risk") for f in findings if f.check_id in HIDDEN_RISK_CHECKS and f.severity in HIDDEN_RISK_CAPS]
+    caps += [(SMALL_SAMPLE_CAP, "there are too few observations for the passed checks to mean much") for f in findings if f.check_id == "sample_size" and f.severity == Severity.CRITICAL]
+    cap, cap_reason = min(caps, key=lambda c: c[0], default=(None, ""))
     capped = composite is not None and cap is not None and composite > cap
     if capped:
         composite = cap
@@ -79,7 +102,7 @@ def score(findings: list[Finding]) -> dict[str, Any]:
         label, why = OutcomeLabel.HIGH_CONCERNS, f"{n_crit} critical finding(s)."
     elif n_high >= 2:
         label, why = OutcomeLabel.HIGH_CONCERNS, f"{n_high} high-concern findings."
-    elif coverage < 0.5:
+    elif coverage < MIN_COVERAGE:
         label, why = OutcomeLabel.INSUFFICIENT, f"Only {coverage:.0%} of applicable checks could be performed with the supplied data." + (f" {n_high} high concern(s) were found among the checks that could run." if n_high else "")
     elif strong_evidence and not unchecked:
         label, why = OutcomeLabel.STRONG, "High composite score, no high concerns, and a passed out-of-sample test."
@@ -91,13 +114,14 @@ def score(findings: list[Finding]) -> dict[str, Any]:
     if strong_evidence and unchecked and label == OutcomeLabel.CONDITIONAL:
         why = "High composite score and a passed out-of-sample test, but not rated Strong: losses on open trades could not be checked."
     if capped:
-        why += f" The score is capped at {cap} because the closed trades understate the risk."
+        why += f" The score is capped at {cap} because {cap_reason}."
     return {
         "dimensions": dims,
         "composite": composite,
         "coverage": coverage,
         "outcome_label": label.value,
         "outcome_reason": why,
+        "evidence": evidence_status(findings, coverage),
         "notice": OPEN_LOSS_NOTICE if unchecked else None,
         "counts": {s.value: sum(f.severity == s for f in findings) for s in Severity},
         "methodology": __doc__,

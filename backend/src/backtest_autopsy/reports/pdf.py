@@ -7,6 +7,7 @@ dashboard shows. Every chart has labelled axes and units.
 from __future__ import annotations
 
 import io
+import math
 from datetime import datetime
 from typing import Any
 
@@ -46,7 +47,13 @@ def _esc(x: Any) -> str:
 
 
 def pct(x: Any, d: int = 2) -> str:
-    return "n/a" if x is None else f"{x * 100:.{d}f}%"
+    """Percentage with ``d`` decimals; a non-zero value that would print as zero keeps two significant digits."""
+    if x is None:
+        return "n/a"
+    s = f"{x * 100:.{d}f}"
+    if float(s) == 0:
+        s = f"{0:.{d}f}" if x == 0 else f"{x * 100:.{min(d + 6, 1 - math.floor(math.log10(abs(x * 100))))}f}"
+    return s + "%"
 
 
 def num(x: Any, d: int = 2) -> str:
@@ -216,9 +223,14 @@ def _short_citation(c: str) -> str:
     return c[: i + 1] if i > 0 else c
 
 
+def _scope(f: dict[str, Any]) -> str:
+    """Narrows a clean label when the check saw only part of what it asks about."""
+    return f" {_esc(f['scope'])}" if f.get("scope") and f["severity"] == "none_detected" else ""
+
+
 def _finding_block(f: dict[str, Any]) -> KeepTogether:
     c = SEV_COLORS.get(f["severity"], MUTED)
-    head = Paragraph(f"<font color='{c.hexval()}'><b>[{SEV_LABEL.get(f['severity'], f['severity'])}]</b></font> <b>{_esc(f['title'])}</b> <font color='#64748b'>· {_esc(f['category'])}</font>", BODY)
+    head = Paragraph(f"<font color='{c.hexval()}'><b>[{SEV_LABEL.get(f['severity'], f['severity'])}{_scope(f)}]</b></font> <b>{_esc(f['title'])}</b> <font color='#64748b'>· {_esc(f['category'])}</font>", BODY)
     parts = [head, Paragraph(f"<b>Plain English.</b> {_esc(f['plain_english'])}", BODY), Paragraph(f"<b>Technical.</b> {_esc(f['technical'])}", BODY)]
     if f.get("significance"):
         parts.append(Paragraph(f"<b>Why it matters.</b> {_esc(f['significance'])}", BODY))
@@ -429,6 +441,9 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         if synthetic:
             canvas.setFillColor(colors.HexColor("#b45309"))
             canvas.drawString(15 * mm, 287 * mm, "SYNTHETIC DATA — demonstration only, not real market or investment performance")
+        elif (meta.get("config") or {}).get("declared_synthetic"):
+            canvas.setFillColor(colors.HexColor("#b45309"))
+            canvas.drawString(15 * mm, 287 * mm, "DECLARED SYNTHETIC BY THE USER — not real market or investment performance")
         canvas.restoreState()
 
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=f"Strategy Integrity Report — {title}", author="Backtest Autopsy")
@@ -440,7 +455,12 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     # Trade audits only: the drawdown when positions that were still open are counted (a lower bound).
     open_loss = (result.get("risk") or {}).get("open_loss")
     open_rows = [] if not open_loss else [("Max drawdown incl. open trades",
-                 "unable to assess" if open_loss.get("drawdown_including_open") is None else f"{pct(open_loss['drawdown_including_open'])} or worse")]
+                 "unable to assess" if open_loss.get("drawdown_including_open") is None else f"{pct(open_loss['drawdown_including_open'])} or worse"),
+                 ("How that was estimated", (open_loss.get("observed_by") or {}).get("label") or "no evidence in this file")]
+    mdd_label = "Max realised drawdown (closed trades)" if open_loss else "Max drawdown"
+    annual = (result.get("performance") or {}).get("annualisation") or {"stable": True, "note": None}
+    mark = "" if annual["stable"] else " (unstable)"
+    declared = (meta.get("config") or {}).get("declared_synthetic")
 
     st.append(Paragraph("Strategy Integrity Report", ParagraphStyle("t", parent=H1, fontSize=20)))
     st.append(Paragraph(f"<b>{_esc(title)}</b> · {_esc(meta.get('workflow', '')).replace('_', ' ')} · generated {_esc(meta.get('generated_at', ''))[:19]} UTC", SMALL))
@@ -448,11 +468,19 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
 
     # 1. Executive summary
     st.append(Paragraph("1. Executive summary", H1))
+    ev = sc.get("evidence") or {}
+    if ev.get("headline"):
+        # Comes before the label and the score: nothing below can be read without it.
+        box = Table([[[Paragraph(f"<b>{_esc(ev['headline'])}</b>", ParagraphStyle("ev", parent=BODY, fontSize=12, leading=15))]
+                      + [Paragraph(f"• {_esc(x)}", BODY) for x in ev["reasons"]]]], colWidths=[180 * mm])
+        box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.2, SEV_COLORS["critical"]), ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef2f2")),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
+        st += [box, Spacer(1, 6)]
     st.append(Paragraph(f"<font size=13 color='{ACCENT.hexval()}'><b>{_esc(sc.get('outcome_label', 'n/a'))}</b></font>", BODY))
     st.append(Paragraph(_esc(sc.get("outcome_reason", "")), BODY))
     if sc.get("notice"):
         st.append(Paragraph(f"<b>Not checked.</b> {_esc(sc['notice'])}", BODY))
-    st.append(Paragraph(f"Composite integrity score: <b>{sc.get('composite', 'n/a')}</b> / 100 (rounded to 5). Evidence coverage: <b>{pct(sc.get('coverage'), 0)}</b> of applicable checks could be performed. The label describes the quality of the supplied backtest evidence, not expected future returns.", BODY))
+    st.append(Paragraph(f"{"Composite of the checks that could run (not a qualification)" if ev.get("headline") else "Composite integrity score"}: <b>{sc.get('composite', 'n/a')}</b> / 100 (rounded to 5). Evidence coverage: <b>{pct(sc.get('coverage'), 0)}</b> of applicable checks could be performed. The label describes the quality of the supplied backtest evidence, not expected future returns.", BODY))
     counts = sc.get("counts", {})
     st.append(_table([["Critical", "High", "Moderate", "Low", "No issue detected", "Unable to assess"],
                       [counts.get(k, 0) for k in SEV_ORDER]], [30 * mm] * 6))
@@ -496,7 +524,9 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         perf = {"start": result["ml"].get("start", ""), "end": result["ml"].get("end", ""), "frequency": "one row per prediction date"}
     st.append(_kv([("Dataset", meta.get("dataset_name") or "(withheld)"), ("Kind", dq.get("kind")), ("Rows received", num(dq.get("rows_received"))), ("Rows analysed", num(dq.get("rows_usable"))),
                    ("Start", str(perf.get("start", ""))[:10]), ("End", str(perf.get("end", ""))[:10]), ("Frequency", perf.get("frequency")), ("Periods per year", num(perf.get("periods_per_year"), 0)),
-                   ("SHA-256", str(meta.get("dataset_fingerprint_sha256", ""))[:32] + "…"), ("Synthetic", "yes" if synthetic else "no")]))
+                   ("SHA-256", str(meta.get("dataset_fingerprint_sha256", ""))[:32] + "…"), ("Built-in synthetic sample", "yes" if synthetic else "no"),
+                   ("Data origin declared by the user", "not applicable" if synthetic else "synthetic" if declared else "not synthetic" if declared is False else "not stated")]))
+    st.append(Paragraph("The declaration is the user's own statement. The audit cannot tell real from invented records.", SMALL))
 
     # 4. Data quality
     st.append(Paragraph("4. Data quality assessment", H1))
@@ -518,10 +548,14 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         # 5. Performance verification
         st.append(Paragraph("5. Performance verification", H1))
         st.append(Paragraph(_esc((result.get("performance") or {}).get("basis", "")), SMALL))
-        st.append(_kv([("Total return", pct(perf.get("total_return"))), ("CAGR", pct(perf.get("cagr"))), ("Annualised volatility", pct(perf.get("annualized_volatility"))),
-                       ("Sharpe ratio", num(perf.get("sharpe"))), ("Sortino ratio", num(perf.get("sortino"))), ("Calmar ratio", num(perf.get("calmar"))),
-                       ("Max drawdown", pct(perf.get("max_drawdown"))), ("Average drawdown", pct(perf.get("average_drawdown"))), ("Skewness", num(perf.get("skewness"))),
-                       ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))] + open_rows))
+        st.append(_kv([("Total return", pct(perf.get("total_return"))), ("CAGR" + mark, pct(perf.get("cagr"))), ("Annualised volatility" + mark, pct(perf.get("annualized_volatility"))),
+                       ("Sharpe ratio" + mark, num(perf.get("sharpe"))), ("Sortino ratio" + mark, num(perf.get("sortino"))), ("Calmar ratio" + mark, num(perf.get("calmar"))),
+                       (mdd_label, pct(perf.get("max_drawdown"))), ("Average drawdown", pct(perf.get("average_drawdown"))), ("Skewness", num(perf.get("skewness"))),
+                       ("Excess kurtosis", num(perf.get("excess_kurtosis"))), ("Observations", num(perf.get("observations"))), ("Years", num(perf.get("years")))]
+                      + ([("Net P&L (absolute)", num(trades.get("net_profit"))), ("Starting capital", num((result.get("performance") or {}).get("initial_capital")))] if trades.get("n_trades") else []) + open_rows))
+        if annual["note"]:
+            st.append(Paragraph(f"<b>Unstable.</b> {_esc(annual['note'])} The same applies to CAGR and Sharpe in every table below.", BODY))
+        st.append(Paragraph("Drawdowns are changes from a running peak, so they are zero or negative.", SMALL))
         if trades.get("n_trades"):
             st.append(Paragraph("Trade-level statistics (closed trades; not time-series metrics)", H2))
             st.append(_kv([("Trades", num(trades.get("n_trades"))), ("Win rate", pct(trades.get("win_rate"), 1)), ("Profit factor", num(trades.get("profit_factor"))),
@@ -540,10 +574,14 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         # 6. Risk
         st.append(Paragraph("6. Risk analysis", H1))
         tails = (result.get("risk") or {}).get("tails") or {}
-        st.append(_kv([(f"Historical VaR {pct(tails.get('level'), 0)}", pct(tails.get("historical_var"))), ("Historical ES", pct(tails.get("historical_es"))),
+        st.append(_kv([(f"Historical VaR {pct(tails.get('level'), 0)} (loss size)", pct(tails.get("historical_var"))), ("Historical ES (loss size)", pct(tails.get("historical_es"))),
                        ("Gaussian VaR (model)", pct(tails.get("gaussian_var"))), ("Cornish–Fisher VaR", pct(tails.get("cornish_fisher_var"))),
                        ("Historical VaR 99%", pct(tails.get("historical_var_99"))), ("Jarque–Bera p-value", num(tails.get("p_value"), 4))]))
-        st.append(Paragraph("VaR and ES are one-period losses expressed as positive fractions. Gaussian and Cornish–Fisher figures are model-based and shown for comparison only.", SMALL))
+        st.append(Paragraph("VaR and ES are sizes of one-period losses, so a positive figure is a loss; drawdowns elsewhere are shown as negative changes. Gaussian and Cornish–Fisher figures are model-based and shown for comparison only.", SMALL))
+        tc = (result.get("risk") or {}).get("trade_concentration") or {}
+        if tc.get("top5pct_trades_count"):
+            k, n = tc["top5pct_trades_count"], tc["n_trades"]
+            st.append(Paragraph(f"Without the best 5% of trades ({k} of {n} removed, {pct(k / n, 1)}), net P&amp;L moves from {num(tc['net_without_top5pct_trades'] + tc['top5pct_trades_pnl'])} to {num(tc['net_without_top5pct_trades'])}.", BODY))
         img = _bar_hist(ch.get("return_histogram", {}), "Distribution of period returns", "Period return (%)")
         if img:
             st.append(img)
@@ -569,7 +607,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
 
         # 8. Drawdown
         st.append(Paragraph("8. Drawdown analysis", H1))
-        st.append(_kv([("Max drawdown", pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
+        st.append(_kv([(mdd_label, pct(perf.get("max_drawdown"))), ("Drawdown episodes", num(perf.get("drawdown_episodes"))), ("Longest drawdown (periods)", num(perf.get("max_drawdown_duration_periods"))),
                        ("Recovery of deepest (periods)", num(perf.get("max_drawdown_recovery_periods")) if perf.get("max_drawdown_recovery_periods") is not None else "not recovered")] + open_rows))
         for f in findings:
             if f["check_id"] == "open_loss":
@@ -612,6 +650,18 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
         ssp = rob.get("split_sample") or {}
         if ssp.get("available"):
             st.append(Paragraph(f"Chronological split: Sharpe {num(ssp['first_period']['sharpe'])} ({ssp['first_period']['start']} to {ssp['first_period']['end']}) vs {num(ssp['second_period']['sharpe'])} ({ssp['second_period']['start']} to {ssp['second_period']['end']}). {_esc(ssp['note'])}", BODY))
+            if ssp.get("sensitivity"):
+                st.append(_table([["Earlier part", "Split date", "Obs. early / late", "Sharpe early", "Sharpe late"]]
+                                 + [[pct(r["fraction"], 0) + (" (selected)" if r["selected"] else ""), r["split_date"], f"{r['observations_early']} / {r['observations_late']}", num(r["sharpe_early"]), num(r["sharpe_late"])] for r in ssp["sensitivity"]],
+                                 [35 * mm, 30 * mm, 35 * mm, 30 * mm, 30 * mm]))
+                st.append(Paragraph(_esc(ssp["sensitivity_note"]), SMALL))
+        cp = rob.get("change_point") or {}
+        if cp.get("available"):
+            st.append(Paragraph(f"Change in the average return: most likely after {_esc(cp['last_before'])} (CUSUM p {'&lt; 0.001' if cp['p_value'] < 0.001 else '= ' + num(cp['p_value'], 3)}). {_esc(cp['note'])}", BODY))
+        rt = rob.get("rolling_trades") or {}
+        if rt.get("available"):
+            st.append(Paragraph(f"Rolling {rt['window']}-trade expectancy: lowest {num(rt['expectancy_min'])}, highest {num(rt['expectancy_max'])}, latest {num(rt['expectancy_last'])}; positive in {pct(rt['share_positive_expectancy'], 0)} of {rt['n_windows']} windows. "
+                                f"Profit factor: lowest {num(rt['profit_factor_min'])}, latest {num(rt['profit_factor_last'])}. {_esc(rt['note'])}", BODY))
         since = rob.get("since_change")
         st.append(Paragraph("Before and after the last change", H2))
         if since and since.get("available"):
@@ -654,10 +704,13 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
             st.append(Paragraph(f"Not performed: {_esc(ps.get('reason', 'no parameter grid supplied.'))}", BODY))
         ov = result.get("overfitting") or {}
         pbo = ov.get("pbo")
+        trl = ov.get("min_track_record_context") or {}
         st.append(Paragraph("Overfitting statistics", H2))
-        st.append(_kv([("PSR (SR* = 0)", num(ov.get("psr"), 3)), ("Min. track record (obs, 95%)", num(ov.get("min_track_record_length"), 0)),
+        st.append(_kv([("PSR (SR* = 0)", num(ov.get("psr"), 3)), ("Min. track record (obs, 95%)" + (", not informative" if trl.get("informative") is False else ", conditional" if trl.get("informative") else ""), num(ov.get("min_track_record_length"), 0)),
                        ("Deflated Sharpe Ratio", num((ov.get("dsr") or {}).get("dsr"), 3) if ov.get("dsr") else "not assessed"),
                        ("PBO (CSCV)", pct(pbo["pbo"], 1) if pbo else "not assessed")]))
+        if trl.get("note"):
+            st.append(Paragraph(f"Minimum track record: {_esc(trl['note'])}", SMALL))
         if not pbo and ov.get("pbo_reason"):
             st.append(Paragraph(f"PBO not assessed: {_esc(ov['pbo_reason'])}", SMALL))
         grid = ov.get("trial_grid")
@@ -695,7 +748,7 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
 
     # 14. Overall assessment
     st.append(Paragraph("14. Overall integrity assessment", H1))
-    st.append(Paragraph(f"<b>{_esc(sc.get('outcome_label'))}</b>. {_esc(sc.get('outcome_reason'))}", BODY))
+    st.append(Paragraph(f"<b>{_esc(sc.get('outcome_label'))}</b>. {_esc(sc.get('outcome_reason'))}" + (f" <b>{_esc(ev['headline'])}.</b>" if ev.get("headline") else ""), BODY))
     st.append(Paragraph("Absence of a detected issue is not proof that the issue is absent. 'No issue detected' always means 'within the tested scope'.", SMALL))
 
     # 15. Methodology

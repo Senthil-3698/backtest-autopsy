@@ -247,6 +247,28 @@ def elapsed_years(index: pd.DatetimeIndex) -> float:
     return float((index[-1] - index[0]).total_seconds() / (365.25 * 86400.0))
 
 
+MIN_OBSERVATIONS_ANNUALISED = 30
+MIN_TRADES_ANNUALISED = 30
+
+
+def annualisation_caveat(observations: int, years: float, n_trades: int | None = None) -> dict[str, Any]:
+    """Whether annualised figures (CAGR, volatility, Sharpe, Sortino, Calmar) describe an annual rate at all.
+
+    Under one year, annualising extrapolates beyond the record; with fewer than 30 return observations
+    or 30 closed trades the estimate moves a lot with each trade. The figures are still reported.
+    """
+    reasons = []
+    if years < 1.0:
+        reasons.append(f"the record covers {years * 12:.1f} months, so annual figures extrapolate beyond it")
+    if observations < MIN_OBSERVATIONS_ANNUALISED:
+        reasons.append(f"there are only {observations} return observations")
+    if n_trades is not None and n_trades < MIN_TRADES_ANNUALISED:
+        reasons.append(f"there {'is' if n_trades == 1 else 'are'} only {n_trades} closed trade{'' if n_trades == 1 else 's'}")
+    text = "; ".join(reasons)
+    return {"stable": not reasons, "reasons": reasons,
+            "note": None if not reasons else f"Annualised figures are descriptive only, not a yearly rate to expect: {text}."}
+
+
 def summary(
     returns: np.ndarray,
     periods_per_year: float,

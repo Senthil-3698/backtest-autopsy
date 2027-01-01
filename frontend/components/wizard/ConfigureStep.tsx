@@ -33,7 +33,7 @@ export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, members
   const text = (k: keyof Cfg, mode: "decimal" | "numeric" = "decimal", placeholder?: string) => (
     <input className={inputCls} inputMode={mode} value={cfg[k] as string} placeholder={placeholder} onChange={(e) => set({ [k]: e.target.value })} />
   );
-  const tri = (k: "delisted" | "adjusted") => (
+  const tri = (k: "delisted" | "adjusted" | "synthetic") => (
     <select className={inputCls} value={cfg[k]} onChange={(e) => set({ [k]: e.target.value as Tri })}><option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option></select>
   );
   const seed = <Field label="Random seed" hint="Recorded for reproducibility">{text("seed", "numeric")}</Field>;
@@ -44,6 +44,7 @@ export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, members
         <Group title="Basics">
           <G>
             <Field label="Audit name"><input className={inputCls} value={cfg.name} onChange={(e) => set({ name: e.target.value })} maxLength={200} /></Field>
+            <Field label="Is this synthetic (invented) data?" hint="Your statement is printed in the report. We cannot check it">{tri("synthetic")}</Field>
             {isMl ? (
               <>
                 <Field label="Label horizon (rows)" hint="Rows each label spans when no label end date is mapped (1–2520)">{text("horizon", "numeric")}</Field>
@@ -142,6 +143,7 @@ export function ConfigureStep({ kind, cfg, set, strategies, multiSymbol, members
                 <Field label="VaR confidence"><select className={inputCls} value={cfg.varLevel} onChange={(e) => set({ varLevel: e.target.value })}><option value="0.95">95%</option><option value="0.975">97.5%</option><option value="0.99">99%</option></select></Field>
                 <Field label="Rolling window (periods)">{text("window", "numeric")}</Field>
                 <Field label="Simulations">{text("sims", "numeric")}</Field>
+                {kind !== "ohlcv" && <Field label="Early / late split" hint="For the stability check. Other splits are shown beside it"><select className={inputCls} value={cfg.split} onChange={(e) => set({ split: e.target.value })}><option value="0.5">50 / 50</option><option value="0.6">60 / 40</option><option value="0.7">70 / 30</option><option value="0.8">80 / 20</option></select></Field>}
                 {seed}
               </G>
             </Group>

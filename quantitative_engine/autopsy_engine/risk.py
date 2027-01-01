@@ -127,6 +127,8 @@ def pnl_concentration(trades: pd.DataFrame) -> dict[str, object]:
         out["top_symbol_share_of_net"] = float(by_sym.iloc[0] / total)
     srt = np.sort(pnl.to_numpy())[::-1]
     k = max(1, int(math.ceil(0.05 * srt.size)))
+    out["top5pct_trades_count"] = k
+    out["n_trades"] = int(srt.size)
     out["top5pct_trades_pnl"] = float(srt[:k].sum())
     out["net_without_top5pct_trades"] = float(total - srt[:k].sum())
     if "direction" in trades:

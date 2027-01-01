@@ -16,6 +16,8 @@ export interface Finding {
   evidence: Record<string, unknown>;
   significance: string;
   limitations: string;
+  /** Narrows "No issue detected" when the check saw only part of what it asks about; absent on older stored results. */
+  scope?: string;
   threshold_basis?: ThresholdBasis | null;
 }
 
@@ -71,6 +73,8 @@ export interface Scores {
   outcome_reason: string;
   /** Set when a risk the score does not cover could not be checked; absent on older stored results. */
   notice?: string | null;
+  /** Whether the supplied evidence can support a conclusion at all; absent on older stored results. */
+  evidence?: { sufficient: boolean; headline: string | null; reasons: string[] };
   counts: Record<SeverityKey, number>;
   methodology: string;
 }
@@ -109,7 +113,7 @@ export interface AuditResult {
     assumptions: string[];
     score: number;
   };
-  performance?: { basis: string; initial_capital: number; timeseries: Record<string, Num | string | boolean>; trades: Record<string, Num> | null; buy_and_hold?: Record<string, Num> };
+  performance?: { basis: string; initial_capital: number; timeseries: Record<string, Num | string | boolean>; trades: Record<string, Num> | null; buy_and_hold?: Record<string, Num>; annualisation?: { stable: boolean; reasons: string[]; note: string | null } };
   strategy?: { name: string; kind?: "per_symbol" | "ranking"; description: string; params: Record<string, number>; allow_short: boolean; position_fraction: number; execution: string; open_position: Dict | null; notes: string[]; symbols?: string[]; open_positions_at_end?: number };
   portfolio?: {
     n_symbols: number; allocation: string; calendar_bars: number; end_of_data_valuation: string; excluded_symbols: Record<string, string>;
@@ -117,7 +121,7 @@ export interface AuditResult {
     sleeves: { symbol: string; first_bar: string; last_bar: string; bars: number; ends_early: boolean; starts_late: boolean; n_trades: number; net_pnl: number; contribution: number; total_return: Num; sharpe: Num; max_drawdown: Num; exposure: number; open_at_end: boolean; delisting_return?: number | null; delisting_pnl?: number }[];
   };
   ranking?: RankingResult;
-  risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string; open_loss?: { drawdown_including_open: Num; closed_max_drawdown: Num } };
+  risk?: { tails: Record<string, Num | boolean>; trade_concentration: Dict | null; period_concentration: Record<string, Num | string>; benchmark: Record<string, Num> | null; benchmark_source?: string; open_loss?: { drawdown_including_open: Num; closed_max_drawdown: Num; observed_by?: { label: string; scope: string } } };
   costs?: { available: boolean; reason?: string; mode?: string; scenarios?: Record<string, Num | string>[]; break_even_extra_bps_per_side?: Num; assumption?: string; square_root_impact_bps_median?: number; square_root_impact_bps_p95?: number; impact_note?: string };
   live_check?: {
     available: boolean; reason?: string; tolerance_minutes: number; from?: string; to?: string; backtest_trades?: number; live_trades?: number;
@@ -128,6 +132,8 @@ export interface AuditResult {
   robustness?: {
     subperiods?: Record<string, Num | string>[];
     split_sample?: Dict;
+    change_point?: { available: boolean; reason?: string; p_value?: number; last_before?: string; mean_before?: number; mean_after?: number; note?: string };
+    rolling_trades?: { available: boolean; reason?: string; window?: number; n_windows?: number; share_positive_expectancy?: number; windows_without_losses?: number; note?: string } & Record<string, Num | boolean | string>;
     since_change?: {
       available: boolean; last_changed: string; reason?: string; trades_before?: number; trades_after?: number;
       before?: Record<"start" | "end", string> & Record<"sharpe" | "total_return" | "max_drawdown", Num>;
@@ -145,7 +151,7 @@ export interface AuditResult {
   };
   ml?: MlResult;
   membership?: MembershipResult;
-  overfitting?: { psr: Num; min_track_record_length: Num; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null; trial_grid?: TrialGridResult | null };
+  overfitting?: { psr: Num; min_track_record_length: Num; min_track_record_context?: { informative: boolean | null; note: string | null }; dsr: Record<string, Num> | null; pbo: Dict | null; pbo_reason: string | null; trial_grid?: TrialGridResult | null };
   verification?: { metric: string; claimed: Num; recalculated: Num; difference: Num; status: string }[];
   findings: Finding[];
   scores: Scores;
@@ -158,6 +164,8 @@ export interface AuditResult {
     drawdown?: Point[];
     rolling_sharpe?: Point[];
     rolling_volatility?: Point[];
+    rolling_expectancy?: Point[];
+    rolling_profit_factor?: Point[];
     return_histogram?: Hist;
     trade_pnl_histogram?: Hist;
     monthly_returns?: { year: number; month: number; return: number }[];

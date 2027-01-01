@@ -282,7 +282,8 @@ def loss_sizing(trades: pd.DataFrame) -> dict[str, Any] | None:
     """Size of each new position after the latest closed result was a loss, against after a win.
 
     Sizes are divided by the symbol's median size after a win, so symbols with different lot sizes
-    can be pooled.
+    can be pooled. ``size_ratio`` and ``largest_multiple`` therefore share one denominator, the median
+    size after a win; ``largest_step`` instead divides each size by the losing position just before it.
     """
     if not _has(trades, "size"):
         return None
@@ -291,7 +292,7 @@ def loss_sizing(trades: pd.DataFrame) -> dict[str, Any] | None:
     after_loss: list[float] = []
     after_win: list[float] = []
     steps_up = 0
-    largest = 0.0
+    largest = largest_step = 0.0
     for _, g in pos.groupby("symbol", sort=False):
         closed = g.groupby("exit_time").agg(pnl=("net_pnl", "sum"), size=("size", "median"))
         times = closed.index.to_numpy()
@@ -311,15 +312,34 @@ def loss_sizing(trades: pd.DataFrame) -> dict[str, Any] | None:
         steps_up += int((lost > previous[pnl < 0] * STEP_UP).sum())
         if len(lost):
             largest = max(largest, float(lost.max() / base))
+            largest_step = max(largest_step, float((lost / previous[pnl < 0]).max()))
     n_loss, n_win = len(after_loss), len(after_win)
     return {
         "entries_after_loss": n_loss,
         "entries_after_win": n_win,
         "size_ratio": float(np.median(after_loss)) if n_loss else None,
+        "steps_up": steps_up,
         "step_up_share": steps_up / n_loss if n_loss else None,
         "largest_multiple": largest if n_loss else None,
+        "largest_step": largest_step if n_loss else None,
         "sizes_vary": bool(pos["size"].nunique() > 1),
     }
+
+
+def _observed_by(marked: dict[str, Any] | None, excursion: dict[str, Any] | None, reported: float | None, n_trades: int) -> dict[str, Any]:
+    """Which evidence the drawdown including open trades rests on, and what it could not see."""
+    used = excursion["trades_used"] if excursion and excursion["max_drawdown"] is not None else 0
+    kinds = (["platform-stated equity drawdown"] if reported is not None else []) + \
+            (["individual adverse excursion"] if used else []) + (["fill-observed lower-bound estimate"] if marked else [])
+    if reported is not None or used == n_trades:
+        scope = ""
+    elif used:
+        scope = f"in the {used} of {n_trades} trades whose worst point could be used" + (" and at observed fills" if marked else "")
+    elif marked:
+        scope = "at observed fills only"
+    else:
+        scope = ""
+    return {"label": " and ".join(kinds) if len(kinds) < 3 else f"{kinds[0]}, {kinds[1]} and {kinds[2]}", "scope": scope}
 
 
 def analyse(trades: pd.DataFrame, capital: float, platform: dict[str, float] | None = None) -> dict[str, Any]:
@@ -344,6 +364,7 @@ def analyse(trades: pd.DataFrame, capital: float, platform: dict[str, float] | N
         "closed_max_drawdown": closed_mdd,
         "marked": marked,
         "excursion": excursion,
+        "observed_by": _observed_by(marked, excursion, reported, len(trades)),
         "platform_equity_drawdown": reported,
         "drawdown_including_open": min([closed_mdd, *views]) if views else None,
     }

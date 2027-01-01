@@ -86,6 +86,12 @@ def compare(items: list[tuple[Any, dict[str, Any]]]) -> dict[str, Any]:
         notes.append("The audits use different workflows. Some checks only exist in one workflow and appear as 'not run' for the other; outcome labels remain comparable as evidence ratings.")
     if len({x["engine_version"] for x in analyses}) > 1:
         notes.append("The audits were produced by different engine versions.")
+    shaky = [x["name"] for x, (_, r) in zip(analyses, items) if ((r.get("performance") or {}).get("annualisation") or {}).get("stable") is False]
+    if shaky:
+        notes.append(f"CAGR, volatility, Sharpe, Sortino and Calmar are unstable for {', '.join(shaky)}: the record is too short to annualise.")
+    thin = [x["name"] for x, (_, r) in zip(analyses, items) if ((r.get("scores") or {}).get("evidence") or {}).get("headline")]
+    if thin:
+        notes.append(f"Insufficient evidence to qualify {', '.join(thin)}: do not rank on the composite score.")
     if any(x["synthetic"] for x in analyses):
         notes.append("At least one audit uses SYNTHETIC sample data.")
     return {

@@ -1,11 +1,15 @@
 # DEVELOPMENT_STATUS.md
 
-_Last updated: 2027-01-01 · Notice when open losses cannot be checked_
+_Last updated: 2027-01-01 · Findings of an independent evaluation_
 
 **Stage:** live at https://backtestautopsy.com. Not production-hardened (see Known gaps).
 
 ## Completed
 
+- **Independent evaluation acted on** (engine 0.16.0, calibration 1.6; TECHNICAL_METHODOLOGY §10.4 and §10.5). An outside reviewer ran nine synthetic cases on engine 0.14.1; the calculations agreed with their references. Each suggestion was checked against the code first:
+  - Confirmed and fixed: a five-trade file could show 85/100 (now an "Insufficient evidence" statement before the score, and a cap of 50 below 30 observations); CAGR and Sharpe from a few days carried no warning (now marked unstable); "No issue detected" on open losses did not say it only saw fills; "Position size did not grow after losses" was printed with nothing to compare (now "Unable to assess") and when individual entries did grow; +2.10 on 100,000 printed as 0.00%; "Synthetic: no" on an upload read as a verified fact; a minimum track record of 11,240,481 had no caveat.
+  - Added: selectable early/late split with the other splits beside it, a change-point test, rolling expectancy and profit factor, a synthetic-data declaration, count and share for "best 5%".
+  - Not built: a synchronised equity or mark series upload (ROADMAP). Sample verdicts and scores did not change, and `scripts/hidden_loss_simulation.py` gives the published medians.
 - Engine 0.15.0, calibration 1.5: when a trade audit cannot check losses on open trades, a "Not checked" notice sits beside the score and in the PDF, and "Strong Evidence" is not given. Scores unchanged. Raised by a public comment. An exposure-scaled buy-and-hold comparison (same comment thread) is not built.
 - `scripts/hidden_loss_simulation.py` reproduces the hidden-loss finding (60 runs each of a fixed-size control, grid and martingale robot; rerun 2026-12-29 on engine 0.14.1 and on the engine before §18). Grid survivors: median score 85 before, 50 after. Martingale survivors were already rated High Integrity Concerns before (score 75, now 30). The control is rated High Integrity Concerns in 55 of 60 runs, for drawdown and sample size. README no longer says the site is not deployed.
 - Sample reports now offer the visitor's own upload (button, export steps for MT5, TradingView and QuantConnect, privacy note; hidden on demo servers). Also fixed: "Try another file" on a failed audit passed the server's workflow name, which the upload page ignored. Reason: on 2026-12-28 samples had 14 audits from 10 browsers, own files 3 from 1.

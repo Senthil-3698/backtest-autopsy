@@ -108,7 +108,8 @@ def _common(returns: pd.Series, cfg: AnalysisConfig, ppy: float, benchmark: pd.S
     out["period_concentration"] = risk.period_concentration(returns)
     out["benchmark"] = risk.benchmark_relation(returns, benchmark, ppy, cfg.risk_free_rate) if benchmark is not None else None
     out["subperiods"] = robustness.subperiod_table(returns, ppy, cfg.risk_free_rate)
-    out["split_sample"] = robustness.split_sample(returns, ppy, cfg.risk_free_rate)
+    out["split_sample"] = robustness.split_sample(returns, ppy, cfg.risk_free_rate, cfg.split_fraction)
+    out["change_point"] = robustness.change_point(returns)
     out["regimes"] = robustness.regime_table(returns, market_close, benchmark, ppy, cfg.rolling_window)
     out["rolling_consistency"] = robustness.rolling_consistency(returns, cfg.rolling_window, ppy)
     out["bootstrap_sharpe"] = robustness.bootstrap_ci(r, lambda x: ts.sharpe_ratio(x, ppy, cfg.risk_free_rate), n_boot=cfg.n_simulations, seed=cfg.seed)
@@ -149,9 +150,17 @@ def _meta(workflow: str, cfg: AnalysisConfig, fingerprint: str | None, verificat
 
 
 def _finish(result: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
-    result["findings"] = [f.model_dump(mode="json") | {"severity_label": f.severity.label, "threshold_basis": calibration.basis_for(f.check_id)} for f in findings]
+    result["findings"] = [f.model_dump(mode="json") | {"severity_label": f.label, "threshold_basis": calibration.basis_for(f.check_id)} for f in findings]
     result["calibration_version"] = calibration.CALIBRATION_VERSION
     result["scores"] = scoring.score(findings)
+    perf = result.get("performance")
+    if perf:
+        series = perf["timeseries"]
+        # Trade count matters only where returns come from closed trades; elsewhere every bar is marked to market.
+        n_trades = (perf.get("trades") or {}).get("n_trades") if result["meta"]["workflow"] == "trade_audit" else None
+        perf["annualisation"] = ts.annualisation_caveat(int(series["observations"]), float(series["years"]), n_trades)
+        result["overfitting"]["min_track_record_context"] = overfitting.min_track_record_context(
+            result["overfitting"]["min_track_record_length"], int(series["observations"]))
     result["unable_to_assess"] = [{"check_id": f.check_id, "title": f.title, "reason": f.technical} for f in findings if f.severity.value == "unable_to_assess"]
     out: dict[str, Any] = _json(result)
     return out
@@ -268,7 +277,10 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
     result["costs"] = cost
     mc = robustness.monte_carlo_trades(trades["net_pnl"].to_numpy(), capital, cfg.n_simulations, cfg.seed)
     pert = robustness.price_perturbation_trades(trades, 5.0, min(cfg.n_simulations, 1000), cfg.seed + 1)
-    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {"monte_carlo": mc, "price_perturbation": pert}
+    rolling = robustness.rolling_trades(trades)
+    rolling_charts = {"rolling_expectancy": _downsample(rolling.pop("expectancy")), "rolling_profit_factor": _downsample(rolling.pop("profit_factor"))} if rolling["available"] else {}
+    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "change_point", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {
+        "monte_carlo": mc, "price_perturbation": pert, "rolling_trades": rolling}
     go = _grid_overfitting(returns, ppy, cfg, grid)
     dsr = None
     if go["n_trials"] and go["var_sr"] is not None:
@@ -304,7 +316,7 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
         bias.check_corporate_actions(cfg.prices_adjusted, False, 0, "trades"),
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
-        bias.check_split_sample(common["split_sample"]),
+        bias.check_split_sample(common["split_sample"], common["change_point"]),
         bias.check_since_change(since),
         bias.check_walk_forward(go["robustness"].get("walk_forward")),
         bias.check_pbo(go["pbo"], pbo_reason),
@@ -318,7 +330,7 @@ def run_trade_audit(trades: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfi
             compared = livecheck.analyse(trades, live_trades, cfg.live_match_minutes)
         result["live_check"] = compared | {"file": {k: live_dq[k] for k in ("rows_received", "rows_usable", "rows_excluded")} | {"sha256": live_sha}}
         findings.append(bias.check_live(compared))
-    ch = _charts(returns, eq, cfg, ppy, benchmark) | _wf_chart(go["robustness"].get("walk_forward"))
+    ch = _charts(returns, eq, cfg, ppy, benchmark) | _wf_chart(go["robustness"].get("walk_forward")) | rolling_charts
     ch["trade_pnl_histogram"] = _hist(trades["net_pnl"].to_numpy())
     ch["cost_curve"] = [{"bps": r["extra_bps_per_side"], "net_profit": r["net_profit"], "sharpe": r["sharpe"], "cagr": r["cagr"]} for r in cost.get("scenarios", []) if r.get("extra_bps_per_side") is not None]
     result["charts"] = ch
@@ -388,7 +400,7 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
     common = _common(returns, cfg, ppy, benchmark, None)
     result["risk"] = {"tails": common["tails"], "trade_concentration": None, "period_concentration": common["period_concentration"], "benchmark": common["benchmark"]}
     result["costs"] = {"available": False, "reason": "A return series carries no trade sizes or turnover, so cost stress testing in basis points is not possible. Upload trades or use the OHLCV workflow."}
-    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")}
+    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "change_point", "regimes", "rolling_consistency", "bootstrap_sharpe")}
     go = _grid_overfitting(returns, ppy, cfg, grid)
     pbo, pbo_reason, n_trials, var_sr, src = go["pbo"], go["pbo_reason"], go["n_trials"], go["var_sr"], go["source"]
     dsr = None
@@ -414,7 +426,7 @@ def run_returns_audit(df: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConfig,
         bias.check_corporate_actions(cfg.prices_adjusted, False, 0, "returns"),
         bias.check_benchmark(common["benchmark"]),
         bias.check_regime(common["period_concentration"], common["regimes"]),
-        bias.check_split_sample(common["split_sample"]),
+        bias.check_split_sample(common["split_sample"], common["change_point"]),
         bias.check_since_change(since),
         bias.check_walk_forward(go["robustness"].get("walk_forward")),
         bias.check_pbo(pbo, pbo_reason),
@@ -621,7 +633,7 @@ def run_strategy_audit(bars: pd.DataFrame, dq: dict[str, Any], cfg: AnalysisConf
     delay = {"sharpe_base": perf["sharpe"], "sharpe_one_bar_delay": ts.sharpe_ratio(sd.returns.to_numpy(), ppy, cfg.risk_free_rate),
              "total_return_one_bar_delay": ts.total_return(sd.returns.to_numpy())}
     mc = robustness.monte_carlo_trades(sim.trades["net_pnl"].to_numpy(), cfg.initial_capital, cfg.n_simulations, cfg.seed) if len(sim.trades) else {"available": False, "reason": "no trades"}
-    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {
+    result["robustness"] = {k: common[k] for k in ("subperiods", "split_sample", "change_point", "regimes", "rolling_consistency", "bootstrap_sharpe")} | {
         "monte_carlo": mc, "execution_delay": delay, "parameter_grid": grid_res, "parameter_stability": ps,
         "walk_forward": {k: v for k, v in (wf or {}).items() if k != "oos_returns"} or None}
     since = _since_change(returns, cfg, ppy)

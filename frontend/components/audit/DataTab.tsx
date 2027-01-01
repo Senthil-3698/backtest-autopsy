@@ -24,6 +24,7 @@ export function DataTab({ r }: { r: R }) {
       </Card>
       <Card title="Reproducibility">
         <KV cols={1} rows={[["Analysis ID", m.analysis_id ?? "—"], ["Workflow", WORKFLOW_LABEL[m.workflow] ?? m.workflow], ["Verification level", m.verification_level.replaceAll("_", " ")],
+          ["Built-in synthetic sample", m.synthetic ? "yes" : "no"], ["Data origin declared by the user", m.synthetic ? "not applicable" : m.config.declared_synthetic === true ? "synthetic" : m.config.declared_synthetic === false ? "not synthetic" : "not stated"],
           ["Engine version", m.engine_version], ["Generated (UTC)", m.generated_at.slice(0, 19)], ["Random seed", String(m.seed)],
           ["Dataset SHA-256", <span key="d" className="break-all text-[12px]">{m.dataset_fingerprint_sha256}</span>], ["Config SHA-256", <span key="c" className="break-all text-[12px]">{m.config_hash_sha256}</span>]]} />
         <Note><span className="mt-4 block">Re-running the same file with the same configuration and engine version reproduces every number in this audit.</span></Note>

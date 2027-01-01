@@ -25,7 +25,7 @@ function FindingDetail({ f }: { f: Finding }) {
   return (
     <article className="space-y-5 text-[13.5px] leading-relaxed" aria-label={f.title}>
       <header>
-        <div className="flex flex-wrap items-center gap-2"><SeverityBadge s={f.severity} short={false} /><span className="text-[12.5px] text-muted">{f.category}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><SeverityBadge s={f.severity} short={false} scope={f.scope} /><span className="text-[12.5px] text-muted">{f.category}</span></div>
         <h3 className="mt-3 text-[19px] font-semibold leading-snug tracking-[-0.01em] text-ink">{f.title}</h3>
         <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed text-ink">{f.plain_english}</p>
         {f.severity === "unable_to_assess" && <p className="ba-hatch mt-3 rounded-md border border-line-strong p-px"><span className="block rounded-[5px] bg-panel px-3 py-2 text-[13px] text-muted">This check did not run. It is not a pass, and it lowers the audit&apos;s evidence coverage.</span></p>}
@@ -135,7 +135,7 @@ export function Bias({ r, focus }: { r: R; focus: string | null }) {
                   <button type="button" onClick={() => setPicked(open ? null : f.check_id)} aria-expanded={open}
                     className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${on ? "lg:bg-panel2 lg:shadow-[inset_2px_0_0_var(--accent)]" : "hover:bg-panel2/60"}`}>
                     <SeverityIcon s={f.severity} className="mt-0.5 size-4" />
-                    <span className="min-w-0 flex-1"><span className="block text-[13.5px] font-medium leading-snug text-ink">{f.title}</span><span className="mt-0.5 block text-[12.5px] text-muted">{SEVERITY_META[f.severity].short} · {f.category}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block text-[13.5px] font-medium leading-snug text-ink">{f.title}</span><span className="mt-0.5 block text-[12.5px] text-muted">{SEVERITY_META[f.severity].short}{f.severity === "none_detected" && f.scope ? ` ${f.scope}` : ""} · {f.category}</span></span>
                     <ChevronDown className={`mt-0.5 size-4 shrink-0 text-subtle transition-transform lg:-rotate-90 ${open ? "rotate-180" : ""}`} strokeWidth={1.75} aria-hidden />
                   </button>
                   {open && <div className="border-t border-line bg-bg2/50 px-4 py-5 lg:hidden"><FindingDetail f={f} /></div>}

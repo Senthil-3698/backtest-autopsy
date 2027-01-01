@@ -1,11 +1,18 @@
 import type { BasisKind, SeverityKey } from "./api";
 
-export const pct = (x: unknown, d = 2): string => (typeof x === "number" && Number.isFinite(x) ? `${(x * 100).toFixed(d)}%` : "—");
+/** A non-zero value that would print as zero keeps two significant digits, so a small result never reads as none. */
+export const pct = (x: unknown, d = 2): string => {
+  if (typeof x !== "number" || !Number.isFinite(x)) return "—";
+  const v = x * 100;
+  const s = v.toFixed(d);
+  if (Number(s) !== 0) return `${s}%`;
+  return `${v === 0 ? (0).toFixed(d) : v.toFixed(Math.min(d + 6, 1 - Math.floor(Math.log10(Math.abs(v)))))}%`;
+};
 export const num = (x: unknown, d = 2): string =>
   typeof x === "number" && Number.isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—";
 export const int = (x: unknown): string => (typeof x === "number" && Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "—");
 export const money = (x: unknown): string =>
-  typeof x === "number" && Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—";
+  typeof x === "number" && Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) < 100 ? 2 : 0 }) : "—";
 export const date = (s: string | null | undefined): string => (s ? new Date(s).toISOString().slice(0, 10) : "—");
 export const dateTime = (s: string | null | undefined): string => (s ? new Date(s).toLocaleString() : "—");
 
