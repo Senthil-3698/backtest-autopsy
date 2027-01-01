@@ -480,7 +480,12 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     st.append(Paragraph(_esc(sc.get("outcome_reason", "")), BODY))
     if sc.get("notice"):
         st.append(Paragraph(f"<b>Not checked.</b> {_esc(sc['notice'])}", BODY))
-    st.append(Paragraph(f"{"Composite of the checks that could run (not a qualification)" if ev.get("headline") else "Composite integrity score"}: <b>{sc.get('composite', 'n/a')}</b> / 100 (rounded to 5). Evidence coverage: <b>{pct(sc.get('coverage'), 0)}</b> of applicable checks could be performed. The label describes the quality of the supplied backtest evidence, not expected future returns.", BODY))
+    composite_label = (
+        "Composite of the checks that could run (not a qualification)"
+        if ev.get("headline")
+        else "Composite integrity score"
+    )
+    st.append(Paragraph(f"{composite_label}: <b>{sc.get('composite', 'n/a')}</b> / 100 (rounded to 5). Evidence coverage: <b>{pct(sc.get('coverage'), 0)}</b> of applicable checks could be performed. The label describes the quality of the supplied backtest evidence, not expected future returns.", BODY))
     counts = sc.get("counts", {})
     st.append(_table([["Critical", "High", "Moderate", "Low", "No issue detected", "Unable to assess"],
                       [counts.get(k, 0) for k in SEV_ORDER]], [30 * mm] * 6))
