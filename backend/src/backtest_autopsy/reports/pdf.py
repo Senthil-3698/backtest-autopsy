@@ -450,6 +450,8 @@ def render_pdf(result: dict[str, Any], title: str) -> bytes:
     st.append(Paragraph("1. Executive summary", H1))
     st.append(Paragraph(f"<font size=13 color='{ACCENT.hexval()}'><b>{_esc(sc.get('outcome_label', 'n/a'))}</b></font>", BODY))
     st.append(Paragraph(_esc(sc.get("outcome_reason", "")), BODY))
+    if sc.get("notice"):
+        st.append(Paragraph(f"<b>Not checked.</b> {_esc(sc['notice'])}", BODY))
     st.append(Paragraph(f"Composite integrity score: <b>{sc.get('composite', 'n/a')}</b> / 100 (rounded to 5). Evidence coverage: <b>{pct(sc.get('coverage'), 0)}</b> of applicable checks could be performed. The label describes the quality of the supplied backtest evidence, not expected future returns.", BODY))
     counts = sc.get("counts", {})
     st.append(_table([["Critical", "High", "Moderate", "Low", "No issue detected", "Unable to assess"],

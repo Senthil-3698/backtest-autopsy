@@ -141,6 +141,7 @@ function ContextRail({ id, r, onOpen }: { id: LabId; r: R; onOpen: (id: string) 
         <ScoreRing score={r.scores.composite} outcome={r.scores.outcome_label} size={68} stroke={5} compact />
         <div className="min-w-0"><OutcomeBadge label={r.scores.outcome_label} /><p className="mt-1.5 text-[12px] leading-snug text-muted">Verdict of the whole audit, <span className="num">{Math.round(r.scores.coverage * 100)}%</span> coverage</p></div>
       </div>
+      {r.scores.notice && <p className="px-4 py-3 text-[12.5px] leading-snug text-ink"><span className="font-medium text-moderate">Not checked. </span>{r.scores.notice}</p>}
       {fs.length > 0 && (
         <div className="p-2">
           <h3 className="px-2 pb-1 pt-2 text-[12.5px] font-medium text-muted">Findings behind this page</h3>

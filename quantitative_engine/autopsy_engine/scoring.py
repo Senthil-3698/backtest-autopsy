@@ -10,12 +10,17 @@ It is then capped at 50 when a check for hidden risk (losses in open trades, add
 raising size after losses) is High, and at 30 when one is Critical: passing checks on a record that
 understates its own risk must not average that away. The caps are judgement.
 
+When the open-loss check is "Unable to assess" (the file gives nothing to measure losses on open trades),
+the report carries a notice beside the score and rule 4 cannot apply. The score itself is unchanged,
+because missing evidence is not evidence of a fault.
+
 Outcome label (applied in order):
 1. any Critical finding                                   -> High Integrity Concerns
 2. two or more High findings                              -> High Integrity Concerns
 3. overall coverage < 50%                                 -> Insufficient Evidence
 4. composite >= 80, no High, and an assessed out-of-sample
-   test (walk-forward or PBO) scoring >= 75                -> Strong Evidence
+   test (walk-forward or PBO) scoring >= 75, and the open-loss
+   check not "Unable to assess"                            -> Strong Evidence
 5. composite >= 65                                        -> Conditional Evidence
 6. otherwise                                              -> Weak Evidence
 
@@ -32,6 +37,8 @@ POINTS = {Severity.CRITICAL: 0, Severity.HIGH: 25, Severity.MODERATE: 55, Severi
 OOS_CHECKS = {"walk_forward", "pbo", "ml_oos_decay"}
 HIDDEN_RISK_CHECKS = {"open_loss", "averaging_down", "loss_sizing"}
 HIDDEN_RISK_CAPS = {Severity.CRITICAL: 30, Severity.HIGH: 50}
+OPEN_LOSS_NOTICE = ("Losses on open trades were not checked: this file does not show how far trades went against you "
+                    "before they closed. The score does not cover that risk.")
 
 
 def _r5(x: float) -> int:
@@ -66,19 +73,23 @@ def score(findings: list[Finding]) -> dict[str, Any]:
     n_high = sum(f.severity == Severity.HIGH for f in findings)
     oos = [f for f in findings if f.check_id in OOS_CHECKS and f.severity != Severity.UNABLE]
     oos_ok = any(POINTS[f.severity] >= 75 for f in oos)
+    unchecked = any(f.check_id == "open_loss" and f.severity == Severity.UNABLE for f in findings)
+    strong_evidence = composite is not None and composite >= 80 and n_high == 0 and oos_ok
     if n_crit:
         label, why = OutcomeLabel.HIGH_CONCERNS, f"{n_crit} critical finding(s)."
     elif n_high >= 2:
         label, why = OutcomeLabel.HIGH_CONCERNS, f"{n_high} high-concern findings."
     elif coverage < 0.5:
         label, why = OutcomeLabel.INSUFFICIENT, f"Only {coverage:.0%} of applicable checks could be performed with the supplied data." + (f" {n_high} high concern(s) were found among the checks that could run." if n_high else "")
-    elif composite is not None and composite >= 80 and n_high == 0 and oos_ok:
+    elif strong_evidence and not unchecked:
         label, why = OutcomeLabel.STRONG, "High composite score, no high concerns, and a passed out-of-sample test."
     elif composite is not None and composite >= 65:
         label = OutcomeLabel.CONDITIONAL
         why = "Reasonable evidence overall" + ("" if oos_ok else ", but no passed out-of-sample test (walk-forward or PBO) is available") + (f"; {n_high} high concern" if n_high else "") + "."
     else:
         label, why = OutcomeLabel.WEAK, "Several moderate or high concerns lower the evidence quality."
+    if strong_evidence and unchecked and label == OutcomeLabel.CONDITIONAL:
+        why = "High composite score and a passed out-of-sample test, but not rated Strong: losses on open trades could not be checked."
     if capped:
         why += f" The score is capped at {cap} because the closed trades understate the risk."
     return {
@@ -87,6 +98,7 @@ def score(findings: list[Finding]) -> dict[str, Any]:
         "coverage": coverage,
         "outcome_label": label.value,
         "outcome_reason": why,
+        "notice": OPEN_LOSS_NOTICE if unchecked else None,
         "counts": {s.value: sum(f.severity == s for f in findings) for s in Severity},
         "methodology": __doc__,
     }

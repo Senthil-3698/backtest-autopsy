@@ -26,7 +26,7 @@ from scipy import stats
 
 from autopsy_engine.schemas import Severity
 
-CALIBRATION_VERSION = "1.4"
+CALIBRATION_VERSION = "1.5"
 
 Basis = Literal["published", "informed", "judgement"]
 

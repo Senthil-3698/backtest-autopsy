@@ -24,6 +24,7 @@ export function Summary({ r, onOpen }: { r: R; onOpen: (id: string) => void }) {
             <div className="min-w-0 flex-1 basis-48">
               <OutcomeBadge label={sc.outcome_label} large />
               <p className="mt-3 text-[14px] leading-relaxed text-ink">{sc.outcome_reason}</p>
+              {sc.notice && <p role="note" className="mt-3 flex gap-2 text-[13px] leading-snug text-ink"><TriangleAlert className="mt-px size-4 shrink-0 text-moderate" strokeWidth={1.75} aria-hidden /><span>{sc.notice}</span></p>}
             </div>
           </div>
           <div className="mt-6">
